@@ -521,11 +521,13 @@ export class SlopJobs {
       const file = path.join(this.jobDir(t[1]), takeFile(Number(t[2]), Number(t[3])));
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d|recast-piece-\d{1,2})$/.exec(id);
+    // Links handed to models end in the file's own extension (providers check it); page links have none.
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
     if (!m) return null;
-    const [, job, part] = m;
+    const [, job, part, ext] = m;
+    if (ext && ext !== `.${partExtension(part)}`) return null;
     const audio = part.startsWith("audio-");
-    const movie = part === "video" || part === "cut" || part === "source" || part.startsWith("recast-piece-");
+    const movie = partExtension(part) === "mp4";
     const file = path.join(this.jobDir(job), movie ? `${part}.mp4` : part === "poster" ? "poster.jpg" : audio ? `${part}.wav` : `${part}.jpg`);
     if (!existsSync(file)) return null;
     return { file, type: movie ? "video/mp4" : audio ? "audio/wav" : "image/jpeg", name: `${job}${part === "video" ? "" : `-${part}`}.${movie ? "mp4" : audio ? "wav" : "jpg"}` };
@@ -707,7 +709,8 @@ export class SlopJobs {
   private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean }): Promise<{ offset: number | null; costUsd: number | null }> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
-    const link = (part: string) => (this.deps.publicLinks ? (this.deps.modelUrl ?? this.deps.signedUrl)("slop", `${id}.${part}`) : null);
+    // Model-facing links end in the file's extension: MiniMax refuses an audio link that does not end in .wav or .mp3.
+    const link = (part: string) => (this.deps.publicLinks ? (this.deps.modelUrl ?? this.deps.signedUrl)("slop", `${id}.${part}.${partExtension(part)}`) : null);
     let still: string | null = null;
     if (scene.image) {
       const source = resolveMedia(this.deps.db, this.deps.dataDir, keyId, scene.image);
@@ -917,6 +920,11 @@ export class SlopJobs {
 /** The part of a video being recast, re-encoded so it starts on a frame and lasts exactly `seconds`, sound kept. */
 async function trimVideo(input: string, start: number, seconds: number, output: string): Promise<void> {
   await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", start.toFixed(3), "-i", input, "-t", String(seconds), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output]);
+}
+
+/** The file type behind a job file's link name. */
+export function partExtension(part: string): "mp4" | "wav" | "jpg" {
+  return part.startsWith("audio-") ? "wav" : part === "video" || part === "cut" || part === "source" || part.startsWith("recast-piece-") ? "mp4" : "jpg";
 }
 
 /** Take 1 keeps the clip name the reel was first made with; later takes are numbered. */

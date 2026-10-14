@@ -228,6 +228,39 @@ test("a cast sings through the reference model on a server with no lip-sync mode
   }
 });
 
+test("models get job links ending in the file's extension, and the song slice link resolves to the WAV", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "pricing-"));
+  try {
+    const sent: { audio: string | null; images: (string | null)[] }[] = [];
+    const provider = { name: "openrouter", model: "m", durations: [5, 6], prices: { clip: 0.13, reference: 0.13 }, clip: async () => {}, referenceAudio: true, referenceAudioNeedsLinks: true,
+      reference: async (request: { audio: { url: string | null } | null; images: { url: string | null }[]; seconds: number }, outFile: string) => {
+        sent.push({ audio: request.audio?.url ?? null, images: request.images.map((im) => im.url) });
+        await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-pix_fmt", "yuv420p", outFile]);
+      } } as unknown as VideoProvider;
+    const studio = new Studio(openDb(dataDir), { dataDir, publicUrl: "http://127.0.0.1:1", modelLinkUrl: "https://studio.example:8443", previewsPerHour: 1, urlTtlSeconds: 600, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    const { apiKey, account } = studio.signup("ext@example.com", "127.0.0.1") as { apiKey: string; account: { id: string } };
+    const key = authenticate(studio.db, apiKey)!;
+    studio.acceptRights(key, studio.rights(key).version, "127.0.0.1");
+    grant(studio.db, account.id, 1000, "test-grant");
+    const pic = path.join(dataDir, "p.jpg"), song = path.join(dataDir, "s.wav");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:size=320x240", "-frames:v", "1", pic]);
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=duration=8", song]);
+    const image = addMedia(studio.db, dataDir, key.id, "upload", pic).ref, audio = addMedia(studio.db, dataDir, key.id, "upload", song).ref;
+    const { job } = studio.slopQuote(key, { title: "t", aspect: "9:16", song: audio, cast: [{ name: "MUSE", image }], scenes: [{ with: ["MUSE"], prompt: "MUSE sings", seconds: 6, lipSync: true }] });
+    studio.slopApprove(key, job.id, job.credits);
+    await studio.whenIdle();
+    const link = new URL(sent[0].audio as string);
+    assert.match(link.pathname, /\/v1\/signed\/slop\/slp_[0-9a-f]{20}\.audio-0\.wav$/, "MiniMax only takes audio links ending in .wav or .mp3");
+    assert.match(new URL(sent[0].images[0] as string).pathname, /\.cast-0\.jpg$/);
+    const [, , , kind, id] = link.pathname.split("/");
+    const found = studio.signedFile(kind, id, link.searchParams.get("exp") ?? "", link.searchParams.get("sig") ?? "");
+    assert.equal(found?.type, "audio/wav", "the link resolves to the scene's song slice");
+    assert.equal(studio.signedFile(kind, id.replace(/\.wav$/, ".jpg"), link.searchParams.get("exp") ?? "", link.searchParams.get("sig") ?? ""), null, "a wrong extension does not resolve");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 /** Seconds of audio in a file (decoded with ffmpeg). */
 async function pcmLength(file: string): Promise<number> {
   const raw = path.join(path.dirname(file), "len.pcm");
