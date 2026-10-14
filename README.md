@@ -225,7 +225,7 @@ A server without the binary refuses fframes templates up front with `400 engine_
 
 ## Selling it: accounts, trial, billing
 
-People sign up themselves with `POST /v1/signup` (or the landing page at `/`, or `npx -y video-studio setup you@company.com`) and get an API key.
+People sign up themselves with `POST /v1/signup` (or the API-key page at `/agents`, or `npx -y video-studio setup you@company.com`; the studio itself is at `/`) and get an API key.
 
 - **Trial:** the first `STUDIO_TRIAL_RENDERS` renders (default 2) are free and carry a "Made with Video Studio · free trial" watermark, drawn inside the video. Previews are free.
 - **After the trial:** renders are refused with `402 trial_used`. The MCP tool `upgrade` (or `POST /v1/billing/checkout`) returns a Stripe Checkout link.

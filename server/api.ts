@@ -191,8 +191,9 @@ export function createHandler(studio: Studio) {
         if (parts[1] === manifest.file) return streamFile(req, res, path.join(dist, manifest.file), "application/gzip", manifest.file);
         throw new StudioError(404, "not_found", "no such download");
       }
-      if (method === "GET" && url.pathname === "/") return page(res, 200, landingPage(studio));
-      if (method === "GET" && url.pathname === "/studio") {
+      // The studio is the home page; the API-key page for agents and scripts lives at /agents.
+      if (method === "GET" && url.pathname === "/agents") return page(res, 200, landingPage(studio));
+      if (method === "GET" && (url.pathname === "/" || url.pathname === "/studio")) {
         const html = await readFile(STUDIO_PAGE, "utf8").catch(() => null);
         if (html === null) throw new StudioError(404, "not_found", "the studio page is not installed");
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": studioCsp(studio.options.publicUrl) });

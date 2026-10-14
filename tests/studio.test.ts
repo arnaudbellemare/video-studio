@@ -227,7 +227,12 @@ test("the studio page is served with a content security policy", async () => {
   const csp = res.headers.get("content-security-policy") ?? "";
   assert.match(csp, /connect-src 'self'/);
   assert.ok(csp.includes(`img-src 'self' ${base}`), "signed links on the studio's public origin may load even over http");
-  assert.match(await res.text(), /<html/i);
+  const studioHtml = await res.text();
+  assert.match(studioHtml, /<html/i);
+  const home = await fetch(`${base}/`);
+  assert.equal(await home.text(), studioHtml, "the home page is the studio");
+  assert.match(home.headers.get("content-security-policy") ?? "", /connect-src 'self'/);
+  assert.match(await (await fetch(`${base}/agents`)).text(), /Get my API key/, "the API-key page for agents moved to /agents");
 });
 
 test("pictures and songs upload from the browser; other files are refused", async () => {
