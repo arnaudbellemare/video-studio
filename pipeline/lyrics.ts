@@ -35,6 +35,15 @@ export function insideWord(words: readonly LyricWord[], t: number, margin = 0.05
 }
 
 /**
+ * The words sung while a scene plays, as one line (a word belongs to the scene it starts in), or
+ * null when nobody sings there. Planners put it on each scene so prompts can act out what is sung.
+ */
+export function sungLine(words: readonly LyricWord[], from: number, seconds: number, maxChars = 300): string | null {
+  const line = words.filter((w) => w.start >= from - 0.05 && w.start < from + seconds - 0.05).map((w) => w.text).join(" ").trim();
+  return line ? line.slice(0, maxChars) : null;
+}
+
+/**
  * The lines sung inside a clip, as prompt cues: words from `from` for `seconds`, grouped into
  * phrases at gaps over half a second, times in seconds from the clip's start.
  */

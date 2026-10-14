@@ -647,6 +647,30 @@ test("plan_reel with a cast puts the names in every scene and gives singing scen
   assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan })).status, 201, "the plan quotes as is");
 });
 
+test("each planned scene carries the words sung while it plays, and the reel shows them", async () => {
+  const { key } = await newAccount();
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  // The song as the on-device recogniser would have transcribed it: a word every half second.
+  const words = Array.from({ length: 60 }, (_, k) => ({ text: `w${k}`, start: k * 0.5, end: k * 0.5 + 0.3 }));
+  mkdirSync(path.join(dataDir, "lyrics"), { recursive: true });
+  writeFileSync(path.join(dataDir, "lyrics", `${beat.ref.slice(6)}.json`), JSON.stringify(words));
+  const expected = (start: number, cut: number) => words.filter((w) => w.start >= start - 0.05 && w.start < start + cut - 0.05).map((w) => w.text).join(" ");
+
+  const res = await api(key, "POST", "/v1/slop/plan", { pictures: [cat.ref], song: beat.ref, seconds: 20 });
+  assert.equal(res.status, 200, await res.clone().text());
+  const planned = (await res.json()) as { plan: { scenes: { line?: string }[] } & Record<string, unknown>; scenes: { start: number; cut: number }[] };
+  assert.ok(planned.plan.scenes.length >= 2);
+  planned.scenes.forEach((sc, i) => assert.equal(planned.plan.scenes[i].line, expected(sc.start, sc.cut), `scene ${i + 1}'s line`));
+
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: planned.plan })).json()) as { job: { scenes: { line: string | null }[] } };
+  assert.deepEqual(job.scenes.map((sc) => sc.line), planned.plan.scenes.map((sc) => sc.line), "the quote keeps each line");
+  // A reel planned before its song was transcribed still shows its lines once the transcript exists.
+  const bare = { ...planned.plan, scenes: planned.plan.scenes.map(({ line: _line, ...sc }) => sc) };
+  const { job: older } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: bare })).json()) as { job: { scenes: { line: string | null }[] } };
+  assert.deepEqual(older.scenes.map((sc) => sc.line), planned.plan.scenes.map((sc) => sc.line));
+});
+
 test("without a beat to cut to, a plan still fits the length asked and varies its shots", async () => {
   const { key } = await newAccount();
   const cat = await upload(key, path.join(fixtures, "cat.jpg"));

@@ -209,9 +209,10 @@ const TOOLS: Tool[] = [
               seconds: { type: "integer", description: "Allowed lengths are listed in the system prompt." },
               lipSync: { type: "boolean", description: "true: the person in the picture sings this scene's part of the song, mouth synced to it (needs a song; the prompt does not steer it). false: the prompt drives the scene." },
               cut: { type: ["number", "null"], description: "From plan_reel: how long the scene plays. null when not using a plan_reel timing." },
+              line: { type: ["string", "null"], description: "From plan_reel or plan_from_video: the words sung while this scene plays. Keep it as given; null when none." },
             },
             additionalProperties: false,
-            required: ["image", "with", "singer", "prompt", "seconds", "lipSync", "cut"],
+            required: ["image", "with", "singer", "prompt", "seconds", "lipSync", "cut", "line"],
           },
         },
         cast: {
@@ -249,6 +250,7 @@ How to work:
 - A video to copy: when the customer attaches a video and wants one like it, call plan_from_video with their pictures (or a cast). Look at the source's shots and rewrite each scene's prompt so it does what that shot does (action, camera move, framing, energy) with the customer's people and their details. Re-create the type of video; never copy logos, text, watermarks or recognisable people from the source. Only reuse its sound (useSourceAudio) when they say the video is theirs.
 - Recast: when the customer wants their own video redone with other people in it (same moves, same sound), call recast_video with one photo per person, left to right as they appear. Never recast a video of, or put in the face of, a public figure, celebrity or politician, or anyone the customer does not say agreed; refuse instead. The customer must tick the recast consent on the page themselves; you cannot. With a new song, tell them mouths follow the original sound unless lip-fix is on.
 - Consistent people: when the customer's pictures show the same people across scenes, or they name someone ("this is Maya"), make a cast: one clear front-facing picture per person, with a short name in capitals (MAYA). Pass it to plan_reel; scenes then list who is in them and keep their faces the same. Use the names in prompts ("MAYA spins, RICO laughs"). A singing scene with a cast names its singer.
+- Act out the song: a scene's \`line\` is what is sung while it plays. Unless the scene sings (lipSync), write its prompt to show what the line says with the customer's people: the place, action or feeling it describes (a line about being somewhere shows them there; a line about leaving shows them walking away), not someone singing at the camera. Keep each scene's own camera move and energy, and never put the words on screen.
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
 - You never spend credit and never start a render. After quote_reel, tell them to check the quote card and press Approve if it looks right.

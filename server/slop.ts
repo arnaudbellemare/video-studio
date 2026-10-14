@@ -12,8 +12,8 @@ import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, po
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
 import { syncOffset } from "../pipeline/sync.ts";
-import { lyricCues } from "../pipeline/lyrics.ts";
-import { lyricsFor } from "./lyrics.ts";
+import { lyricCues, sungLine } from "../pipeline/lyrics.ts";
+import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { recastCredits, sceneCredits } from "./pricing.ts";
 import { RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
 import { type CreditConfig, CreditError, refund, spend } from "./credits.ts";
@@ -33,8 +33,9 @@ export type SlopStatus = "quoted" | "queued" | "running" | "succeeded" | "failed
  * `with`: cast names in this scene, kept consistent with their reference pictures. `singer`: who
  * performs the scene's slice of the song when `lipSync` (default: the first name in `with`).
  * `cut`: how long the scene plays in the reel (≤ `seconds`, the clip generated), from plan_reel.
+ * `line`: the words sung while the scene plays (from the song's transcript), for prompts that act them out.
  */
-export type SlopScene = { image?: string; with?: string[]; singer?: string; prompt: string; seconds: number; lipSync?: boolean; cut?: number };
+export type SlopScene = { image?: string; with?: string[]; singer?: string; prompt: string; seconds: number; lipSync?: boolean; cut?: number; line?: string };
 export type CastKind = "character" | "place" | "prop" | "style";
 /** A named reference: the same person, place, object or look across every scene it is in. */
 export type CastMember = { name: string; image: string; kind?: CastKind };
@@ -98,7 +99,8 @@ export type SlopJob = {
   seconds: number;
   aspect: Aspect;
   /** `credits`: the scene's price in the quote. `spentCredits`: everything this scene has cost so far (its quote share plus redos that were not refunded). */
-  scenes: (SlopScene & { imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; credits: number; spentCredits: number; redoCredits: number; busy: boolean })[];
+  /** `line`: the plan's, or for a reel planned before lines (or before its song was transcribed) the words sung over the scene's place in the cut. */
+  scenes: (Omit<SlopScene, "line"> & { line: string | null; imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; credits: number; spentCredits: number; redoCredits: number; busy: boolean })[];
   song: string | null;
   quoteExpiresAt: string | null;
   createdAt: string;
@@ -144,6 +146,7 @@ const planSchema = z.object({
     seconds: z.number().int(),
     lipSync: z.boolean().optional(),
     cut: z.number().min(1).max(RECAST_SECONDS.max).optional(),
+    line: z.string().trim().max(300).optional(),
   }).strict()).min(1).max(MAX_SCENES),
   cast: z.array(z.object({
     name: z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -"),
@@ -541,6 +544,7 @@ export class SlopJobs {
     // The revision keeps a browser from showing a cached earlier cut.
     const versioned = (url: string) => `${url}&rev=${revision}`;
     const shares = this.quotedShares(id, plan.scenes.length);
+    const lines = this.sceneLines(plan, r);
     const scenes = plan.scenes.map((scene, i) => {
       const own = takes.filter((t) => Number(t.scene) === i).map((t): SlopTake => ({
         take: Number(t.take),
@@ -556,6 +560,7 @@ export class SlopJobs {
       }));
       return {
         ...scene,
+        line: lines[i],
         imageUrl: this.sceneImageUrl(plan, scene),
         takes: own,
         selectedTake: own.find((t) => t.selected)?.take ?? null,
@@ -592,6 +597,19 @@ export class SlopJobs {
         people: plan.recast.people.map((p) => ({ ...p, imageUrl: this.deps.signedUrl("media", (MEDIA_REF.exec(p.image) as RegExpExecArray)[1]) })),
       } : null,
     };
+  }
+
+  /**
+   * What is sung while each scene plays: the plan's lines, else (when the song is transcribed and the cut
+   * is known) the words over each scene's place in the song. Null where nothing is sung.
+   */
+  private sceneLines(plan: SlopPlan, r: Record<string, unknown>): (string | null)[] {
+    if (plan.scenes.some((s) => s.line !== undefined) || !plan.song || plan.recast) return plan.scenes.map((s) => s.line ?? null);
+    const cut = r.cut_json ? (JSON.parse(String(r.cut_json)) as CutPlan) : plan.scenes.every((s) => s.cut !== undefined) ? { songStart: plan.songStart ?? 0, lengths: plan.scenes.map((s) => s.cut as number) } : null;
+    const words = cut ? cachedLyrics(this.deps.dataDir, (MEDIA_REF.exec(plan.song) as RegExpExecArray)[1]) : null;
+    if (!cut || !words) return plan.scenes.map(() => null);
+    let at = cut.songStart;
+    return cut.lengths.map((length) => { const line = sungLine(words, at, length); at += length; return line; });
   }
 
   /** The picture that stands for a scene: its own, else its first cast member's (or a recast's first new person). */

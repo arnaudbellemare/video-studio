@@ -8,6 +8,7 @@ import path from "node:path";
 import { z } from "zod";
 import { analyzeSong, bestWindow, pacedScenes, type ShotRole, type SongProfile, VOCAL_THRESHOLD } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
+import { sungLine } from "../pipeline/lyrics.ts";
 import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { ASPECTS, type Aspect, prepareStill, DEFAULT_DURATIONS, type VideoProvider } from "../pipeline/generate.ts";
 import type { ApiKey } from "./keys.ts";
@@ -180,7 +181,11 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
       song,
       songStart: round(window.start),
       bpm: profile.grid.bpm,
-      scenes: paced.map((s, i) => sceneFor(i, s.seconds, s.role, s.lipSync, s.cut)),
+      // Each scene carries the words sung while it plays, so its prompt can act them out.
+      scenes: paced.map((s, i) => {
+        const line = words ? sungLine(words, s.start, s.cut) : null;
+        return { ...sceneFor(i, s.seconds, s.role, s.lipSync, s.cut), ...(line ? { line } : {}) };
+      }),
       ...(cast.length ? { cast } : {}),
     };
   } else {

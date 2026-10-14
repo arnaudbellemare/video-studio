@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pacedScenes, type SongProfile } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
-import { insideWord, lyricCues, transcribe } from "../pipeline/lyrics.ts";
+import { insideWord, lyricCues, sungLine, transcribe } from "../pipeline/lyrics.ts";
 
 const words = [
   { text: "dancing", start: 1.0, end: 1.5 }, { text: "in", start: 1.55, end: 1.7 }, { text: "neon", start: 1.75, end: 2.2 },
@@ -19,6 +19,12 @@ test("lyric cues group words into phrases, timed from the clip's start", () => {
   assert.equal(lyricCues(words, 0.5, 5, "MAYA"), "Lyrics in Audio 1 (seconds from the start of this clip):\n+0.50–+1.70 MAYA: <d>dancing in neon</d>\n+3.40–+3.80 MAYA: <d>light</d>");
   assert.equal(lyricCues(words, 10, 5, "MAYA"), null, "no words in the clip, no cues");
   assert.ok(insideWord(words, 2.0) && !insideWord(words, 2.21) && !insideWord(words, 3.0));
+});
+
+test("a scene's line is the words that start while it plays", () => {
+  assert.equal(sungLine(words, 0.9, 0.8), "dancing in", "'neon' starts at 1.75, after the scene ends at 1.7");
+  assert.equal(sungLine(words, 1.7, 3.0), "neon light");
+  assert.equal(sungLine(words, 5, 3), null, "nothing sung, no line");
 });
 
 test("pacing moves a cut off a sung word to the nearest clear bar line, and sings where the words are", () => {

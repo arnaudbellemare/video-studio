@@ -11,6 +11,8 @@ import { z } from "zod";
 import { analyzeSong, bestWindow, type SongProfile, VOCAL_THRESHOLD } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { ASPECTS, type Aspect, DEFAULT_DURATIONS, RECAST_RESOLUTIONS, type RecastResolution } from "../pipeline/generate.ts";
+import { sungLine } from "../pipeline/lyrics.ts";
+import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { recastCredits } from "./pricing.ts";
 import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
 import { extractAudio, nearestAspect, readVideo, shotStills } from "../pipeline/videoread.ts";
@@ -236,15 +238,20 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
   }
 
   const build = sceneBuilder(pictures, cast as CastMember[], details, singingOn(deps.slop.deps.provider));
+  // The words sung over each scene (when the song is transcribed; otherwise transcription starts for next time).
+  const songId = song ? (MEDIA_REF.exec(song) as RegExpExecArray)[1] : null;
+  const words = songId ? cachedLyrics(deps.dataDir, songId) : null;
+  if (song && songId && !words) void lyricsFor(deps.dataDir, songId, songFile(deps, key, song)).catch(() => null);
   let at = songStart ?? 0;
   const scenes = parts.map((p, i) => {
     const cut = cuts[i];
     const seconds = durations.filter((d) => d >= cut - 0.001).sort((a, b) => a - b)[0] ?? longest;
     const bars = profile ? profile.bars.filter((b) => b.end > at && b.start < at + cut) : [];
     const vocal = bars.length ? bars.reduce((a, b) => a + b.vocal, 0) / bars.length >= VOCAL_THRESHOLD : false;
+    const line = words ? sungLine(words, at, cut) : null;
     at += cut;
     const position = i === 0 ? "first" : i === parts.length - 1 ? "last" : "middle";
-    return build(i, seconds, describeShot(position, i, p.motion, p.brightness, cut), vocal, cut);
+    return { ...build(i, seconds, describeShot(position, i, p.motion, p.brightness, cut), vocal, cut), ...(line ? { line } : {}) };
   });
   const name = getMedia(deps.slop.deps.db, key.id, (MEDIA_REF.exec(video) as RegExpExecArray)[1])?.name ?? "video";
   const plan: SlopPlan = {
