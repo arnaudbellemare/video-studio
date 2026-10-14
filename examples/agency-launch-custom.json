@@ -1,0 +1,87 @@
+{
+  "scenes": {
+    "hook": {
+      "sentences": ["Running a small shop means hundreds of tiny decisions every week."],
+      "statement": "Hundreds of tiny decisions."
+    },
+    "problem": {
+      "sentences": ["Orders, supplier notes and customer questions land in five different places.", "And a few of them fall through the cracks."],
+      "statement": "A few fall through the cracks."
+    },
+    "reveal": {
+      "sentences": ["Tidewater Goods turns each one into a task.", "A single owner. A single next step."]
+    },
+    "agents": {
+      "sentences": ["Software helpers do the checking and matching, right inside the spreadsheets you already keep."],
+      "statement": "Helpers inside your own spreadsheets."
+    },
+    "control": {
+      "sentences": ["When money or a promise is on the line, a real person says yes before anything happens."],
+      "statement": "You say yes to the big things."
+    },
+    "record": {
+      "sentences": ["Every step is written down, with the reason and the proof behind it."],
+      "statement": "Every step, with the proof."
+    },
+    "ask": {
+      "sentences": ["Ask a question in your own words.", "Get an answer you can trace back."]
+    },
+    "close": {
+      "sentences": ["Tidewater Goods.", "Your shop's daily work, calm and in one place, with you in charge."]
+    }
+  },
+  "slots": {
+    "brand": "Tidewater",
+    "owner": { "name": "Priya N.", "initials": "PN" },
+    "agentName": "Ops helper",
+    "requests": [
+      "Reorder beeswax", "is the label proof ready?", "Courier pickup · Thu", "Wholesale enquiry",
+      "Refund order 118", "Renew market stall", "where is the jar quote?", "Autumn stock plan",
+      "Craft fair prep", "Supplier terms", "packing shift swap", "Price list v2"
+    ],
+    "sources": ["Email", "Messages", "Market stall"],
+    "task": { "label": "TASK #118", "title": "Pay Cedar Mill invoice", "nextStep": "Approve payment" },
+    "ledger": {
+      "title": "Supplier invoices · June",
+      "app": "Sheets",
+      "columns": ["INVOICE", "SUPPLIER", "AMOUNT", "ORDER"],
+      "rows": [
+        ["CM-0412", "Cedar Mill Wax", "$860", "PO-118"],
+        ["JR-0087", "Glass Jar Works", "$1,240", "PO-112"],
+        ["LB-0203", "Label Barn", "$310", "PO-109"],
+        ["PK-0056", "Paper and Box", "$475", "PO-104"]
+      ]
+    },
+    "tools": ["Email", "Calendar", "Drive", "Sheets", "Messages", "Orders"],
+    "approval": {
+      "asking": "wants to",
+      "title": "Pay $860 to Cedar Mill Wax",
+      "detail": "Invoice matches PO-118 · due June 30",
+      "rule": "Payments over $500 need a person",
+      "approve": "Approve",
+      "decline": "Decline",
+      "approved": "Approved by Priya N.",
+      "receipt": "Receipt saved"
+    },
+    "record": {
+      "steps": [
+        { "label": "Invoice received", "detail": "09:05 · CM-0412.pdf" },
+        { "label": "Matched to PO-118", "detail": "why: totals agree" },
+        { "label": "Approved by Priya N.", "detail": "13:40 · approval" },
+        { "label": "Receipt saved", "detail": "13:41 · filed to Drive" }
+      ],
+      "evidence": "Proof attached",
+      "files": "2 files"
+    },
+    "ask": {
+      "heading": "What do you need?",
+      "placeholder": "Ask anything about the shop…",
+      "question": "What is blocking the June restock?",
+      "answer": "The jar supplier still needs a delivery date. Wax and labels are ready.",
+      "sources": ["Task #112", "restock-june.xlsx", "Note from Jon T."]
+    },
+    "close": { "lead": "Your shop's daily work, in one place, with ", "emphasis": "you in charge." }
+  },
+  "voice": { "voice": "af_heart", "speed": 0.95 },
+  "music": true
+}

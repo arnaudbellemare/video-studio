@@ -1,0 +1,167 @@
+{
+  "brand": {
+    "name": "Fernwood",
+    "logo": null,
+    "accent": null
+  },
+  "slots": {
+    "opening": [
+      "Every",
+      "job",
+      "at Fernwood",
+      "starts",
+      "with a call.",
+      "Then",
+      "it",
+      "moves",
+      "between",
+      "vans,",
+      "parts,",
+      "and people.",
+      "And",
+      "quietly,",
+      "it",
+      "slips."
+    ],
+    "recordLabel": "JOB RECORD",
+    "nodes": [
+      {
+        "label": "JOB #214",
+        "sub": "Fix Ash Street boiler"
+      },
+      {
+        "label": "OWNER",
+        "sub": "Dana P."
+      },
+      {
+        "label": "TECH",
+        "sub": "Field tech Rui"
+      },
+      {
+        "label": "PARTS",
+        "sub": "van stock · supplier"
+      },
+      {
+        "label": "SIGN-OFF",
+        "sub": "required"
+      },
+      {
+        "label": "INVOICE",
+        "sub": "sent · #214"
+      }
+    ],
+    "approvedNote": "signed off · 13:15",
+    "closingWords": [
+      "Booked.",
+      "Fixed.",
+      "Billed."
+    ],
+    "streamLabel": "EVERY JOB · EVERY VAN",
+    "streamTag": "JOB",
+    "streamTasks": [
+      "Boiler service",
+      "Leak repair",
+      "Radiator swap",
+      "Thermostat fit",
+      "Gas safety check",
+      "Bathroom retile",
+      "Pump replacement",
+      "Quote follow-up",
+      "Warranty visit",
+      "Parts order"
+    ],
+    "macros": {
+      "owned": {
+        "word": "Booked.",
+        "sub": "Every job has one owner.",
+        "label": "JOB #214",
+        "title": "Fix Ash Street boiler",
+        "initials": "DP",
+        "owner": "Dana P.",
+        "role": "Owner"
+      },
+      "assisted": {
+        "word": "Scheduled.",
+        "sub": "The dispatcher does the legwork.",
+        "agent": "Dispatch agent",
+        "steps": [
+          "Read the request",
+          "Found a free slot",
+          "Van 2 assigned"
+        ]
+      },
+      "approved": {
+        "word": "Signed off.",
+        "sub": "The customer makes the call.",
+        "button": "Approve £480",
+        "done": "Approved"
+      },
+      "recorded": {
+        "word": "Recorded.",
+        "sub": "Every visit, with its reason.",
+        "log": [
+          "08:05 · Call received",
+          "08:20 · Van 2 booked",
+          "10:30 · Parts collected",
+          "13:10 · Repair finished",
+          "13:15 · Customer signed off",
+          "13:20 · Job closed"
+        ]
+      },
+      "remembered": {
+        "word": "Remembered.",
+        "sub": "What one job learns, the next one knows.",
+        "label": "JOB #231 · NEXT WINTER",
+        "title": "Service Ash Street boiler",
+        "chip": "Note: valve is stiff"
+      },
+      "answered": {
+        "word": "Answered.",
+        "sub": "Ask in plain words. Get the answer.",
+        "question": "Which jobs are waiting on parts?",
+        "answer": "Two jobs need a valve.",
+        "chips": [
+          "parts-list.xlsx",
+          "Rui T."
+        ]
+      },
+      "recovered": {
+        "word": "Covered.",
+        "sub": "Anyone can pick it up.",
+        "title": "Ash Street boiler",
+        "fromInitials": "RT",
+        "from": "Rui T.",
+        "toInitials": "MK",
+        "to": "Mia K. took the job",
+        "button": "Continue",
+        "status": "Nothing dropped"
+      }
+    },
+    "hero": {
+      "headline": "The whole day, in one place.",
+      "crumb": "Job #214",
+      "sidebar": [
+        "Inbox",
+        "Jobs",
+        "Vans",
+        "Sign-offs",
+        "Notes",
+        "Invoices"
+      ],
+      "label": "JOB #214",
+      "title": "Fix Ash Street boiler",
+      "statuses": [
+        "Signed off",
+        "Invoice sent"
+      ],
+      "log": [
+        "Call received · 08:05",
+        "Van 2 booked · 08:20",
+        "Signed off by customer · 13:15",
+        "Invoice sent · 13:20"
+      ]
+    },
+    "tagline": "Your jobs, in one place."
+  },
+  "music": true
+}

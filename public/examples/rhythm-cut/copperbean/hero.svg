@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">
+  <title>Copperbean subscriber dashboard</title>
+  <rect width="1600" height="900" fill="#f7f1e7"/>
+  <!-- sidebar -->
+  <rect width="300" height="900" fill="#23180f"/>
+  <g transform="translate(58 70) rotate(-28)"><ellipse rx="17" ry="22" fill="#f5ead8"/><path d="M-2 -21 C 7 -9 -7 9 2 21" fill="none" stroke="#23180f" stroke-width="3.5" stroke-linecap="round"/></g>
+  <text x="92" y="79" font-family="Georgia, serif" font-size="30" fill="#f5ead8">Copperbean</text>
+  <g font-size="24" fill="#cdbfa9">
+    <rect x="24" y="150" width="252" height="56" rx="12" fill="#3a2b1d"/><rect x="24" y="162" width="5" height="32" rx="2" fill="#2f8f7a"/>
+    <text x="52" y="187" fill="#f5ead8" font-weight="600">My box</text>
+    <text x="52" y="257">Roasts</text>
+    <text x="52" y="317">Deliveries</text>
+    <text x="52" y="377">Gifts</text>
+    <text x="52" y="437">Grinder guide</text>
+    <text x="52" y="497">Settings</text>
+  </g>
+  <!-- header -->
+  <text x="360" y="112" font-size="46" font-weight="700" fill="#23180f" letter-spacing="-1">Good morning, Maya</text>
+  <text x="360" y="156" font-size="24" fill="#7a6a56">Your next box ships Thursday.</text>
+  <!-- next box card -->
+  <rect x="360" y="200" width="800" height="360" rx="26" fill="#ffffff" stroke="#e6dccb" stroke-width="2"/>
+  <g transform="translate(470 250)">
+    <path d="M0 40 L20 0 H160 L180 40 V250 Q180 262 168 262 H12 Q0 262 0 250 Z" fill="#b9652c"/>
+    <path d="M0 40 L20 0 H160 L180 40 Z" fill="#9a4f1d"/>
+    <rect x="30" y="92" width="120" height="112" rx="10" fill="#f5ead8"/>
+    <text x="90" y="138" text-anchor="middle" font-family="Georgia, serif" font-size="22" fill="#23180f">Guji</text>
+    <text x="90" y="166" text-anchor="middle" font-size="12" letter-spacing="2" fill="#7a6a56">ETHIOPIA</text>
+    <rect x="62" y="178" width="56" height="4" rx="2" fill="#2f8f7a"/>
+  </g>
+  <text x="720" y="270" font-size="20" letter-spacing="3" font-weight="600" fill="#2f8f7a">NEXT BOX</text>
+  <text x="720" y="326" font-size="52" font-weight="700" fill="#23180f" letter-spacing="-1">Ethiopia Guji</text>
+  <text x="720" y="370" font-size="24" fill="#7a6a56">Washed · light-medium roast</text>
+  <g font-size="20" fill="#23180f">
+    <rect x="720" y="398" width="132" height="42" rx="21" fill="#f3eadb"/><text x="786" y="426" text-anchor="middle">bergamot</text>
+    <rect x="866" y="398" width="104" height="42" rx="21" fill="#f3eadb"/><text x="918" y="426" text-anchor="middle">peach</text>
+    <rect x="984" y="398" width="116" height="42" rx="21" fill="#f3eadb"/><text x="1042" y="426" text-anchor="middle">jasmine</text>
+  </g>
+  <!-- stepper -->
+  <line x1="740" y1="500" x2="1100" y2="500" stroke="#e6dccb" stroke-width="4"/>
+  <line x1="740" y1="500" x2="920" y2="500" stroke="#2f8f7a" stroke-width="4"/>
+  <circle cx="740" cy="500" r="11" fill="#2f8f7a"/><circle cx="920" cy="500" r="11" fill="#2f8f7a"/><circle cx="1100" cy="500" r="11" fill="#fff" stroke="#c9bba5" stroke-width="3"/>
+  <g font-size="18" fill="#7a6a56" text-anchor="middle"><text x="740" y="538">Roasted</text><text x="920" y="538">Packed</text><text x="1100" y="538">On its way</text></g>
+  <!-- stats -->
+  <rect x="1190" y="200" width="290" height="360" rx="26" fill="#23180f"/>
+  <text x="1222" y="256" font-size="18" letter-spacing="3" font-weight="600" fill="#cdbfa9">THIS YEAR</text>
+  <text x="1222" y="340" font-size="84" font-weight="700" fill="#f5ead8" letter-spacing="-3">26</text>
+  <text x="1222" y="378" font-size="22" fill="#cdbfa9">bags delivered</text>
+  <line x1="1222" y1="414" x2="1448" y2="414" stroke="#4a3927" stroke-width="2"/>
+  <text x="1222" y="470" font-size="46" font-weight="700" fill="#7fd1bd" letter-spacing="-1">9 farms</text>
+  <text x="1222" y="506" font-size="20" fill="#cdbfa9">you have tasted</text>
+  <!-- bottom row -->
+  <g>
+    <rect x="360" y="600" width="256" height="150" rx="22" fill="#ffffff" stroke="#e6dccb" stroke-width="2"/>
+    <text x="388" y="646" font-size="18" letter-spacing="2" font-weight="600" fill="#7a6a56">BAGS</text><text x="388" y="708" font-size="40" font-weight="700" fill="#23180f">2 × 250 g</text>
+    <rect x="640" y="600" width="256" height="150" rx="22" fill="#ffffff" stroke="#e6dccb" stroke-width="2"/>
+    <text x="668" y="646" font-size="18" letter-spacing="2" font-weight="600" fill="#7a6a56">GRIND</text><text x="668" y="708" font-size="40" font-weight="700" fill="#23180f">Filter</text>
+    <rect x="920" y="600" width="240" height="150" rx="22" fill="#ffffff" stroke="#e6dccb" stroke-width="2"/>
+    <text x="948" y="646" font-size="18" letter-spacing="2" font-weight="600" fill="#7a6a56">EVERY</text><text x="948" y="708" font-size="40" font-weight="700" fill="#23180f">2 weeks</text>
+    <rect x="1190" y="600" width="290" height="150" rx="22" fill="#2f8f7a"/>
+    <text x="1222" y="668" font-size="30" font-weight="700" fill="#ffffff">Skip or pause</text><text x="1222" y="706" font-size="20" fill="#d6efe8">any time, no fees</text>
+  </g>
+</svg>

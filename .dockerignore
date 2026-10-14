@@ -1,0 +1,10 @@
+node_modules
+out
+data
+native
+assets-src
+client
+claudedocs
+tests
+.git
+*.log

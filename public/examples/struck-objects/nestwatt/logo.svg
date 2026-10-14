@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120" viewBox="0 0 480 120" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>Nestwatt</title>
+  <!-- mark: a house whose roof holds a bolt -->
+  <path d="M8 62 L60 12 L112 62" stroke="#f4f1ea" stroke-width="8"/>
+  <path d="M22 54 V108 H98 V54" stroke="#f4f1ea" stroke-width="8"/>
+  <path d="M66 36 L46 72 H62 L54 98 L78 62 H62 Z" fill="#4fd6a0" stroke="#4fd6a0" stroke-width="4"/>
+  <!-- wordmark, drawn as strokes so it needs no font -->
+  <g stroke="#f4f1ea" stroke-width="7" transform="translate(146 38)">
+    <path d="M0 44 V0 L30 44 V0"/>
+    <path transform="translate(42 0)" d="M30 0 H0 V44 H30 M0 22 H22"/>
+    <path transform="translate(84 0)" d="M30 8 C30 -3 0 -3 0 11 C0 23 30 21 30 33 C30 47 0 47 0 36"/>
+    <path transform="translate(126 0)" d="M0 0 H30 M15 0 V44"/>
+    <path transform="translate(168 0)" d="M0 0 L8 44 L15 14 L22 44 L30 0" stroke-width="6"/>
+    <path transform="translate(210 0)" d="M0 44 L15 0 L30 44 M6 29 H24"/>
+    <path transform="translate(252 0)" d="M0 0 H30 M15 0 V44"/>
+    <path transform="translate(294 0)" d="M0 0 H30 M15 0 V44"/>
+  </g>
+</svg>

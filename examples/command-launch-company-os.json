@@ -1,0 +1,37 @@
+{
+  "product": { "name": "Company OS", "glyph": "C", "color": "#1d1d1f" },
+  "hook": { "line1": "Your AI agents", "line2": "are acting", "highlight": "unsupervised" },
+  "intro": { "kicker": "Introducing", "line1": "Company OS", "line2": "Work you can trust" },
+  "command": { "verb": "Hold", "audience": "agent payments", "middle": "until", "phrase": "a person approves" },
+  "sources": ["Email", "Slack", "Forms", "Webhooks"],
+  "feedTitle": "Incoming requests",
+  "feed": [
+    { "name": "Northwind Supply", "role": "Email · accounts", "text": "Invoice 2291 is due October 30.", "tag": "Task" },
+    { "name": "Omar D.", "role": "Slack · Operations", "text": "Can someone chase the Crane & Sons delivery?", "tag": "Assigned" },
+    { "name": "Atlas Print", "role": "Email · sales", "text": "Here is the quote you asked for.", "tag": "Task" },
+    { "name": "Website form", "role": "Forms · support", "text": "My order arrived damaged.", "tag": "Assigned" },
+    { "name": "Ana P.", "role": "Slack · Customer success", "text": "Refund request over $500.", "tag": "Approval" },
+    { "name": "Billing webhook", "role": "Webhooks · payments", "text": "Card payment failed for invoice 2288.", "tag": "Task" }
+  ],
+  "post": { "name": "Northwind Supply", "role": "Email to accounts · 09:12", "before": "Hi, attached is invoice 2291 for the September order. ", "highlight": "Could you confirm payment by October 30?", "after": " Thanks, Ana", "tags": ["Owner: Lena K.", "Deadline: Oct 30", "Needs approval"] },
+  "summary": "18 requests · 18 tasks · 6 waiting for a person",
+  "columns": ["Agent", "Tasks", "Receipts", "Quality"],
+  "companies": [
+    { "name": "Finance Agent", "initials": "FA", "leads": 4, "signals": 6, "score": 92 },
+    { "name": "Inbox Agent", "initials": "IA", "leads": 3, "signals": 5, "score": 88 },
+    { "name": "Ops Agent", "initials": "OA", "leads": 3, "signals": 4, "score": 81 },
+    { "name": "Support Agent", "initials": "SA", "leads": 2, "signals": 4, "score": 76 },
+    { "name": "Sales Agent", "initials": "SL", "leads": 2, "signals": 3, "score": 70 },
+    { "name": "Research Agent", "initials": "RA", "leads": 2, "signals": 2, "score": 64 },
+    { "name": "Billing Agent", "initials": "BA", "leads": 1, "signals": 2, "score": 58 },
+    { "name": "Scheduler", "initials": "SC", "leads": 1, "signals": 1, "score": 51 }
+  ],
+  "peopleCommand": "Who approves Finance Agent?",
+  "people": [{ "name": "Lena K.", "role": "Finance lead" }, { "name": "Omar D.", "role": "Operations" }, { "name": "Ana P.", "role": "Customer success" }],
+  "monitors": { "lead": "Company OS records…", "topics": ["every approval", "every step", "every lesson"] },
+  "flow": ["Request", "Agent works", "A person approves"],
+  "schedule": "Recorded · every step append-only and replayable",
+  "price": { "old": "Agent did it alone", "now": "Lena K.", "unit": "approved it" },
+  "end": { "tagline": "Work you can trust", "install": "./company-os" },
+  "colors": { "accent": "#1d1d1f", "marker": "#ffe27a", "token": "#e9e7df" }
+}

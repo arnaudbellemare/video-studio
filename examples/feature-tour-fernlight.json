@@ -1,0 +1,105 @@
+{
+  "brand": { "name": "Fernlight", "logo": "examples/feature-tour/fernlight/logo.svg", "accent": "#0f7b6c" },
+  "monitor": { "shot": "examples/feature-tour/fernlight/app.svg", "fit": "cover", "position": "50% 0%" },
+  "scenes": {
+    "signals": { "sentences": ["Every week, a design team collects more feedback than anyone can track."] },
+    "channels": { "sentences": ["Emails. Comments. Files. Calls."], "anchors": ["emails", "comments", "files", "calls"] },
+    "tools": { "sentences": ["Scattered across a dozen tools,"], "anchors": ["dozen"] },
+    "conversations": { "sentences": ["and hundreds of review threads."], "anchors": ["hundreds", "threads"] },
+    "changes": { "sentences": ["Fernlight brings every review together."] },
+    "understand": { "sentences": ["It knows your projects, your team, and what approved means."], "anchors": ["projects", "team", "approved"] },
+    "task": { "sentences": ["Every round of feedback becomes a review, with an owner, a history, and the mockups."], "anchors": ["owner", "history", "mockups"] },
+    "agents": { "sentences": ["Assistants do the tedious checks, inside the limits you set.", "Anything that ships waits for your approval."], "anchors": ["limits", "approval"] },
+    "proof": { "sentences": ["Every sign-off comes back with proof, and the studio remembers what it learned."], "anchors": ["proof", "sign-off", "remembers"] },
+    "connectors": { "sentences": ["It works with your email, calendar, files, and chat."], "anchors": ["email"] },
+    "end": { "sentences": ["Fernlight.", "Design reviews, finished."] }
+  },
+  "slots": {
+    "signals": [
+      { "label": "COMMENTS", "value": 4812 },
+      { "label": "REVISIONS", "value": 963 },
+      { "label": "FILES", "value": 2140 },
+      { "label": "SIGN-OFFS", "value": 318 }
+    ],
+    "channelTitles": ["Emails.", "Comments.", "Files.", "Calls."],
+    "inbox": ["Inbox (61)", "RE: Landing page v4 — Spring campaign", "Fwd: Client notes on the hero image", "RE: RE: logo lockup on dark", "Feedback needed — pricing page", "New review request"],
+    "chat": [
+      { "time": "10:02:11", "who": "I. Alvarez", "text": "Headline feels tight, can we add space?" },
+      { "time": "10:02:19", "who": "K. Osei", "text": "Button contrast fails on mobile." },
+      { "time": "10:02:36", "who": "M. Sato", "text": "Which hero art did the client pick?" },
+      { "time": "10:02:52", "who": "I. Alvarez", "text": "The new fern one, version three." },
+      { "time": "10:03:07", "who": "K. Osei", "text": "Is this the same as the last round?" },
+      { "time": "10:03:24", "who": "M. Sato", "text": "Looks good to me." }
+    ],
+    "invoices": { "prefix": "FILE-", "first": 1200, "currency": "v" },
+    "callLabel": "00:31:08 · review call",
+    "tools": [
+      { "icon": "mail", "label": "Email" }, { "icon": "chat", "label": "Chat" }, { "icon": "sheet", "label": "Trackers" }, { "icon": "calendar", "label": "Calendar" },
+      { "icon": "phone", "label": "Calls" }, { "icon": "folder", "label": "Shared drive" }, { "icon": "receipt", "label": "Briefs" }, { "icon": "inbox", "label": "Client inbox" },
+      { "icon": "users", "label": "Contacts" }, { "icon": "paperclip", "label": "Mockups" }, { "icon": "search", "label": "Search" }, { "icon": "target", "label": "Deadlines" }
+    ],
+    "toolsPhrase": "a dozen tools",
+    "conversationsPhrase": ["hundreds of", "review threads"],
+    "counterparties": ["Spring campaign", "Brand refresh", "Pricing page", "Onboarding flow", "Holiday emails", "App icons", "Case studies", "Pitch deck", "Docs redesign", "Packaging", "Event site", "Annual report"],
+    "messagesUnit": "notes",
+    "togetherLine": "Fernlight brings every review together",
+    "profile": {
+      "title": "Studio Halfmoon · profile",
+      "goalsLabel": "PROJECTS",
+      "goals": [{ "text": "Ship the spring campaign by Apr 12", "status": "ok" }, { "text": "Close every review within two days", "status": "wait" }],
+      "peopleLabel": "TEAM AND ASSISTANTS",
+      "people": [{ "initials": "IA", "name": "Ines A.", "role": "Design lead · signs off work" }, { "initials": "KO", "name": "Kofi O.", "role": "Developer · checks the build" }],
+      "agent": { "name": "Review assistant", "role": "checks contrast · logs changes" },
+      "measuresLabel": "WHAT APPROVED MEANS",
+      "measures": [{ "name": "Accessible", "meaning": "contrast passes at AA" }, { "name": "On brand", "meaning": "uses the current library" }]
+    },
+    "screen": {
+      "nav": [{ "label": "Inbox", "badge": "7" }, { "label": "Reviews", "badge": "" }, { "label": "Assistants", "badge": "" }, { "label": "Sign-offs", "badge": "1" }, { "label": "Notes", "badge": "" }, { "label": "Proofs", "badge": "" }],
+      "crumbs": ["Reviews", "#318"],
+      "people": ["IA", "KO"],
+      "task": { "label": "REVIEW #318 · SPRING", "title": "Landing page, version 4", "status": "Waiting for sign-off", "ownerLabel": "Owner", "owner": "Ines A.", "ownerInitials": "IA", "goal": "Project · Spring campaign", "due": "Due Apr 9", "agent": "Review assistant" },
+      "historyLabel": "HISTORY",
+      "history": [
+        { "time": "10:02", "text": "Feedback received from the client" },
+        { "time": "10:03", "text": "Review created from the email" },
+        { "time": "10:05", "text": "Review assistant checked the contrast" },
+        { "time": "10:08", "text": "Sign-off requested from Ines A." },
+        { "time": "now", "text": "Waiting for Ines A." }
+      ],
+      "nextLabel": "NEXT STEP",
+      "next": "Ines A. signs off version 4",
+      "button": "Sign off",
+      "evidenceLabel": "MOCKUPS",
+      "files": [{ "name": "landing-v4.png", "meta": "PNG · 2.1 MB" }, { "name": "contrast-report.pdf", "meta": "Accessibility check" }],
+      "request": { "label": "Sign-off request", "state": "pending" }
+    },
+    "agentPanel": {
+      "name": "Review assistant",
+      "task": "on review #318",
+      "steps": ["Read the client's email", "Matched it to landing page v4", "Checked contrast on every button"],
+      "limitsLabel": "LIMITS YOU SET",
+      "can": ["Can read comments", "Can log changes"],
+      "cannot": ["Cannot publish designs"],
+      "approval": { "title": "Publish landing page v4 · needs a person", "approverInitials": "IA", "approved": "Signed off by Ines A.", "status": "Recorded", "approve": "Sign off", "decline": "Decline" }
+    },
+    "receipt": {
+      "title": "Proof P-0318",
+      "status": "Signed",
+      "subtitle": "Landing page v4 · review #318",
+      "rows": [{ "key": "Signed off by", "value": "Ines A. · 11:20" }, { "key": "Checked by", "value": "Review assistant" }, { "key": "Evidence", "value": "landing-v4.png · contrast-report.pdf" }, { "key": "Result", "value": "published to staging, ready Apr 9" }],
+      "shot": "examples/feature-tour/fernlight/proof.svg"
+    },
+    "memory": {
+      "label": "Studio memory",
+      "text": "Check button contrast on mobile before asking for a sign-off on any landing page.",
+      "note": "learned from review #318 · reviewed by Ines A.",
+      "shot": "examples/feature-tour/fernlight/note.svg"
+    },
+    "connectors": [
+      { "icon": "mail", "label": "Email" }, { "icon": "calendar", "label": "Calendar" }, { "icon": "folder", "label": "Files" }, { "icon": "users", "label": "Clients" },
+      { "icon": "chat", "label": "Chat" }, { "icon": "sheet", "label": "Trackers" }, { "icon": "phone", "label": "Calls" }, { "icon": "paperclip", "label": "Mockups" }, { "icon": "plus", "label": "More" }
+    ]
+  },
+  "voice": { "voice": "af_nova", "speed": 0.95 },
+  "music": true
+}

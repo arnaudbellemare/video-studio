@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400" font-family="Inter, 'Helvetica Neue', Arial, sans-serif">
+  <rect width="920" height="400" fill="#e9f5f1"/>
+  <rect x="150" y="70" width="290" height="260" rx="22" fill="#fff" stroke="#c9ddd7" stroke-width="4"/>
+  <rect x="190" y="112" width="150" height="26" rx="13" fill="#0b3d36"/>
+  <rect x="190" y="164" width="210" height="96" rx="14" fill="#dff1ec"/>
+  <rect x="190" y="282" width="120" height="30" rx="15" fill="#0f7b6c"/>
+  <circle cx="440" cy="70" r="46" fill="#0f7b6c" stroke="#e9f5f1" stroke-width="10"/>
+  <path d="M418 70 l16 18 l30 -34" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="500" y="70" width="270" height="260" rx="22" fill="#fff" stroke="#c9ddd7" stroke-width="4"/>
+  <rect x="530" y="102" width="100" height="90" rx="12" fill="#f3d9dc"/>
+  <rect x="640" y="102" width="100" height="90" rx="12" fill="#c8e8df"/>
+  <rect x="530" y="222" width="210" height="18" rx="9" fill="#cddad6"/>
+  <rect x="530" y="256" width="150" height="18" rx="9" fill="#cddad6"/>
+</svg>

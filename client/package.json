@@ -1,0 +1,13 @@
+{
+  "name": "video-studio",
+  "version": "0.1.0",
+  "description": "Make launch videos for what you built, from your AI agent: one command signs you up and connects the Video Studio MCP server.",
+  "type": "module",
+  "bin": { "video-studio": "cli.mjs" },
+  "files": ["cli.mjs", "README.md"],
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0"
+  },
+  "license": "UNLICENSED"
+}

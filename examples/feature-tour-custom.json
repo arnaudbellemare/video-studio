@@ -1,0 +1,97 @@
+{
+  "brand": { "name": "Tallyboard", "logo": null, "accent": "#c2410c" },
+  "scenes": {
+    "signals": { "sentences": ["Every day, a small shop gets more requests than anyone can track."] },
+    "channels": { "sentences": ["Emails. Texts. Invoices. Voicemails."], "anchors": ["emails", "texts", "invoices", "voicemails"] },
+    "tools": { "sentences": ["Spread across a dozen apps,"], "anchors": ["dozen"] },
+    "conversations": { "sentences": ["and endless text threads."], "anchors": ["endless", "threads"] },
+    "changes": { "sentences": ["Tallyboard brings it together."] },
+    "understand": { "sentences": ["It knows your goals, your crew, and how you measure a good week."], "anchors": ["goals", "crew", "measure"] },
+    "task": { "sentences": ["Every request becomes a job card, with an owner, a history, and photos."], "anchors": ["owner", "history", "photos"] },
+    "agents": { "sentences": ["Assistants handle the paperwork, inside the limits you set.", "Anything that costs money waits for your approval."], "anchors": ["limits", "approval"] },
+    "proof": { "sentences": ["Every result comes back with proof, and the shop remembers what it learned."], "anchors": ["proof", "result", "remembers"] },
+    "connectors": { "sentences": ["It works with your email, calendar, files, and accounting."], "anchors": ["email"] },
+    "end": { "sentences": ["Tallyboard.", "One board for every job."] }
+  },
+  "slots": {
+    "signals": [
+      { "label": "CALLS", "value": 14 },
+      { "label": "TEXTS", "value": 52 },
+      { "label": "JOBS", "value": 9 },
+      { "label": "QUOTES", "value": 6 }
+    ],
+    "channelTitles": ["Emails.", "Texts.", "Invoices.", "Voicemails."],
+    "inbox": ["Inbox (12)", "RE: Water heater, Unit 4B — Alder Row", "Fwd: Parts order confirmation", "RE: RE: leak in the kitchen", "Quote needed — bathroom refit", "New service request"],
+    "chat": [
+      { "time": "08:14:20", "who": "D. Patel", "text": "Can you send the updated quote?" },
+      { "time": "08:14:31", "who": "M. Rossi", "text": "On it." },
+      { "time": "08:14:48", "who": "D. Patel", "text": "Who is approving the Alder Row work?" },
+      { "time": "08:15:02", "who": "M. Rossi", "text": "Checking the parts list first." },
+      { "time": "08:15:19", "who": "T. Okafor", "text": "Is this the same unit as last spring?" },
+      { "time": "08:15:40", "who": "D. Patel", "text": "Sounds good." }
+    ],
+    "invoices": { "prefix": "JOB-", "first": 200, "currency": "$" },
+    "callLabel": "00:02:14 · voicemail",
+    "tools": [
+      { "icon": "mail", "label": "Email" }, { "icon": "chat", "label": "Texts" }, { "icon": "sheet", "label": "Price sheet" }, { "icon": "calendar", "label": "Schedule" },
+      { "icon": "phone", "label": "Voicemail" }, { "icon": "folder", "label": "Job files" }, { "icon": "receipt", "label": "Invoices" }, { "icon": "inbox", "label": "Shared inbox" },
+      { "icon": "users", "label": "Contacts" }, { "icon": "paperclip", "label": "Photos" }, { "icon": "search", "label": "Parts search" }, { "icon": "target", "label": "Season goals" }
+    ],
+    "toolsPhrase": "a dozen apps",
+    "conversationsPhrase": ["endless", "text threads"],
+    "counterparties": ["Alder Row Apts", "Pinecrest Cafe", "Halden Studio", "Marsh & Vale", "Copperfield Inn", "Wren Bakery", "Larkspur Gym", "Tern Books", "Ashby Clinic", "Quill Print", "Bramble Farm", "Sedge House"],
+    "messagesUnit": "texts",
+    "togetherLine": "Tallyboard brings it together",
+    "profile": {
+      "title": "Brightwater Plumbing · profile",
+      "goalsLabel": "GOALS",
+      "goals": [{ "text": "Clear the spring backlog by Nov 30", "status": "ok" }, { "text": "Answer every request within a day", "status": "wait" }],
+      "peopleLabel": "CREW AND ASSISTANTS",
+      "people": [{ "initials": "DP", "name": "Dana P.", "role": "Owner · approves quotes" }, { "initials": "MR", "name": "Marcus R.", "role": "Lead tech · owns site visits" }],
+      "agent": { "name": "Scheduling agent", "role": "drafts quotes · books visits" },
+      "measuresLabel": "A GOOD WEEK, MEASURED",
+      "measures": [{ "name": "Response time", "meaning": "first reply within one day" }, { "name": "Repeat customer", "meaning": "a second job within a year" }]
+    },
+    "screen": {
+      "nav": [{ "label": "Inbox", "badge": "4" }, { "label": "Jobs", "badge": "" }, { "label": "Assistants", "badge": "" }, { "label": "Approvals", "badge": "1" }, { "label": "Notes", "badge": "" }, { "label": "Receipts", "badge": "" }],
+      "crumbs": ["Jobs", "#204"],
+      "people": ["DP", "MR"],
+      "task": { "label": "JOB #204 · SERVICE", "title": "Replace water heater, Unit 4B", "status": "Waiting for approval", "ownerLabel": "Owner", "owner": "Dana P.", "ownerInitials": "DP", "goal": "Goal · Clear the backlog", "due": "Due Nov 12", "agent": "Scheduling agent" },
+      "historyLabel": "HISTORY",
+      "history": [
+        { "time": "08:05", "text": "Request received from Alder Row" },
+        { "time": "08:06", "text": "Job card created from the email" },
+        { "time": "08:10", "text": "Scheduling agent priced the parts list" },
+        { "time": "08:12", "text": "Approval requested from Dana P." },
+        { "time": "now", "text": "Waiting for Dana P." }
+      ],
+      "nextLabel": "NEXT STEP",
+      "next": "Dana P. approves the $1,850 quote",
+      "button": "Approve",
+      "evidenceLabel": "PHOTOS",
+      "files": [{ "name": "heater-photo.jpg", "meta": "Photo · from the email" }, { "name": "quote-204.pdf", "meta": "Draft quote" }],
+      "request": { "label": "Approval request", "state": "pending" }
+    },
+    "agentPanel": {
+      "name": "Scheduling agent",
+      "task": "on job #204",
+      "steps": ["Read the email from Alder Row", "Matched the unit to the heater on file", "Drafted a quote from the parts list"],
+      "limitsLabel": "LIMITS YOU SET",
+      "can": ["Can read email", "Can draft quotes"],
+      "cannot": ["Cannot send quotes"],
+      "approval": { "title": "Send $1,850 quote to Alder Row · needs a person", "approverInitials": "DP", "approved": "Approved by Dana P.", "status": "Recorded", "approve": "Approve", "decline": "Decline" }
+    },
+    "receipt": {
+      "title": "Receipt R-0204",
+      "status": "Signed",
+      "subtitle": "Replace water heater · job #204",
+      "rows": [{ "key": "Approved by", "value": "Dana P. · 09:40" }, { "key": "Done by", "value": "Scheduling agent" }, { "key": "Evidence", "value": "heater-photo.jpg · quote-204.pdf" }, { "key": "Result", "value": "quote sent, visit booked Nov 12" }]
+    },
+    "memory": { "label": "Shop memory", "text": "Quote the parts list before booking a visit to any Alder Row unit.", "note": "learned from job #204 · reviewed by Dana P." },
+    "connectors": [
+      { "icon": "mail", "label": "Email" }, { "icon": "calendar", "label": "Calendar" }, { "icon": "folder", "label": "Files" }, { "icon": "receipt", "label": "Accounting" },
+      { "icon": "chat", "label": "Texts" }, { "icon": "phone", "label": "Calls" }, { "icon": "sheet", "label": "Sheets" }, { "icon": "users", "label": "Contacts" }, { "icon": "plus", "label": "More" }
+    ]
+  },
+  "voice": { "voice": "bf_emma", "speed": 0.95 }
+}

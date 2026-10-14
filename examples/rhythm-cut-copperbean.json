@@ -1,0 +1,45 @@
+{
+  "brand": {
+    "name": "Copperbean",
+    "logo": "examples/rhythm-cut/copperbean/logo.svg",
+    "accent": "#2f8f7a"
+  },
+  "slots": {
+    "opening": ["Every", "cup", "of coffee", "starts", "somewhere.", "Then", "it", "travels", "between", "farms,", "roasters,", "and doors.", "And", "quietly,", "it", "goes stale."],
+    "recordLabel": "BOX RECORD",
+    "nodes": [
+      { "label": "BOX #482", "sub": "Ethiopia Guji" },
+      { "label": "GROWER", "sub": "Guji co-op" },
+      { "label": "ROASTER", "sub": "Small batch · Mon" },
+      { "label": "PACKING", "sub": "nitrogen-sealed" },
+      { "label": "TASTE PANEL", "sub": "required" },
+      { "label": "DOORSTEP", "sub": "Thu · before 10am" }
+    ],
+    "approvedNote": "passed · Mon 14:10",
+    "closingWords": ["Grown.", "Roasted.", "Delivered."],
+    "streamLabel": "EVERY BOX · EVERY DOORSTEP",
+    "streamTag": "BOX",
+    "streamTasks": ["Ethiopia Guji", "Colombia Huila", "Kenya Nyeri", "Gift box for Sam", "Decaf, whole bean", "Espresso blend", "Subscription renewal", "Office, 12 bags", "Trial box", "Cold brew kit"],
+    "macros": {
+      "owned": { "word": "Chosen.", "sub": "Your taste picks every box.", "shot": "examples/rhythm-cut/copperbean/box.svg" },
+      "assisted": { "word": "Roasted.", "sub": "Small batches, fresh to order.", "agent": "Roastmaster Ines", "steps": ["Beans weighed", "Roast profile set", "Cooled and sealed"] },
+      "approved": { "word": "Tasted.", "sub": "Nothing ships that we would not drink.", "button": "Approve batch", "done": "Approved" },
+      "recorded": { "word": "Tracked.", "sub": "Every bag, from farm to door.", "shot": "examples/rhythm-cut/copperbean/history.svg" },
+      "remembered": { "word": "Remembered.", "sub": "Your grind, your roast, your usual.", "shot": "takes/keynote-morph/coffee.jpg" },
+      "answered": { "word": "Answered.", "sub": "Ask in plain words. Get the answer.", "question": "Which roast is best for filter?", "answer": "Try the Ethiopia Guji.", "chips": ["tasting-notes.pdf", "Ines R."] },
+      "recovered": { "word": "Covered.", "sub": "Away this week? Pause or pass it on.", "title": "Ethiopia Guji box", "fromInitials": "MR", "from": "Maya R.", "toInitials": "JT", "to": "Jo T. gets the box", "button": "Send", "status": "Nothing wasted" }
+    },
+    "hero": {
+      "headline": "Your coffee, in one place.",
+      "crumb": "Box #482",
+      "sidebar": ["Home", "My box", "Roasts", "Deliveries", "Gifts", "Settings"],
+      "label": "BOX #482",
+      "title": "Ethiopia Guji",
+      "statuses": ["Confirmed", "Ships Thursday"],
+      "log": ["Roasted · Mon 09:12", "Taste panel passed · Mon 14:10", "Packed · Tue 08:30", "Out for delivery · Thu 07:45"],
+      "shot": "examples/rhythm-cut/copperbean/hero.svg"
+    },
+    "tagline": "Fresh coffee, on your doorstep."
+  },
+  "music": true
+}

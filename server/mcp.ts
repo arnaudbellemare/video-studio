@@ -1,0 +1,364 @@
+// MCP tools over a Backend: in-process for the hosted /mcp endpoint, or an HTTP
+// client of the API for the local stdio server. Both meter through the API key.
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+export type Backend = {
+  listTemplates(): Promise<unknown>;
+  getTemplate(id: string): Promise<unknown>;
+  createRender(template: string, input: unknown): Promise<unknown>;
+  createReel(reel: unknown): Promise<unknown>;
+  script(template: string, input: unknown): Promise<unknown>;
+  getRender(id: string): Promise<unknown>;
+  preview(template: string, input: unknown, atSeconds?: number): Promise<{ jpegBase64: string; meta: unknown }>;
+  usage(): Promise<unknown>;
+  account(): Promise<unknown>;
+  upgrade(): Promise<{ url: string }>;
+  playbook(): Promise<{ playbook: string }>;
+  listMedia(): Promise<unknown>;
+  importMedia(source: string, name?: string): Promise<unknown>;
+  importRecording(name?: string): Promise<unknown>;
+  openRecorder(): Promise<unknown>;
+  fitMusic(request: unknown): Promise<unknown>;
+  openInTakeframe(request: unknown): Promise<unknown>;
+  getScenes(renderId: string): Promise<{ summary: unknown; images: string[] }>;
+  reviewRender(renderId: string): Promise<unknown>;
+  updateRender(renderId: string, request: unknown): Promise<{ render?: unknown; jpegBase64?: string; meta?: unknown }>;
+  openBoard(renderId: string): Promise<unknown>;
+  capture(spec: unknown): Promise<unknown>;
+  analyzeSong(request: unknown): Promise<unknown>;
+  planReel(request: unknown): Promise<unknown>;
+  analyzeVideo(request: unknown): Promise<unknown>;
+  planFromVideo(request: unknown): Promise<unknown>;
+  quoteReel(plan: unknown): Promise<unknown>;
+  approveReel(id: string, credits: number): Promise<unknown>;
+  getReel(id: string): Promise<unknown>;
+  listReels(): Promise<unknown>;
+  redoScene(id: string, scene: number, request: unknown): Promise<unknown>;
+  selectTake(id: string, scene: number, take: number): Promise<unknown>;
+};
+
+const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
+const failure = (error: unknown) => ({
+  isError: true,
+  content: [{ type: "text" as const, text: error instanceof Error ? `${error.message}${"details" in error && (error as { details?: unknown }).details ? `\n${JSON.stringify((error as { details?: unknown }).details, null, 2)}` : ""}` : String(error) }],
+});
+const guard = <A,>(fn: (args: A) => Promise<ReturnType<typeof json> | { content: unknown[] }>) => async (args: A) => {
+  try {
+    return (await fn(args)) as never;
+  } catch (error) {
+    return failure(error) as never;
+  }
+};
+
+export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
+  const server = new McpServer(
+    { name: "video-studio", version },
+    { instructions: "Make videos from templates. To present a codebase or product, call get_playbook first. Flow: list_templates -> get_template (read its scenes, cues and inputSchema; start from its example) -> preview_frame to check copy and layout -> render_video (or render_reel to join chapters from several templates) -> poll get_render until succeeded, then share its file URLs. Only template parameters are accepted, never code. Accounts start on a free trial (a few watermarked renders; previews are free): check get_account before rendering, and when a render fails with trial_used, call upgrade and give the user the checkout link — never pay or enter payment details yourself. Slop reels (music videos from the user's own pictures and song, made by a video model; they spend prepaid credit): list_media for their pictures and songs -> analyze_song to see the song (drop, vocal bars, best window) -> plan_reel (free: a timed plan on the song's bars plus a storyboard; show it and rewrite the starter prompts with the user) -> quote_reel (free) -> show the user the exact credits and get their explicit yes -> approve_reel with exactly that amount -> poll get_reel -> redo_scene / select_take to fix single scenes (redo also spends: same explicit yes first) -> open_in_takeframe to edit. Never approve or redo without the user's yes for that exact amount in this conversation." },
+  );
+
+  server.registerTool("get_playbook", {
+    title: "How to make a video of a codebase",
+    description: "Start here when asked to present, launch or demo a codebase or product: the step-by-step method (read the repo, capture real footage, pick a video type, fill it, preview, render).",
+    inputSchema: {},
+  }, guard(async () => ({ content: [{ type: "text" as const, text: (await backend.playbook()).playbook }] })));
+
+  server.registerTool("capture_app", {
+    title: "Capture the running app",
+    description: "Opens a URL (e.g. the project's dev server at http://localhost:3000) in a headless browser, runs the steps (goto, click, hover, type, press, scroll, wait, screenshot) and saves each screenshot plus a screen recording of the session to the media library. Returns media:<id> references to use as logo/shot/screenshot/clip in any template. Local studio only.",
+    inputSchema: {
+      url: z.string().describe("Page to open first."),
+      viewport: z.object({ width: z.number(), height: z.number() }).optional().describe("Default 1440x900 (fits laptop and monitor screens)."),
+      record: z.boolean().optional().describe("Also save a screen recording of the whole session (default true)."),
+      pace: z.number().optional().describe("Milliseconds held after each action so the recording is watchable (default 700)."),
+      steps: z.array(z.record(z.string(), z.unknown())).optional().describe('e.g. [{"do":"screenshot","name":"home"},{"do":"click","target":"text=New project"},{"do":"type","target":"input[name=title]","text":"Launch plan"},{"do":"screenshot","name":"created"}]'),
+    },
+  }, guard(async (spec: Record<string, unknown>) => json(await backend.capture(spec))));
+
+  server.registerTool("import_media", {
+    title: "Import a file or a Takeframe share",
+    description: "Copies an image, video or audio file (MP3, WAV, M4A…) into the media library and returns its media:<id>: a file on this machine (a logo, a screenshot, a recording, a song) or a Takeframe share link (<takeframe>/v/<id>). Local studio only.",
+    inputSchema: { source: z.string().describe("Absolute file path, or a Takeframe share link."), name: z.string().optional() },
+  }, guard(async ({ source, name }: { source: string; name?: string }) => json(await backend.importMedia(source, name))));
+
+  server.registerTool("open_recorder", {
+    title: "Open Takeframe",
+    description: "Opens Takeframe, the screen recorder and editor, in the user's browser so they can record a flow by hand (with their voice, cursor and real data). When they have exported or shared it, call import_recording or import_media. Local studio only.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.openRecorder())));
+
+  server.registerTool("import_recording", {
+    title: "Import the latest Takeframe export",
+    description: "Imports the newest Takeframe export (takeframe-<size>.mp4 in Downloads, from the last six hours) into the media library. Local studio only.",
+    inputSchema: { name: z.string().optional() },
+  }, guard(async ({ name }: { name?: string }) => json(await backend.importRecording(name))));
+
+  server.registerTool("fit_music", {
+    title: "Fit a song to a video",
+    description: "Puts a song (an MP3 or other audio file you imported, or an https link) on a finished video, timed to it: the song starts where its drop lands on the video's payoff and its beats land on the cuts; it fades in and out, ducks under any voice, and is mastered to -14 LUFS. Returns the new video (a media:<id>) and the fit (where the song starts, BPM, where the drop lands, share of cuts on the beat).",
+    inputSchema: {
+      video: z.string().describe("A finished render id (rnd_...) or a media:<id> video."),
+      music: z.string().describe("A media:<id> audio file (import_media the MP3 first) or an https URL of a track you have the rights to."),
+      payoffAt: z.number().optional().describe("Second in the video where the drop should land (the reveal, the logo). Omit to pick the video's biggest moment automatically."),
+      duck: z.boolean().optional().describe("Lower the music under the video's own sound (default true)."),
+      name: z.string().optional(),
+    },
+  }, guard(async (request: Record<string, unknown>) => json(await backend.fitMusic(request))));
+
+  server.registerTool("open_in_takeframe", {
+    title: "Edit a video in Takeframe",
+    description: "Opens a render (rnd_...), a finished slop reel (slp_..., its song arriving as its own track from the downbeat the cut started on) or a library video in Takeframe, the editor, so the user can change the format (16:9, 9:16, 1:1...), the background, zooms and add more audio. With music (an imported MP3 or an https link), the song is fitted first (its drop lands on the payoff, its beats on the cuts) and arrives as an editable audio track with fades; a voiced video keeps its voice under it. Renders' captions come along. A local studio opens the browser; a hosted one returns the link.",
+    inputSchema: {
+      video: z.string().describe("A finished render id (rnd_...), a finished slop reel id (slp_...) or a media:<id> video."),
+      music: z.string().optional().describe("A media:<id> audio file or an https URL of a track you have the rights to."),
+      payoffAt: z.number().optional().describe("Second in the video where the song's drop should land; omit to pick the biggest moment."),
+      aspectRatio: z.enum(["auto", "16:9", "9:16", "1:1", "4:3", "3:4"]).optional().describe("Open in this format."),
+    },
+  }, guard(async (request: Record<string, unknown>) => json(await backend.openInTakeframe(request))));
+
+  server.registerTool("get_scenes", {
+    title: "See a video's scenes",
+    description: "The scene map of a finished render, with a still of every scene (as images): each scene's time, what it shows, its narration, the input paths it is built from (change these with update_render to change that scene), its pictures, and the music. Use it to know exactly which picture, line or timing to change.",
+    inputSchema: { render_id: z.string() },
+  }, guard(async ({ render_id }: { render_id: string }) => {
+    const { summary, images } = await backend.getScenes(render_id);
+    return { content: [{ type: "text" as const, text: JSON.stringify(summary, null, 2) }, ...images.map((data) => ({ type: "image" as const, data, mimeType: "image/jpeg" }))] };
+  }));
+
+  server.registerTool("review_render", {
+    title: "Review a video",
+    description: "What should change in a finished render, each with the scene and the input path: pictures and names still from the template's example, loudness off target, sudden jumps in the picture (glitches), and whether the music could be the user's own song. Follow up with update_render or fit_music.",
+    inputSchema: { render_id: z.string() },
+  }, guard(async ({ render_id }: { render_id: string }) => json(await backend.reviewRender(render_id))));
+
+  server.registerTool("update_render", {
+    title: "Change scenes of a video",
+    description: 'Edits a finished render by input path and renders a new version (the old one stays). Examples: {"path": "slots.shots.home.image", "value": "media:med_..."} swaps a picture; {"path": "scenes.never.sentences", "value": ["..."]} rewrites a line; {"path": "music", "value": {"source": "upload", "url": "https://..."}} changes the song (beat films re-time to it). With preview_scene, returns a still of that scene with the changes and renders nothing (free).',
+    inputSchema: {
+      render_id: z.string(),
+      changes: z.array(z.object({ path: z.string(), value: z.unknown() })).describe("Input paths (from get_scenes / get_template) and their new values."),
+      preview_scene: z.string().optional().describe("A scene id: preview that scene with the changes instead of rendering."),
+    },
+  }, guard(async ({ render_id, changes, preview_scene }: { render_id: string; changes: { path: string; value: unknown }[]; preview_scene?: string }) => {
+    const result = await backend.updateRender(render_id, { changes, previewScene: preview_scene });
+    if (result.jpegBase64) return { content: [{ type: "image" as const, data: result.jpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify(result.meta) }] };
+    return json(result.render);
+  }));
+
+  server.registerTool("open_board", {
+    title: "Open the scene board",
+    description: "Opens the visual scene board of a render: one card per scene (still, time, text, pictures), the review's suggestions, the music and where its drop lands; the user can swap pictures, edit lines and re-render. Returns the link (and opens it on a local install).",
+    inputSchema: { render_id: z.string() },
+  }, guard(async ({ render_id }: { render_id: string }) => json(await backend.openBoard(render_id))));
+
+  server.registerTool("list_media", {
+    title: "List media",
+    description: "Files in the media library (captures, imports) with their media:<id> references.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.listMedia())));
+
+  server.registerTool("analyze_song", {
+    title: "Analyze a song for a reel",
+    description: "Free. Reads one of the user's songs (a media:<id> audio file) bar by bar: tempo, energy per bar (0 quiet to 1 loud), which bars probably carry a voice (a heuristic), the drop, readable sections, and with `seconds` the best window for a reel of that length (whole bars, as loud as the song gets, opening on the drop when there is one).",
+    inputSchema: {
+      song: z.string().describe("A media:<id> audio file from list_media."),
+      seconds: z.number().min(5).max(60).optional().describe("Reel length to find the best window for."),
+    },
+    annotations: { readOnlyHint: true },
+  }, guard(async (request: Record<string, unknown>) => json(await backend.analyzeSong(request))));
+
+  server.registerTool("plan_reel", {
+    title: "Plan a slop reel",
+    description: "Free. Turns the user's pictures (+ optional song) into a timed plan that quote_reel accepts as is: the song's best window, scenes on its bar lines paced by energy (calm, music or hype), a hard cut on the drop, a shot role per scene (hook, establish, build, peak, breathe, drop, payoff) with a starter prompt, and lip-sync suggested only on bars that carry a voice. Each scene is generated at the shortest clip that covers it. With a cast, each scene lists who is in it (`with`, kept consistent with their pictures, at most 5 references per scene) and singing scenes name a `singer` who performs that part of the song. Returns the plan, the credit it would cost and a storyboard image of the scenes in order. Rewrite the starter prompts with the user's idea before quoting: subject, one clear action, a camera move, a style.",
+    inputSchema: {
+      pictures: z.array(z.string()).max(12).optional().describe("media:<id> pictures, one per scene in order (repeated if there are more scenes): each scene's start frame, or with a cast its setting."),
+      cast: z.array(z.object({
+        name: z.string().max(40).describe("How prompts call them, e.g. MAYA."),
+        image: z.string().describe("A media:<id> picture of them."),
+        kind: z.enum(["character", "place", "prop", "style"]).optional(),
+      })).max(6).optional().describe("Named references kept consistent in every scene they are in (the same face, place, object or look). Give pictures, a cast, or both."),
+      song: z.string().optional().describe("A media:<id> audio file. Without it the plan is even scenes and the reel is silent."),
+      seconds: z.number().min(5).max(60).optional().describe("About how long the reel should be (default 15)."),
+      aspect: z.enum(["9:16", "16:9", "1:1"]).optional().describe("Default 9:16 (Reels, TikTok, Shorts)."),
+      vibe: z.string().max(300).optional().describe("The idea in a sentence; appended to every starter prompt."),
+      pace: z.enum(["calm", "music", "hype"]).optional().describe("calm: 4-bar scenes; music (default): 2 bars when loud, 4 when quiet; hype: 1-2 bars."),
+      title: z.string().max(80).optional(),
+    },
+    annotations: { readOnlyHint: true },
+  }, guard(async (request: Record<string, unknown>) => {
+    const { storyboardJpegBase64, song, ...rest } = (await backend.planReel(request)) as { storyboardJpegBase64: string; song: { bars?: unknown } | null } & Record<string, unknown>;
+    const { bars: _bars, ...songSummary } = song ?? {};
+    return { content: [{ type: "image" as const, data: storyboardJpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify({ ...rest, song: song ? songSummary : null }, null, 2) }] };
+  }));
+
+  server.registerTool("analyze_video", {
+    title: "Read a video's recipe",
+    description: "Free. Reads one of the user's videos (a media:<id> MP4, MOV or WebM) into a recipe: length, shape, each shot's timing, motion (0 still – 1 busy) and brightness, a still per shot, and its sound's rhythm (tempo, the drop, whether cuts land on bars or beats). Returns a contact sheet of the shots and the recipe. Use it to describe the video's type before plan_from_video.",
+    inputSchema: { video: z.string().describe("A media:<id> video from list_media.") },
+    annotations: { readOnlyHint: true },
+  }, guard(async (request: Record<string, unknown>) => {
+    const { sourceSheetJpegBase64, recipe } = (await backend.analyzeVideo(request)) as { sourceSheetJpegBase64: string; recipe: unknown };
+    return { content: [{ type: "image" as const, data: sourceSheetJpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify(recipe, null, 2) }] };
+  }));
+
+  server.registerTool("plan_from_video", {
+    title: "Plan a reel like a video",
+    description: "Free. Re-creates a video's type with the user's own pictures or cast: the same number and rhythm of shots (short shots merge, long takes split), each scene timed like the source's shot, a starter prompt from its motion and light, plus the user's details. With `song`, cuts move onto that song's bars (or beats) where the source cut. With use_source_audio (only when the user owns the video), its own sound becomes the reel's song, in sync. Nothing from the source is put in the reel otherwise. Returns the source's contact sheet, a storyboard of the new scenes and the plan; look at the source shots and rewrite each prompt to describe that shot's action and camera with the user's people and details, then quote_reel.",
+    inputSchema: {
+      video: z.string().describe("A media:<id> video to re-create."),
+      pictures: z.array(z.string()).max(12).optional(),
+      cast: z.array(z.object({ name: z.string().max(40), image: z.string(), kind: z.enum(["character", "place", "prop", "style"]).optional() })).max(6).optional(),
+      song: z.string().optional().describe("A media:<id> song to cut to instead of the source's timing."),
+      use_source_audio: z.boolean().optional().describe("Reuse the video's own sound (the user must own it)."),
+      details: z.string().max(300).optional().describe("What the user wants changed or added, in a sentence."),
+      aspect: z.enum(["9:16", "16:9", "1:1"]).optional().describe("Default: the source's shape."),
+      title: z.string().max(80).optional(),
+    },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ use_source_audio, ...rest }: Record<string, unknown>) => {
+    const out = (await backend.planFromVideo({ ...rest, ...(use_source_audio === undefined ? {} : { useSourceAudio: use_source_audio }) })) as { sourceSheetJpegBase64: string; storyboardJpegBase64: string } & Record<string, unknown>;
+    const { sourceSheetJpegBase64, storyboardJpegBase64, ...result } = out;
+    return { content: [
+      { type: "text" as const, text: "The source video's shots:" },
+      { type: "image" as const, data: sourceSheetJpegBase64, mimeType: "image/jpeg" },
+      { type: "text" as const, text: "The new reel's scenes:" },
+      { type: "image" as const, data: storyboardJpegBase64, mimeType: "image/jpeg" },
+      { type: "text" as const, text: JSON.stringify(result, null, 2) },
+    ] };
+  }));
+
+  server.registerTool("quote_reel", {
+    title: "Quote a slop reel",
+    description: "Free. Checks a reel plan (from plan_reel, edited or not) and returns a quote: its id, the exact credits and when it expires (30 minutes). Nothing is spent. Show the user the credits and the scenes before approve_reel.",
+    inputSchema: { plan: z.record(z.string(), z.unknown()).describe("The `plan` object from plan_reel.") },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, guard(async ({ plan }: { plan: unknown }) => json(await backend.quoteReel(plan))));
+
+  server.registerTool("approve_reel", {
+    title: "Approve a reel quote (spends credit)",
+    description: "SPENDS the user's prepaid credit. Call only after the user has seen this quote and said yes to this exact amount in the conversation. `credits` must equal the quote's credits. The user must also have accepted the rights statement once on the /studio page (428 rights_required otherwise: send them there). Returns the queued reel; poll get_reel.",
+    inputSchema: { reel_id: z.string().describe("slp_… from quote_reel."), credits: z.number().int().describe("Exactly the quoted credits.") },
+    annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, guard(async ({ reel_id, credits }: { reel_id: string; credits: number }) => json(await backend.approveReel(reel_id, credits))));
+
+  server.registerTool("get_reel", {
+    title: "Get a reel",
+    description: "Status, stage and progress of a reel; once succeeded, its video and poster links, the tempo it was cut to, and each scene's takes (which one is in the video, and what a redo costs).",
+    inputSchema: { reel_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getReel(reel_id))));
+
+  server.registerTool("list_reels", {
+    title: "List reels",
+    description: "The user's 20 most recent reels and quotes, newest first.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, guard(async () => json(await backend.listReels())));
+
+  server.registerTool("redo_scene", {
+    title: "Redo one scene (spends credit)",
+    description: "SPENDS that scene's credit (its redoCredits in get_reel). Makes a new take of one scene of a finished reel; `change` adds a direction for this take only (e.g. 'same action, but at night'). When the take is ready it goes into the video and the reel is cut again; if the model fails, the credit comes back. Call only after the user said yes to this exact amount.",
+    inputSchema: {
+      reel_id: z.string(),
+      scene: z.number().int().min(1).describe("Scene number, starting at 1."),
+      credits: z.number().int().describe("Exactly the scene's redoCredits."),
+      change: z.string().max(400).optional(),
+      lip_sync: z.boolean().optional().describe("Make the person in the picture sing this part of the song (needs a song)."),
+    },
+    annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, guard(async ({ reel_id, scene, credits, change, lip_sync }: { reel_id: string; scene: number; credits: number; change?: string; lip_sync?: boolean }) =>
+    json(await backend.redoScene(reel_id, scene, { credits, ...(change ? { change } : {}), ...(lip_sync === undefined ? {} : { lipSync: lip_sync }) }))));
+
+  server.registerTool("select_take", {
+    title: "Choose a take for a scene",
+    description: "Free. Puts another finished take of a scene back in the video and cuts the reel again.",
+    inputSchema: { reel_id: z.string(), scene: z.number().int().min(1), take: z.number().int().min(1) },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  }, guard(async ({ reel_id, scene, take }: { reel_id: string; scene: number; take: number }) => json(await backend.selectTake(reel_id, scene, take))));
+
+  server.registerTool("list_templates", {
+    title: "List video templates",
+    description: "All video templates with a one-line summary and approximate length.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.listTemplates())));
+
+  server.registerTool("get_template", {
+    title: "Get a template",
+    description: "A template's scenes (what each shows and its cue words), the JSON Schema of its input, a complete example input that reproduces the original film, and moreExamples: complete inputs for other, fictional products showing how to adapt the template to any product (brand, logo, accent colour, screenshots or recordings, copy).",
+    inputSchema: { template: z.string().describe("Template id from list_templates.") },
+  }, guard(async ({ template }: { template: string }) => json(await backend.getTemplate(template))));
+
+  server.registerTool("preview_frame", {
+    title: "Preview one frame",
+    description: "Voices the narration for timing and returns one still frame as an image, without a full render. Use it to check copy length and layout before render_video. Rate-limited per key.",
+    inputSchema: {
+      template: z.string(),
+      input: z.record(z.string(), z.unknown()).describe("Template input (see get_template)."),
+      at_seconds: z.number().min(0).optional().describe("Time to show; defaults to the template's poster frame."),
+    },
+  }, guard(async ({ template, input, at_seconds }: { template: string; input: Record<string, unknown>; at_seconds?: number }) => {
+    const { jpegBase64, meta } = await backend.preview(template, input, at_seconds);
+    return { content: [{ type: "image" as const, data: jpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify(meta) }] };
+  }));
+
+  server.registerTool("render_video", {
+    title: "Render a video",
+    description: "Queues a full render (voiceover, word timing, music, rendering, QuickTime copy, poster, captions). Returns the render id; poll get_render. Spends one render of the account's allowance (trial renders are watermarked).",
+    inputSchema: {
+      template: z.string(),
+      input: z.record(z.string(), z.unknown()).describe("Template input (see get_template)."),
+    },
+  }, guard(async ({ template, input }: { template: string; input: Record<string, unknown> }) => json(await backend.createRender(template, input))));
+
+  server.registerTool("get_script", {
+    title: "Get the script to record",
+    description: "The exact narration a voiced template will speak for this input, scene by scene and as plain text. To use your own voice, record this text in one take, in order, and pass the recording's https URL as input.voice.recording to render_video.",
+    inputSchema: { template: z.string(), input: z.record(z.string(), z.unknown()).describe("Template input (see get_template).") },
+  }, guard(async ({ template, input }: { template: string; input: Record<string, unknown> }) => json(await backend.script(template, input))));
+
+  server.registerTool("render_reel", {
+    title: "Render a reel",
+    description: "One film made of chapters from several templates: each chapter is a template with its own input, cut to named scenes (voiced templates) or seconds, snapped to the beat of one music bed, joined with hard cuts; `narration` speaks a line over any chapter. Validates every chapter first. Spends one render per chapter. Poll get_render with the returned id.",
+    inputSchema: {
+      reel: z.object({
+        title: z.string(),
+        voice: z.object({ voice: z.string(), speed: z.number() }).optional(),
+        bpm: z.number().optional(),
+        music: z.enum(["generated", "none"]).optional(),
+        dropAt: z.object({ chapter: z.number(), at: z.number().optional() }).optional(),
+        chapters: z.array(z.object({
+          template: z.string(),
+          input: z.record(z.string(), z.unknown()),
+          window: z.object({ scenes: z.array(z.string()).optional(), from: z.number().optional(), to: z.number().optional() }).optional(),
+          narration: z.string().optional(),
+        })),
+      }).describe("Scene ids come from get_template(...).scenes."),
+    },
+  }, guard(async ({ reel }: { reel: unknown }) => json(await backend.createReel(reel))));
+
+  server.registerTool("get_render", {
+    title: "Get a render",
+    description: "Status, stage and progress of a render; once succeeded, expiring download URLs for the MP4, QuickTime copy, poster and captions.",
+    inputSchema: { render_id: z.string() },
+  }, guard(async ({ render_id }: { render_id: string }) => json(await backend.getRender(render_id))));
+
+  server.registerTool("get_account", {
+    title: "Get account",
+    description: "The key's plan (trial, pro or operator), renders used and remaining, and whether renders are watermarked.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.account())));
+
+  server.registerTool("upgrade", {
+    title: "Get a subscription link",
+    description: "A Stripe Checkout link for the paid plan (clean renders, monthly allowance). Give the link to the user to open and pay themselves.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.upgrade())));
+
+  server.registerTool("get_usage", {
+    title: "Get usage",
+    description: "This month's renders, rendered seconds, previews and the key's render limit.",
+    inputSchema: {},
+  }, guard(async () => json(await backend.usage())));
+
+  return server;
+}

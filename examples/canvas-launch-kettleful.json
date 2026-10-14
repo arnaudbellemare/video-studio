@@ -1,0 +1,90 @@
+{
+  "brand": { "name": "Kettleful", "logo": "examples/canvas/kettleful/logo.svg", "accent": "#8f2d56" },
+  "scenes": {
+    "hook": { "sentences": ["This is one recipe."], "anchors": ["recipe"] },
+    "crowd": { "sentences": ["You save hundreds of them.", "Links, screenshots, photos, and voice notes."], "anchors": ["hundreds", "links", "screenshots", "photos"] },
+    "lost": { "sentences": ["Somewhere in there, the one you want gets lost."], "anchors": ["lost"] },
+    "together": { "sentences": ["Kettleful brings it all into one place."], "anchors": ["kettleful", "place"] },
+    "task": { "sentences": ["The recipe becomes a plan, with a cook and a date."], "anchors": ["plan", "cook", "date"] },
+    "agent": { "sentences": ["A sous-chef scales it and checks your pantry, inside your rules."], "anchors": ["scales", "rules"] },
+    "decide": { "sentences": ["Then it waits for you to decide what goes on the menu."], "anchors": ["waits", "decide"] },
+    "receipt": { "sentences": ["Every step is written in your cook log.", "And Kettleful remembers how you like it."], "anchors": ["log", "remembers"] },
+    "scale": { "sentences": ["Every recipe, cooked the same easy way."], "anchors": ["every", "same"] },
+    "end": { "sentences": ["Kettleful.", "Every recipe, ready to cook."] }
+  },
+  "slots": {
+    "tagline": "Every recipe, ready to cook.",
+    "item": {
+      "who": "Nonna Rosa",
+      "initials": "NR",
+      "meta": "photo · Sunday 07:40",
+      "title": "Sunday ragù, handwritten card",
+      "body": "Two hours of slow simmering, a splash of red wine, and never skip the bay leaf. Serves eight.",
+      "attachment": "ragu-card.jpg",
+      "tag": "Serves 8",
+      "shot": "examples/canvas/kettleful/card.svg"
+    },
+    "field": [
+      "Saved link · lemon tart", "Screenshot · pad thai", "Voice note · bread ratio", "Photo · market haul",
+      "Cookbook p.112 · focaccia", "Link · 5-minute miso soup", "Screenshot · dumpling folds", "Photo · pantry shelf",
+      "Link · weeknight curry", "Voice note · Dad's chili", "Screenshot · sourdough", "Photo · birthday cake",
+      "Link · summer tomato salad", "Screenshot · tahini sauce", "Cookbook p.48 · shakshuka", "Link · overnight oats",
+      "Photo · fridge door list", "Voice note · gran's gravy", "Screenshot · smash burger", "Link · vegan brownies",
+      "Photo · recipe box", "Screenshot · ramen eggs", "Link · lemon chicken", "Cookbook p.201 · pavlova"
+    ],
+    "fieldIcons": ["star", "file", "image", "camera"],
+    "record": {
+      "label": "PLAN #31 · SUNDAY DINNER",
+      "title": "Cook Nonna's Sunday ragù",
+      "status": "Planned",
+      "personInitials": "MK",
+      "person": "Maya K.",
+      "due": "Sun 6:30 pm",
+      "source": "From a photo by Nonna Rosa · serves 8",
+      "shot": "examples/canvas/kettleful/plan.svg"
+    },
+    "worker": {
+      "name": "Sous-chef",
+      "context": "on plan #31",
+      "steps": ["Read Nonna's handwriting", "Scaled it to eight servings", "Checked your pantry for gaps"],
+      "limitsLabel": "RULES YOU SET",
+      "limits": [
+        { "text": "Can scale servings", "allowed": true },
+        { "text": "Can check the pantry", "allowed": true },
+        { "text": "Cannot change the recipe", "allowed": false }
+      ]
+    },
+    "decision": {
+      "initials": "MK",
+      "name": "Maya K.",
+      "role": "Home cook · picks the menu",
+      "question": "Add Nonna's ragù to Sunday's menu for eight?",
+      "evidence": "Pantry checked · only bay leaf missing",
+      "approve": "Add it",
+      "decline": "Not now",
+      "done": "On the menu",
+      "shot": "examples/canvas/kettleful/menu.svg"
+    },
+    "proof": {
+      "title": "Cook log · Plan #31",
+      "status": "Logged",
+      "rows": [
+        { "time": "07:40", "text": "Photo of the card received" },
+        { "time": "07:41", "text": "Plan #31 created for Sunday" },
+        { "time": "07:44", "text": "Sous-chef scaled it to 8 servings" },
+        { "time": "09:10", "text": "Maya K. added it to the menu" },
+        { "time": "09:11", "text": "Shopping list sent: bay leaf" }
+      ]
+    },
+    "learning": {
+      "label": "Kitchen memory",
+      "text": "Nonna's ragù is always scaled for eight and needs a fresh bay leaf.",
+      "note": "learned from plan #31 · confirmed by Maya K."
+    },
+    "labels": { "item": "recipe inbox", "record": "plan.create", "worker": "sous-chef.prepare", "decision": "menu.approve", "proof": "cook-log", "learning": "kitchen.memory" },
+    "lanes": ["Weeknight curry", "Lemon tart for Ana", "Meal-prep Sunday", "Gran's soup", "Birthday cake", "Picnic sandwiches"],
+    "laneStages": ["Recipe", "Plan", "Sous-chef", "On menu", "Cook log"]
+  },
+  "voice": { "voice": "af_heart", "speed": 1 },
+  "music": true
+}

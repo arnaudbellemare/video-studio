@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 660" width="1060" height="660">
+  <defs>
+    <style>
+      text { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+      .m { font-family: 'SF Mono', Menlo, Consolas, monospace; }
+    </style>
+  </defs>
+  <rect width="1060" height="660" fill="#f4f7f5"/>
+  <!-- window bar -->
+  <rect width="1060" height="36" fill="#ffffff"/>
+  <rect y="35" width="1060" height="1" fill="#e2e8e5"/>
+  <circle cx="20" cy="18" r="6" fill="#d5dbd8"/><circle cx="40" cy="18" r="6" fill="#d5dbd8"/><circle cx="60" cy="18" r="6" fill="#d5dbd8"/>
+  <text x="530" y="23" text-anchor="middle" font-size="13" font-weight="600" fill="#48524e">Tallyfox  ·  September</text>
+  <!-- sidebar -->
+  <rect y="36" width="200" height="624" fill="#10261f"/>
+  <rect x="20" y="58" width="30" height="30" rx="9" fill="#17936a"/>
+  <path d="M27 65 L31 70 H39 L43 65 V75 C43 80 39 83 35 83 C31 83 27 80 27 75 Z" fill="#fff"/>
+  <text x="60" y="80" font-size="20" font-weight="700" fill="#ffffff">Tallyfox</text>
+  <g font-size="15" fill="#a9c2b8">
+    <rect x="12" y="118" width="176" height="38" rx="10" fill="#1c3b31"/>
+    <text x="34" y="142" fill="#ffffff" font-weight="600">Overview</text>
+    <text x="34" y="184">Spending</text>
+    <text x="34" y="224">Budgets</text>
+    <text x="34" y="264">Goals</text>
+    <text x="34" y="304">Bills</text>
+    <text x="34" y="344">Ask Tallyfox</text>
+  </g>
+  <rect x="20" y="590" width="160" height="46" rx="12" fill="#1c3b31"/>
+  <circle cx="44" cy="613" r="14" fill="#f2b84b"/><text x="44" y="618" text-anchor="middle" font-size="13" font-weight="700" fill="#10261f">AR</text>
+  <text x="68" y="618" font-size="14" fill="#dbe9e3">Ari Reyes</text>
+  <!-- header -->
+  <text x="232" y="86" font-size="26" font-weight="700" fill="#10261f">September budget</text>
+  <text x="232" y="110" font-size="14" fill="#7a8a83">18 days left  ·  on track</text>
+  <rect x="884" y="64" width="150" height="44" rx="14" fill="#17936a"/>
+  <text x="959" y="92" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">+ Add expense</text>
+  <!-- left card: ring -->
+  <rect x="232" y="132" width="330" height="240" rx="22" fill="#ffffff" stroke="#e2e8e5"/>
+  <circle cx="330" cy="252" r="70" fill="none" stroke="#e6efe9" stroke-width="20"/>
+  <circle cx="330" cy="252" r="70" fill="none" stroke="#17936a" stroke-width="20" stroke-linecap="round" stroke-dasharray="255 440" transform="rotate(-90 330 252)"/>
+  <text x="330" y="248" text-anchor="middle" font-size="30" font-weight="700" fill="#10261f">58%</text>
+  <text x="330" y="270" text-anchor="middle" font-size="12" fill="#7a8a83">left this month</text>
+  <text x="430" y="216" font-size="13" fill="#7a8a83">Left to spend</text>
+  <text x="430" y="248" font-size="34" font-weight="700" fill="#10261f">$1,842</text>
+  <text x="430" y="272" font-size="13" fill="#7a8a83">of $3,200</text>
+  <rect x="430" y="296" width="106" height="30" rx="15" fill="#e3f4ec"/>
+  <text x="483" y="316" text-anchor="middle" font-size="13" font-weight="700" fill="#17936a">On track</text>
+  <!-- right card: categories -->
+  <rect x="582" y="132" width="452" height="240" rx="22" fill="#ffffff" stroke="#e2e8e5"/>
+  <text x="608" y="170" font-size="16" font-weight="700" fill="#10261f">Where it goes</text>
+  <g font-size="14" fill="#48524e">
+    <text x="608" y="206">Groceries</text><rect x="720" y="194" width="220" height="12" rx="6" fill="#e6efe9"/><rect x="720" y="194" width="150" height="12" rx="6" fill="#17936a"/><text x="1010" y="206" text-anchor="end" class="m" fill="#10261f">$412</text>
+    <text x="608" y="244">Eating out</text><rect x="720" y="232" width="220" height="12" rx="6" fill="#e6efe9"/><rect x="720" y="232" width="176" height="12" rx="6" fill="#f2b84b"/><text x="1010" y="244" text-anchor="end" class="m" fill="#10261f">$186</text>
+    <text x="608" y="282">Coffee</text><rect x="720" y="270" width="220" height="12" rx="6" fill="#e6efe9"/><rect x="720" y="270" width="190" height="12" rx="6" fill="#17936a"/><text x="1010" y="282" text-anchor="end" class="m" fill="#10261f">$86</text>
+    <text x="608" y="320">Transport</text><rect x="720" y="308" width="220" height="12" rx="6" fill="#e6efe9"/><rect x="720" y="308" width="70" height="12" rx="6" fill="#17936a"/><text x="1010" y="320" text-anchor="end" class="m" fill="#10261f">$64</text>
+    <text x="608" y="358">Fun</text><rect x="720" y="346" width="220" height="12" rx="6" fill="#e6efe9"/><rect x="720" y="346" width="92" height="12" rx="6" fill="#17936a"/><text x="1010" y="358" text-anchor="end" class="m" fill="#10261f">$120</text>
+  </g>
+  <!-- transactions -->
+  <rect x="232" y="392" width="802" height="240" rx="22" fill="#ffffff" stroke="#e2e8e5"/>
+  <text x="258" y="428" font-size="16" font-weight="700" fill="#10261f">Latest</text>
+  <g font-size="15">
+    <rect x="248" y="444" width="770" height="50" rx="12" fill="#e9f6ef"/>
+    <circle cx="278" cy="469" r="16" fill="#17936a"/><text x="278" y="474" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">C</text>
+    <text x="308" y="466" font-weight="700" fill="#10261f">Cafe Lumen</text><text x="308" y="484" font-size="12" fill="#7a8a83">Coffee  ·  matched to receipt</text>
+    <text x="1000" y="474" text-anchor="end" class="m" font-weight="700" fill="#10261f">-$6.40</text>
+    <circle cx="278" cy="521" r="16" fill="#f2b84b"/><text x="278" y="526" text-anchor="middle" font-size="14" font-weight="700" fill="#10261f">G</text>
+    <text x="308" y="518" font-weight="600" fill="#10261f">Greenleaf Market</text><text x="308" y="536" font-size="12" fill="#7a8a83">Groceries</text>
+    <text x="1000" y="526" text-anchor="end" class="m" fill="#10261f">-$58.12</text>
+    <circle cx="278" cy="573" r="16" fill="#9ab8ad"/><text x="278" y="578" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">T</text>
+    <text x="308" y="570" font-weight="600" fill="#10261f">Metro Transit</text><text x="308" y="588" font-size="12" fill="#7a8a83">Transport</text>
+    <text x="1000" y="578" text-anchor="end" class="m" fill="#10261f">-$3.25</text>
+    <circle cx="278" cy="613" r="0" fill="#fff"/>
+  </g>
+</svg>

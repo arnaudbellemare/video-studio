@@ -1,0 +1,35 @@
+{
+  "scenes": {
+    "this": { "sentences": ["This is Ledgerly."], "keys": ["ledgerly"] },
+    "system": { "sentences": ["An operating system for your bookkeeping firm.", "Your clients, your team, and your rules, in one place."], "keys": ["clients", "team", "rules"], "anchors": ["operating", "clients", "team", "rules"] },
+    "requests": { "sentences": ["Every request that comes in, an email, a call, a message, becomes a task."] },
+    "owned": { "sentences": ["Each one has an owner, a deadline, and the receipts attached."], "keys": ["owner", "deadline", "receipts"], "anchors": ["owner", "deadline", "receipts"] },
+    "end": { "sentences": ["Ledgerly.", "Your books, handled."] }
+  },
+  "slots": {
+    "brand": "Ledgerly",
+    "endPhrases": ["Your books, handled.", "knows every client.", "waits for your sign-off.", "keeps every receipt."],
+    "layers": [
+      { "name": "CLIENTS", "detail": "38 clients · who needs what, when" },
+      { "name": "TEAM", "detail": "four bookkeepers and their agents" },
+      { "name": "RULES", "detail": "who signs off · what agents can't file" },
+      { "name": "WORK", "detail": "every request, return and receipt" }
+    ],
+    "email": { "header": "From Harbor Bakery · 08:40", "subject": "VAT return · due Nov 7" },
+    "call": { "header": "Call · Priya · 09:15", "note": "Harbor Bakery wants the VAT figures early" },
+    "message": { "header": "Oakline Studio · 10:02", "text": "Did the March invoices go out?" },
+    "task": { "label": "TASK #91 · VAT", "title": "File Harbor Bakery VAT return", "ownerInitials": "SR", "owner": "Owner · Sam R.", "due": "Due Nov 7", "files": [{ "name": "sales-q3.csv", "note": "from the email" }, { "name": "receipts-q3.zip", "note": "matched by the agent" }] },
+    "waiting": { "label": "NEEDS A PERSON", "title": "File VAT · £3,120", "approverInitial": "S", "status": "Waiting for Sam" },
+    "approve": { "button": "Approve · £3,120", "done": "Approved" },
+    "receipt": { "title": "RECEIPT R-0091", "rows": [{ "key": "task", "value": "#91 Harbor VAT" }, { "key": "approved", "value": "Sam · 16:20" }, { "key": "evidence", "value": "2 files" }, { "key": "status", "value": "signed ✓" }] },
+    "log": [
+      { "time": "08:40:10", "who": "inbox agent", "what": "email received from Harbor Bakery" },
+      { "time": "08:41:02", "who": "vat agent", "what": "matched 412 receipts to sales" },
+      { "time": "16:20:31", "who": "Sam", "what": "approved · figures match the ledger" }
+    ],
+    "folders": ["Clients", "VAT", "Harbor", "Payroll"],
+    "memory": { "label": "REMEMBERED", "text": "Harbor Bakery wants VAT figures a week before the deadline.", "note": "learned from task #91 · reviewed by Sam R." },
+    "connectors": ["Email", "Calendar", "Drive", "Ledger"]
+  },
+  "voice": { "voice": "bm_george", "speed": 1.0 }
+}

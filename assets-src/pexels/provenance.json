@@ -1,0 +1,124 @@
+{
+ "note": "Example inputs for the chat-launch and keynote-morph templates. Downloaded 2026-09-29 with the user's approval. Customers supply their own media.",
+ "items": [
+  {
+   "file": "chat/fire-noodles.jpg",
+   "source": "https://www.pexels.com/photo/spicy-noodles-with-slices-of-citrus-on-round-plate-5409014/",
+   "photographer": "Momo King",
+   "download": "https://images.pexels.com/photos/5409014/pexels-photo-5409014.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "chat/birria-tacos.jpg",
+   "source": "https://www.pexels.com/photo/authentic-birria-tacos-with-consomme-31632714/",
+   "photographer": "lucia photography in progress cano",
+   "download": "https://images.pexels.com/photos/31632714/pexels-photo-31632714/free-photo-of-authentic-birria-tacos-with-consomme.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "chat/hot-chicken.jpg",
+   "source": "https://www.pexels.com/photo/close-up-of-chicken-hamburger-6896379/",
+   "photographer": "Eiliv Aceron",
+   "download": "https://images.pexels.com/photos/6896379/pexels-photo-6896379.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "chat/buffalo-wings.jpg",
+   "source": "https://www.pexels.com/photo/spicy-buffalo-wings-with-creamy-dip-on-plate-36782573/",
+   "photographer": "Mohamed Olwy",
+   "download": "https://images.pexels.com/photos/36782573/pexels-photo-36782573/free-photo-of-spicy-buffalo-wings-with-creamy-dip-on-plate.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "chat/smash-burger.jpg",
+   "source": "https://www.pexels.com/photo/hands-holding-delicious-cheeseburger-indoors-36741809/",
+   "photographer": "Jonathan Zaragoza",
+   "download": "https://images.pexels.com/photos/36741809/pexels-photo-36741809/free-photo-of-hands-holding-delicious-cheeseburger-indoors.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "chat/spicy-ramen.jpg",
+   "source": "https://www.pexels.com/photo/spicy-noodle-soup-in-a-ceramic-bowl-5409027/",
+   "photographer": "Momo King",
+   "download": "https://images.pexels.com/photos/5409027/pexels-photo-5409027.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/field.jpg",
+   "source": "https://www.pexels.com/photo/rustic-wooden-fence-in-sunlit-grassy-field-34190394/",
+   "photographer": "Samime Ero\u011flu",
+   "download": "https://images.pexels.com/photos/34190394/pexels-photo-34190394/free-photo-of-rustic-wooden-fence-in-sunlit-grassy-field.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/lake.jpg",
+   "source": "https://www.pexels.com/photo/green-lake-surrounded-by-green-trees-and-snow-covered-mountains-138903/",
+   "photographer": "Markus Spiske",
+   "download": "https://images.pexels.com/photos/138903/pexels-photo-138903.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/dunes.jpg",
+   "source": "https://www.pexels.com/photo/sand-dunes-2504713/",
+   "photographer": "Rene Terp",
+   "download": "https://images.pexels.com/photos/2504713/pexels-photo-2504713.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/cliffs.jpg",
+   "source": "https://www.pexels.com/photo/majestic-cliffs-overlooking-the-ocean-28735695/",
+   "photographer": "Adrien Olichon",
+   "download": "https://images.pexels.com/photos/28735695/pexels-photo-28735695/free-photo-of-majestic-cliffs-overlooking-the-ocean.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/jungle.jpg",
+   "source": "https://www.pexels.com/photo/sunbeam-in-jungle-14013575/",
+   "photographer": "Ana Mai",
+   "download": "https://images.pexels.com/photos/14013575/pexels-photo-14013575.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/building.jpg",
+   "source": "https://www.pexels.com/photo/modern-minimalist-white-building-against-blue-sky-34133564/",
+   "photographer": "Volker Thimm",
+   "download": "https://images.pexels.com/photos/34133564/pexels-photo-34133564/free-photo-of-modern-minimalist-white-building-against-blue-sky.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/coffee.jpg",
+   "source": "https://www.pexels.com/photo/coffee-pot-and-a-cup-on-a-window-sill-25542632/",
+   "photographer": "Let\u00edcia Alvares",
+   "download": "https://images.pexels.com/photos/25542632/pexels-photo-25542632/free-photo-of-coffee-pot-and-a-cup-on-a-window-sill.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/window.jpg",
+   "source": "https://www.pexels.com/photo/woman-in-floral-dress-by-sunlit-window-28885235/",
+   "photographer": "Larisa Kruchina",
+   "download": "https://images.pexels.com/photos/28885235/pexels-photo-28885235/free-photo-of-woman-in-floral-dress-by-sunlit-window.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/street.jpg",
+   "source": "https://www.pexels.com/photo/night-city-street-after-rain-11290329/",
+   "photographer": "Mahmoud Nawawy",
+   "download": "https://images.pexels.com/photos/11290329/pexels-photo-11290329.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/flower.jpg",
+   "source": "https://www.pexels.com/photo/close-up-photo-of-an-orange-flower-15047414/",
+   "photographer": "Nora Melbourne",
+   "download": "https://images.pexels.com/photos/15047414/pexels-photo-15047414/free-photo-of-close-up-photo-of-an-orange-flower.jpeg?auto=compress&cs=tinysrgb&w=1600",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  },
+  {
+   "file": "keynote/wall-shadows.mp4",
+   "source": "https://www.pexels.com/video/shadow-of-palm-leaves-6945207/",
+   "photographer": "Leeloo The First",
+   "download": "https://videos.pexels.com/video-files/6945207/6945207-hd_1080_1920_30fps.mp4",
+   "license": "Pexels License (https://www.pexels.com/license/)"
+  }
+ ]
+}

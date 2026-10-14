@@ -1,0 +1,430 @@
+{
+  "scenes": {
+    "signals": {
+      "sentences": [
+        "Every day, your studio gets a steady stream of small requests."
+      ]
+    },
+    "channels": {
+      "sentences": [
+        "Emails. Chats. Invoices. Calls."
+      ]
+    },
+    "sense": {
+      "sentences": [
+        "The hard part isn't answering them.",
+        "It's keeping track of all of it."
+      ]
+    },
+    "sifting": {
+      "sentences": [
+        "So your team ends up hunting through mailboxes, chats, and sheets, trying to work out who owns what."
+      ],
+      "anchors": [
+        "mailboxes",
+        "chats",
+        "sheets",
+        "owns"
+      ]
+    },
+    "hundreds": {
+      "sentences": [
+        "Across a dozen tools, and endless conversations."
+      ],
+      "anchors": [
+        "dozen",
+        "endless"
+      ]
+    },
+    "fragments": {
+      "sentences": [
+        "Connecting the pieces, and deciding what happens next, quickly overwhelms a small team."
+      ],
+      "anchors": [
+        "quickly"
+      ]
+    },
+    "changes": {
+      "sentences": [
+        "Loomwork changes that."
+      ]
+    },
+    "platform": {
+      "sentences": [
+        "A workspace of AI agents and people, working from one shared record of your studio's work."
+      ],
+      "anchors": [
+        "agents",
+        "people",
+        "record"
+      ]
+    },
+    "monitor": {
+      "sentences": [
+        "Every request becomes a task, with an owner, a history, and the proof attached."
+      ],
+      "anchors": [
+        "owner",
+        "history",
+        "proof"
+      ]
+    },
+    "approve": {
+      "sentences": [
+        "Agents do the legwork.",
+        "Anything that matters waits for a person to approve it."
+      ]
+    },
+    "connectors": {
+      "sentences": [
+        "Loomwork connects to the tools you already use, like email, calendars, files, and billing."
+      ],
+      "anchors": [
+        "email",
+        "calendars",
+        "files",
+        "billing",
+        "tools"
+      ]
+    },
+    "steps": {
+      "sentences": [
+        "Connect your tools, set your rules, and review the first tasks together."
+      ]
+    },
+    "end": {
+      "sentences": [
+        "Loomwork.",
+        "Small studio. Steady work."
+      ]
+    }
+  },
+  "slots": {
+    "brand": "Loomwork",
+    "currency": "£",
+    "counters": [
+      {
+        "label": "EMAILS",
+        "value": 4180
+      },
+      {
+        "label": "MESSAGES",
+        "value": 51230
+      },
+      {
+        "label": "TICKETS",
+        "value": 9670
+      },
+      {
+        "label": "PROOFS",
+        "value": 812
+      }
+    ],
+    "invoicePrefix": "LW",
+    "wallPhrase": "keeping track of all of it",
+    "screen": {
+      "nav": [
+        {
+          "label": "Inbox",
+          "badge": "9"
+        },
+        {
+          "label": "Tasks",
+          "badge": ""
+        },
+        {
+          "label": "Agents",
+          "badge": ""
+        },
+        {
+          "label": "Approvals",
+          "badge": "1"
+        },
+        {
+          "label": "Memory",
+          "badge": ""
+        },
+        {
+          "label": "Receipts",
+          "badge": ""
+        }
+      ],
+      "search": "Search",
+      "crumb": "#118",
+      "avatars": [
+        "MT",
+        "JO"
+      ],
+      "taskLabel": "TASK #118 · PRODUCTION",
+      "taskTitle": "Reprint Alderbrook menus",
+      "statusWaiting": "Waiting for approval",
+      "statusApproved": "Approved · print run booked",
+      "ownerInitials": "MT",
+      "owner": "Mira T.",
+      "chips": [
+        "Goal · Ship by Friday",
+        "Due Nov 14",
+        "Print agent"
+      ],
+      "history": [
+        {
+          "time": "10:02",
+          "text": "Brief received from Alderbrook Bakery"
+        },
+        {
+          "time": "10:02",
+          "text": "Task created from the email"
+        },
+        {
+          "time": "10:04",
+          "text": "Print agent matched it to proof v2"
+        },
+        {
+          "time": "10:04",
+          "text": "Approval requested from Mira T."
+        }
+      ],
+      "historyNow": "Waiting for Mira T.",
+      "approvedRow": {
+        "time": "15:30",
+        "text": "Mira T. approved the reprint"
+      },
+      "nextWaiting": "Mira T. approves the £860 print run",
+      "nextDone": "Print run booked for Nov 14 · receipt issued",
+      "evidence": [
+        {
+          "name": "menu-proof-v2.pdf",
+          "meta": "PDF · 2.1 MB"
+        },
+        {
+          "name": "quote-Q118.pdf",
+          "meta": "Printer quote"
+        }
+      ]
+    },
+    "steps": [
+      "Connect",
+      "Configure",
+      "Review"
+    ],
+    "studioInbox": [
+      {
+        "from": "Alderbrook Bakery",
+        "subject": "Proof round 2 attached",
+        "time": "10:02"
+      },
+      {
+        "from": "Jonas O.",
+        "subject": "RE: delivery address",
+        "time": "09:58"
+      },
+      {
+        "from": "Quillon Print",
+        "subject": "Updated quote for the reprint",
+        "time": "09:44"
+      },
+      {
+        "from": "Mira T.",
+        "subject": "Fwd: printer call notes",
+        "time": "09:38"
+      },
+      {
+        "from": "Tern & Tallow",
+        "subject": "Renewal — action needed",
+        "time": "09:31"
+      },
+      {
+        "from": "Halden Freight",
+        "subject": "Your pallet is delayed",
+        "time": "09:27"
+      },
+      {
+        "from": "Ridgemoss Design",
+        "subject": "New brief for the spring range",
+        "time": "09:20"
+      },
+      {
+        "from": "Priya K.",
+        "subject": "Can you check this?",
+        "time": "09:12"
+      },
+      {
+        "from": "Pinecrest Dental",
+        "subject": "Quote for December",
+        "time": "09:05"
+      }
+    ],
+    "studioTranscript": [
+      {
+        "time": "10:14:58",
+        "who": "A. Byrne",
+        "text": "Can you resend the latest proof?"
+      },
+      {
+        "time": "10:15:02",
+        "who": "M. Tran",
+        "text": "On it."
+      },
+      {
+        "time": "10:15:09",
+        "who": "A. Byrne",
+        "text": "Who is signing off the reprint?"
+      },
+      {
+        "time": "10:15:15",
+        "who": "M. Tran",
+        "text": "Checking the quote with the printer."
+      },
+      {
+        "time": "10:15:18",
+        "who": "J. Ortega",
+        "text": "Is this the same size as last time?"
+      },
+      {
+        "time": "10:15:28",
+        "who": "A. Byrne",
+        "text": "Sounds good."
+      },
+      {
+        "time": "10:15:31",
+        "who": "M. Tran",
+        "text": "Wait — which proof?"
+      },
+      {
+        "time": "10:15:36",
+        "who": "J. Ortega",
+        "text": "I thought Mira had it."
+      }
+    ],
+    "callName": "Alderbrook",
+    "studioEvents": [
+      "email.received",
+      "chat.message",
+      "proof.attached",
+      "call.ended",
+      "task.mentioned",
+      "file.shared",
+      "approval.asked",
+      "meeting.notes"
+    ],
+    "studioSift": {
+      "email": {
+        "from": "Alderbrook Bakery",
+        "subject": "RE: RE: Proof round 2 attached",
+        "time": "10:02"
+      },
+      "inbox": "Inbox · 21 unread",
+      "chatA": {
+        "initials": "JO",
+        "text": "who has the quote?"
+      },
+      "chatB": {
+        "initials": "PK",
+        "text": "I thought Mira had it"
+      },
+      "sheet": "jobs_v3_FINAL.xlsx",
+      "event": "Printer call · Tue 10:00",
+      "owner": {
+        "label": "Owner:",
+        "mark": "?"
+      }
+    },
+    "studioWall": [
+      "Alderbrook Bakery",
+      "Quillon Print",
+      "Ridgemoss Design",
+      "Halden Freight",
+      "Tern & Tallow",
+      "Pinecrest Dental",
+      "Fernhollow Cafe",
+      "Bright Ledger",
+      "Kestrel Signs",
+      "Oakhaven Studio",
+      "Marlow Couriers",
+      "Pine & Co."
+    ],
+    "studioKinds": [
+      "EMAIL",
+      "CHAT",
+      "BRIEF",
+      "INVOICE",
+      "CALL NOTE",
+      "SHEET",
+      "TASK",
+      "PROOF",
+      "CONTRACT",
+      "PO",
+      "RECEIPT",
+      "MEMO"
+    ],
+    "studioPlatform": {
+      "agents": [
+        "Print",
+        "Studio",
+        "Billing"
+      ],
+      "people": [
+        {
+          "initials": "MT",
+          "name": "Mira T."
+        },
+        {
+          "initials": "JO",
+          "name": "Jonas O."
+        },
+        {
+          "initials": "PK",
+          "name": "Priya K."
+        }
+      ],
+      "recordTitle": "SHARED RECORD · LOOMWORK",
+      "recordLines": [
+        "Task #118 · Reprint Alderbrook menus",
+        "Run 4c1b · print agent",
+        "Approval · Mira T."
+      ]
+    },
+    "studioConnectors": [
+      "Email",
+      "Calendar",
+      "Files",
+      "Billing",
+      "Chat",
+      "Sheets",
+      "Calls",
+      "Forms"
+    ],
+    "studioStepConnectors": [
+      "Email",
+      "Calendar",
+      "Files",
+      "Billing"
+    ],
+    "studioRules": [
+      {
+        "rule": "Print runs over £500",
+        "effect": "need a person"
+      },
+      {
+        "rule": "Emails to clients",
+        "effect": "need review"
+      },
+      {
+        "rule": "Contracts",
+        "effect": "need an owner"
+      }
+    ],
+    "studioTasks": [
+      "#118 · Reprint Alderbrook menus",
+      "#115 · Renew the studio lease",
+      "#112 · November invoices",
+      "#109 · Spring range brief"
+    ],
+    "endTags": "BRIEFS · AGENTS · APPROVALS · PROOFS · RECEIPTS"
+  },
+  "voice": {
+    "voice": "bf_emma",
+    "speed": 1.0
+  },
+  "music": true
+}

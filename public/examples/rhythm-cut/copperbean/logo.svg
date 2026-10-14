@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="200" viewBox="0 0 900 200">
+  <title>Copperbean</title>
+  <g transform="translate(100 100) rotate(-28)">
+    <ellipse rx="64" ry="84" fill="#f5ead8"/>
+    <path d="M-6 -80 C 26 -34 -26 34 6 80" fill="none" stroke="#1b1006" stroke-width="13" stroke-linecap="round"/>
+  </g>
+  <text x="212" y="134" font-family="Georgia, 'Times New Roman', serif" font-size="118" letter-spacing="-2" fill="#f5ead8">Copperbean</text>
+</svg>

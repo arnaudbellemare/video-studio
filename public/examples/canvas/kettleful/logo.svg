@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="120" viewBox="0 0 620 120" fill="none" stroke="#f6efe6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+  <title>Kettleful</title>
+  <!-- kettle -->
+  <g transform="translate(6 8)">
+    <path d="M40 22c-6-6 6-10 0-18"/>
+    <path d="M56 22c-6-6 6-10 0-18" opacity=".55"/>
+    <path d="M28 40h44"/>
+    <path d="M32 40c-6 22-6 44 4 58h28c10-14 10-36 4-58"/>
+    <path d="M74 56c12-2 18-12 22-26"/>
+    <path d="M30 56c-20 0-20 26-2 28"/>
+  </g>
+  <!-- wordmark -->
+  <g transform="translate(132 20)" stroke-width="9">
+    <path d="M6 4v72M52 4L8 48M24 34l30 42"/>
+    <g transform="translate(74 0)"><path d="M6 56h44c0-16-10-26-24-26S2 40 2 56s10 26 24 26c10 0 18-4 22-12"/></g>
+    <g transform="translate(132 0)"><path d="M18 8v56c0 12 6 18 18 18h6M4 32h36"/></g>
+    <g transform="translate(186 0)"><path d="M18 8v56c0 12 6 18 18 18h6M4 32h36"/></g>
+    <g transform="translate(240 0)"><path d="M6 4v78"/></g>
+    <g transform="translate(268 0)"><path d="M6 56h44c0-16-10-26-24-26S2 40 2 56s10 26 24 26c10 0 18-4 22-12"/></g>
+    <g transform="translate(336 0)"><path d="M40 12c-12-10-26-4-26 10v60M4 32h36"/></g>
+    <g transform="translate(384 0)"><path d="M6 32v28c0 14 8 22 20 22s20-8 20-22M46 32v50"/></g>
+    <g transform="translate(446 0)"><path d="M6 4v78"/></g>
+  </g>
+</svg>

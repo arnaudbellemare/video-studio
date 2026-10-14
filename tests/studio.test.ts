@@ -1,0 +1,769 @@
+// The /studio flow through the HTTP seam: uploads, credit bought through a signed Stripe
+// webhook, quotes that charge nothing, approval as the only spend, generated clips cut
+// together with real ffmpeg, refunds on failure, and the chat director's tool surface.
+// Replaced seams: the video model (network, money), the chat model, and Stripe's HTTP API.
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { after, before, test } from "node:test";
+import { createHandler } from "../server/api.ts";
+import { openDb } from "../server/db.ts";
+import type { ChatModel } from "../server/chat.ts";
+import { Studio } from "../server/service.ts";
+import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
+import { run, settings } from "../pipeline/env.ts";
+
+/** A 16-bit mono WAV of a drum loop: a kick on each beat, louder on the one, from `offset` seconds. */
+async function writeDrumLoop(file: string, bpm: number, seconds: number, offset: number) {
+  const rate = 22_050;
+  const samples = new Float32Array(seconds * rate);
+  for (let k = 0; offset + (k * 60) / bpm < seconds - 0.2; k += 1) {
+    const start = Math.round((offset + (k * 60) / bpm) * rate);
+    for (let i = 0; i < rate * 0.15 && start + i < samples.length; i += 1) samples[start + i] += (k % 4 === 0 ? 1 : 0.55) * Math.exp(-i / (rate * 0.04)) * Math.sin((2 * Math.PI * 55 * i) / rate);
+  }
+  const pcm = Buffer.alloc(samples.length * 2);
+  samples.forEach((v, i) => pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 20000), i * 2));
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVEfmt ", 8); header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write("data", 36); header.writeUInt32LE(pcm.length, 40);
+  await writeFile(file, Buffer.concat([header, pcm]));
+}
+
+// No speech recogniser here: uploads would otherwise transcribe every fixture song in the background.
+// Lyrics are covered in tests/lyrics.test.ts, and below through a cached transcript.
+process.env.STUDIO_ASR_BIN = "";
+
+let dataDir: string;
+/** URLs the server tried to open in a browser (a hosted studio must never). */
+const browserOpened: string[] = [];
+let fixtures: string;
+let server: Server;
+let base: string;
+let studio: Studio;
+const WEBHOOK_SECRET = "whsec_test";
+
+// The video model: a test pattern of the asked length, or a failure on chosen prompts.
+const generated: { prompt: string; seconds: number }[] = [];
+const sung: { audioFile: string; seconds: number }[] = [];
+const referenced: { images: string[]; audio: string | null; prompt: string; aspect: string; seconds: number }[] = [];
+const provider: VideoProvider = {
+  name: "fake",
+  model: "fake/i2v",
+  durations: [5, 6, 7, 8, 9, 10],
+  lipSyncModel: "fake/lip-sync",
+  referenceModel: "fake/reference",
+  async reference(request, outFile) {
+    referenced.push({ images: request.images.map((im) => im.file), audio: request.audio?.file ?? null, prompt: request.prompt, aspect: request.aspect, seconds: request.seconds });
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-pix_fmt", "yuv420p", outFile]);
+  },
+  async lipSync(request, outFile) {
+    sung.push({ audioFile: request.audioFile, seconds: request.seconds });
+    // The performance comes back 150 ms late with the slice as its soundtrack, like a model that drifts.
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-i", request.audioFile, "-filter_complex", "[1:a]adelay=150[a]", "-map", "0:v", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(request.seconds), outFile]);
+  },
+  async clip(request, outFile) {
+    if (request.prompt.includes("FAIL")) throw new GenerationError("content_policy_violation: refused", true);
+    generated.push({ prompt: request.prompt, seconds: request.seconds });
+    // "night" in a prompt makes a black clip, so a test can tell which take is in the cut.
+    const source = request.prompt.includes("night") ? `color=c=black:size=216x384:rate=24:duration=${request.seconds}` : `testsrc=size=216x384:rate=24:duration=${request.seconds}`;
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", outFile]);
+  },
+};
+
+// The chat model: replays scripted responses and records each request.
+let script: ((params: Parameters<ChatModel>[0]) => Awaited<ReturnType<ChatModel>>)[] = [];
+const chatRequests: Parameters<ChatModel>[0][] = [];
+const call: ChatModel = async (params) => {
+  chatRequests.push(structuredClone(params));
+  const next = script.shift();
+  if (!next) throw new Error("no scripted response left");
+  return next(params);
+};
+const reply = (content: unknown[], stop_reason: string) => ({ id: "msg_1", type: "message", role: "assistant", model: "fake", content, stop_reason, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }) as unknown as Awaited<ReturnType<ChatModel>>;
+
+// Stripe's REST API: records Checkout sessions.
+const stripeBodies: URLSearchParams[] = [];
+const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+  if (String(url).startsWith("https://api.stripe.com/v1/checkout/sessions")) {
+    stripeBodies.push(new URLSearchParams(String(init?.body)));
+    return new Response(JSON.stringify({ id: "cs_test", url: "https://checkout.stripe.com/c/pay/cs_test" }), { status: 200 });
+  }
+  throw new Error(`unexpected fetch ${String(url)}`);
+}) as typeof fetch;
+
+before(async () => {
+  dataDir = await mkdtemp(path.join(os.tmpdir(), "studio-page-test-"));
+  fixtures = await mkdtemp(path.join(os.tmpdir(), "studio-page-fixtures-"));
+  const ff = (args: string[]) => run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...args]);
+  await ff(["-f", "lavfi", "-i", "color=c=orange:size=640x480", "-frames:v", "1", path.join(fixtures, "cat.jpg")]);
+  await ff(["-f", "lavfi", "-i", "color=c=teal:size=480x640", "-frames:v", "1", path.join(fixtures, "dog.png")]);
+  await ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=30", "-ac", "2", path.join(fixtures, "song.wav")]);
+  await writeDrumLoop(path.join(fixtures, "beat.wav"), 100, 30, 0.3);
+  await ff(["-f", "lavfi", "-i", "color=c=purple:size=480x640", "-frames:v", "1", path.join(fixtures, "stage.jpg")]);
+  // A source video to re-create: three shots cut on the bars of its own 100 BPM loop (2.4 s bars from 0).
+  await writeDrumLoop(path.join(fixtures, "src-sound.wav"), 100, 10, 0);
+  await ff(["-f", "lavfi", "-i", "color=c=red:size=540x960:rate=30:duration=2.4", "-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30:duration=4.8", "-f", "lavfi", "-i", "color=c=navy:size=540x960:rate=30:duration=2.4",
+    "-i", path.join(fixtures, "src-sound.wav"), "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0,format=yuv420p[v]", "-map", "[v]", "-map", "3:a", "-t", "9.6", "-c:a", "aac", "-shortest", path.join(fixtures, "source.mp4")]);
+  const db = openDb(dataDir);
+  server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  studio = new Studio(db, {
+    dataDir, publicUrl: base, previewsPerHour: 5, urlTtlSeconds: 600, fetcher,
+    plans: { trialRenders: 2, proMonthlyRenders: 50, signupsPerIpPerHour: 100 },
+    billing: { secretKey: "sk_test", priceId: "price_test", webhookSecret: WEBHOOK_SECRET, publicUrl: base },
+    credits: { perSecond: 25, centsPerCredit: 1, packs: [{ id: "1000", credits: 1000, priceCents: 1000, label: "$10" }] },
+    videoProvider: provider,
+    chat: { model: "fake-model", perHour: 100, call },
+    takeframeUrl: "https://takeframe.test/",
+    openUrl: (url) => browserOpened.push(url),
+  });
+  server.on("request", createHandler(studio));
+});
+
+after(async () => {
+  await studio.whenIdle();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await rm(dataDir, { recursive: true, force: true });
+  await rm(fixtures, { recursive: true, force: true });
+});
+
+const api = (secret: string | null, method: string, route: string, body?: unknown) =>
+  fetch(`${base}${route}`, {
+    method,
+    headers: { ...(secret ? { authorization: `Bearer ${secret}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+/** Mono 24 kHz 16-bit samples of `file` from `start` for `seconds` (via ffmpeg). */
+function pcm(file: string, start: number, seconds: number): Promise<Int16Array> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", String(start), "-i", file, "-t", String(seconds), "-ac", "1", "-ar", "24000", "-f", "s16le", "-"]);
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", reject);
+    child.on("close", () => { const b = Buffer.concat(chunks); resolve(new Int16Array(b.buffer, b.byteOffset, b.length >> 1)); });
+  });
+}
+
+/** Average brightness (0–255) of a video's frame at `at` seconds. */
+async function brightness(file: string, at: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"]);
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", reject);
+    child.on("close", () => resolve(Buffer.concat(chunks)[0] ?? -1));
+  });
+}
+
+type TakeView = { take: number; status: string; selected: boolean; change: string | null; error: string | null; url: string | null };
+type ReelView = { status: string; revision: number; busy: boolean; video: string | null; scenes: { takes: TakeView[]; selectedTake: number | null; redoCredits: number; busy: boolean }[] };
+const reel = async (key: string, id: string) => ((await (await api(key, "GET", `/v1/slop/${id}`)).json()) as { job: ReelView }).job;
+
+let accounts = 0;
+/** A new self-serve account; it accepts the rights statement unless `rights` is false. */
+async function newAccount(rights = true): Promise<{ key: string; accountId: string }> {
+  const res = await api(null, "POST", "/v1/signup", { email: `studio${(accounts += 1)}@example.com` });
+  const body = (await res.json()) as { apiKey: string; account: { id: string } };
+  if (rights) {
+    const { version } = (await (await api(body.apiKey, "GET", "/v1/rights")).json()) as { version: string };
+    assert.equal((await api(body.apiKey, "POST", "/v1/rights", { version })).status, 200);
+  }
+  return { key: body.apiKey, accountId: body.account.id };
+}
+
+async function upload(key: string, file: string): Promise<{ ref: string; kind: string; url: string }> {
+  const res = await fetch(`${base}/v1/media/upload?name=${encodeURIComponent(path.basename(file))}`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: await readFile(file) });
+  assert.equal(res.status, 201, await res.clone().text());
+  return (await res.json()) as { ref: string; kind: string; url: string };
+}
+
+let events = 0;
+/** A signed checkout.session.completed delivery for a credit pack. */
+async function payForCredit(accountId: string, credits: number, session = `cs_${(events += 1)}`, paid = true) {
+  const event = { id: `evt_${(events += 1)}`, type: "checkout.session.completed", data: { object: { id: session, client_reference_id: accountId, payment_status: paid ? "paid" : "unpaid", metadata: { kind: "credits", credits: String(credits), account_id: accountId } } } };
+  const raw = JSON.stringify(event);
+  const t = Math.floor(Date.now() / 1000);
+  const sig = createHmac("sha256", WEBHOOK_SECRET).update(`${t}.${raw}`).digest("hex");
+  const res = await fetch(`${base}/v1/billing/webhook`, { method: "POST", headers: { "stripe-signature": `t=${t},v1=${sig}`, "content-type": "application/json" }, body: raw });
+  assert.equal(res.status, 200);
+  return (await res.json()) as { outcome: string };
+}
+
+const snapshot = async (key: string) => (await (await api(key, "GET", "/v1/studio")).json()) as {
+  account: { plan: string };
+  credits: { balance: number; events: { delta: number; reason: string }[]; activity: { day: string }[] };
+  media: { ref: string; kind: string }[];
+  jobs: { id: string; status: string }[];
+  chat: { available: boolean };
+};
+
+async function waitForJob(key: string, id: string) {
+  await studio.whenIdle();
+  return ((await (await api(key, "GET", `/v1/slop/${id}`)).json()) as { job: { status: string; error: string | null; video: string | null; poster: string | null; seconds: number; bpm: number | null; videoSeconds: number | null } }).job;
+}
+
+test("the studio page is served with a content security policy", async () => {
+  const res = await fetch(`${base}/studio`);
+  assert.equal(res.status, 200);
+  const csp = res.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /connect-src 'self'/);
+  assert.ok(csp.includes(`img-src 'self' ${base}`), "signed links on the studio's public origin may load even over http");
+  assert.match(await res.text(), /<html/i);
+});
+
+test("pictures and songs upload from the browser; other files are refused", async () => {
+  const { key } = await newAccount();
+  const picture = await upload(key, path.join(fixtures, "cat.jpg"));
+  const song = await upload(key, path.join(fixtures, "song.wav"));
+  assert.equal(picture.kind, "image");
+  assert.equal(song.kind, "audio");
+  assert.equal((await fetch(picture.url)).status, 200, "the signed picture link serves the file");
+  const text = await fetch(`${base}/v1/media/upload?name=notes.txt`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: "just some text" });
+  assert.equal(text.status, 415);
+  const refs = (await snapshot(key)).media.map((m) => m.ref);
+  assert.deepEqual(refs.sort(), [picture.ref, song.ref].sort());
+});
+
+test("nothing is uploaded or generated before the rights statement is accepted", async () => {
+  const { key, accountId } = await newAccount(false);
+  const rights = (await (await api(key, "GET", "/v1/rights")).json()) as { version: string; text: string; accepted: boolean };
+  assert.equal(rights.accepted, false);
+  assert.ok(rights.text.length > 100, "the statement is shown in full");
+  const refused = await fetch(`${base}/v1/media/upload?name=cat.jpg`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: await readFile(path.join(fixtures, "cat.jpg")) });
+  assert.equal(refused.status, 428);
+  assert.equal(((await refused.json()) as { error: { code: string } }).error.code, "rights_required");
+  assert.equal((await api(key, "POST", "/v1/rights", { version: "rights-1999-01-01-v0" })).status, 409, "only the current statement can be accepted");
+  assert.equal((await api(key, "POST", "/v1/rights", { version: rights.version })).status, 200);
+  assert.equal(((await snapshot(key)) as unknown as { rights: { accepted: boolean } }).rights.accepted, true);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  await payForCredit(accountId, 1000);
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Ok", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat waves", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  // The statement is per version: a key that accepted an older one is asked again before it spends.
+  studio.db.prepare("DELETE FROM rights_acceptances WHERE key_id = (SELECT id FROM api_keys WHERE account_id = ?)").run(accountId);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits })).status, 428);
+  assert.equal((await snapshot(key)).credits.balance, 1000, "nothing was spent");
+});
+
+test("a credit purchase adds credit once and never activates the subscription", async () => {
+  const { key, accountId } = await newAccount();
+  assert.equal((await payForCredit(accountId, 1000, "cs_once")).outcome, "credits:+1000");
+  assert.equal((await payForCredit(accountId, 1000, "cs_once")).outcome, "credits:duplicate", "a second event for the same session adds nothing");
+  assert.equal((await payForCredit(accountId, 1000, "cs_unpaid", false)).outcome, "credits:unpaid");
+  const state = await snapshot(key);
+  assert.equal(state.credits.balance, 1000);
+  assert.equal(state.account.plan, "trial", "buying credit is not a subscription");
+  assert.equal(state.credits.activity.length, 14);
+});
+
+test("credit checkout opens a one-time Stripe payment for the chosen pack", async () => {
+  const { key } = await newAccount();
+  const res = await api(key, "POST", "/v1/credits/checkout", { pack: "1000" });
+  assert.equal(res.status, 200);
+  assert.match(((await res.json()) as { url: string }).url, /^https:\/\/checkout\.stripe\.com\//);
+  const sent = stripeBodies.at(-1) as URLSearchParams;
+  assert.equal(sent.get("mode"), "payment");
+  assert.equal(sent.get("line_items[0][price_data][unit_amount]"), "1000");
+  assert.equal(sent.get("metadata[kind]"), "credits");
+  assert.equal(sent.get("metadata[credits]"), "1000");
+  assert.equal((await api(key, "POST", "/v1/credits/checkout", { pack: "nope" })).status, 400);
+});
+
+test("a quote charges nothing and refuses media the key does not own", async () => {
+  const owner = await newAccount();
+  const stranger = await newAccount();
+  const picture = await upload(owner.key, path.join(fixtures, "cat.jpg"));
+  const foreign = await api(stranger.key, "POST", "/v1/slop/quotes", { plan: { title: "Stolen", aspect: "9:16", scenes: [{ image: picture.ref, prompt: "a cat jumps", seconds: 6 }] } });
+  assert.equal(foreign.status, 400);
+  const bad = await api(owner.key, "POST", "/v1/slop/quotes", { plan: { title: "Odd", aspect: "9:16", scenes: [{ image: picture.ref, prompt: "a cat jumps", seconds: 11 }] } });
+  assert.equal(bad.status, 400, "lengths the model does not offer are refused");
+  const res = await api(owner.key, "POST", "/v1/slop/quotes", { plan: { title: "Cat", aspect: "9:16", scenes: [{ image: picture.ref, prompt: "a cat jumps", seconds: 6 }, { image: picture.ref, prompt: "a cat lands", seconds: 10 }] } });
+  assert.equal(res.status, 201);
+  const { job } = (await res.json()) as { job: { status: string; credits: number; seconds: number } };
+  assert.equal(job.status, "quoted");
+  assert.equal(job.seconds, 16);
+  assert.equal(job.credits, 16 * 25);
+  assert.equal((await snapshot(owner.key)).credits.balance, 0);
+});
+
+test("approval spends exactly the quote, and the clips are cut over the song", async () => {
+  const { key, accountId } = await newAccount();
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const dog = await upload(key, path.join(fixtures, "dog.png"));
+  const song = await upload(key, path.join(fixtures, "song.wav"));
+  const quoted = await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Pets", aspect: "9:16", song: song.ref, scenes: [{ image: cat.ref, prompt: "the cat dances", seconds: 6 }, { image: dog.ref, prompt: "the dog spins", seconds: 6 }] } });
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number } };
+
+  const broke = await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  assert.equal(broke.status, 402);
+  assert.deepEqual(((await broke.json()) as { error: { details: unknown } }).error.details, { balance: 0, needed: 300 });
+
+  await payForCredit(accountId, 1000);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits - 1 })).status, 409, "only the exact quoted amount is accepted");
+  const approved = await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  assert.equal(approved.status, 202);
+  assert.equal(((await approved.json()) as { balance: number }).balance, 700);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits })).status, 409, "a job is approved once");
+
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.equal(done.seconds, 12);
+  assert.equal(done.bpm, null, "a steady tone has no beat, so the clips play whole");
+  const video = await fetch(done.video as string);
+  assert.equal(video.status, 200);
+  assert.equal(video.headers.get("content-type"), "video/mp4");
+  const file = path.join(dataDir, "slop", job.id, "video.mp4");
+  const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", file])) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
+  const v = probe.streams.find((s) => s.codec_type === "video");
+  assert.deepEqual([v?.width, v?.height], [1080, 1920], "the cut is on the 9:16 canvas");
+  assert.ok(probe.streams.some((s) => s.codec_type === "audio"), "the song is under the cut");
+  assert.ok(Math.abs(Number(probe.format.duration) - 12) < 0.2, `duration ${probe.format.duration}`);
+  assert.equal((await fetch(done.poster as string)).status, 200);
+  const state = await snapshot(key);
+  assert.equal(state.credits.balance, 700, "no refund on success");
+  assert.equal(state.media.filter((m) => m.kind === "video").length, 2, "each generated clip lands in the library");
+});
+
+test("with a beat in the song, each scene ends on a bar line and the song starts on the one", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const quoted = await api(key, "POST", "/v1/slop/quotes", { plan: { title: "On the one", aspect: "16:9", song: beat.ref, scenes: [{ image: cat.ref, prompt: "the cat nods", seconds: 6 }, { image: cat.ref, prompt: "the cat bows", seconds: 6 }] } });
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number } };
+  assert.equal(job.credits, 12 * 25, "credit follows the seconds generated");
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.ok(done.bpm !== null && Math.abs(done.bpm - 100) < 1.5, `bpm ${done.bpm}`);
+  // At 100 BPM a bar is 2.4 s: each 6 s clip keeps two bars, so the video runs 9.6 s, not 12.
+  assert.ok(done.videoSeconds !== null && Math.abs(done.videoSeconds - 9.6) < 0.05, `video ${done.videoSeconds} s`);
+  const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "json", path.join(dataDir, "slop", job.id, "video.mp4")])) as { format: { duration: string } };
+  assert.ok(Math.abs(Number(probe.format.duration) - 9.6) < 0.1, `file ${probe.format.duration} s`);
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 300, "trimming to the bar is not refunded: the seconds were generated");
+});
+
+test("a lip-synced scene performs exactly the part of the song it plays over", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  sung.length = 0;
+  const quoted = await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Duet", aspect: "9:16", song: beat.ref, scenes: [{ image: cat.ref, prompt: "the cat looks up", seconds: 6 }, { image: cat.ref, prompt: "the cat sings", seconds: 6, lipSync: true }] } });
+  assert.equal(quoted.status, 201, await quoted.clone().text());
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.equal(sung.length, 1, "only the scene marked lipSync goes to the lip-sync model");
+  const takes = (await reel(key, job.id)).scenes.map((sc) => sc.takes[0] as TakeView & { syncOffset: number | null });
+  assert.equal(takes[0].syncOffset, null, "an unsung scene is not shifted");
+  assert.ok(takes[1].syncOffset !== null && Math.abs(takes[1].syncOffset - 0.15) < 0.015, `the late performance is measured (${takes[1].syncOffset}) and the cut starts it there`);
+  // The song opens on its first downbeat (0.3 s) and scene 1 is cut at one 4.8 s bar pair, so scene 2 sings from 5.1 s.
+  const slice = await pcm(sung[0].audioFile, 0, 6);
+  assert.equal(slice.length, 24000 * 6, "the slice is as long as the clip");
+  // Find where in the song the slice lines up (±60 ms around 5.1 s; the grid itself is a few ms off the true beat).
+  const song = await pcm(path.join(fixtures, "beat.wav"), 5.1 - 0.06, 6.12);
+  const window = 24000 * 2;
+  let best = { lag: 0, error: Infinity };
+  for (let lag = 0; lag <= 2880; lag += 1) {
+    let diff = 0, energy = 0;
+    for (let i = 0; i < window; i += 1) { diff += (slice[i] - song[lag + i]) ** 2; energy += song[lag + i] ** 2; }
+    if (energy > 0 && diff / energy < best.error) best = { lag, error: diff / energy };
+  }
+  const at = 5.1 - 0.06 + best.lag / 24000;
+  assert.ok(best.error < 0.01, `the slice is not a clean cut of the song (relative error ${best.error.toFixed(3)})`);
+  assert.ok(Math.abs(at - 5.1) < 0.015, `scene 2 sings from ${at.toFixed(3)} s, not where it plays in the cut (5.1 s)`);
+});
+
+test("lip-sync without a song is refused at the quote", async () => {
+  const { key } = await newAccount();
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const res = await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Mute", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat sings", seconds: 6, lipSync: true }] } });
+  assert.equal(res.status, 400);
+  assert.match(((await res.json()) as { error: { message: string } }).error.message, /need a song/);
+});
+
+test("a finished reel opens in Takeframe as the silent cut plus its song from the downbeat", async () => {
+  const { key, accountId } = await newAccount();
+  const stranger = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const plan = { title: "Edit me", aspect: "9:16", song: beat.ref, scenes: [{ image: cat.ref, prompt: "the cat nods", seconds: 6 }, { image: cat.ref, prompt: "the cat bows", seconds: 6 }] };
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan })).json()) as { job: { id: string; credits: number } };
+  assert.equal((await api(key, "POST", "/v1/takeframe/open", { video: job.id })).status, 409, "a reel that is not finished cannot be edited");
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+
+  assert.equal((await api(stranger.key, "POST", "/v1/takeframe/open", { video: job.id })).status, 404, "another key cannot open it");
+  assert.equal((await api(key, "POST", "/v1/takeframe/open", { video: job.id, music: beat.ref })).status, 400, "a reel brings its own song");
+  browserOpened.length = 0;
+  const res = await api(key, "POST", "/v1/takeframe/open", { video: job.id });
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = (await res.json()) as { opened: string; handoff: string };
+  assert.ok(body.opened.startsWith("https://takeframe.test/en/editor?handoff="), body.opened);
+  assert.deepEqual(browserOpened, [], "a hosted studio returns the link and opens nothing on the server");
+  assert.equal((await snapshot(key) as unknown as { takeframe: { available: boolean } }).takeframe.available, true);
+
+  // Takeframe (another origin, no key) reads the handoff and the files it points to.
+  const handoff = (await (await fetch(body.handoff)).json()) as { format: string; aspectRatio: string; video: { url: string }; music: { url: string; trimStart: number; duration: number; keepOriginalAudio: boolean } };
+  assert.deepEqual([handoff.format, handoff.aspectRatio], ["video-studio-handoff", "9:16"]);
+  assert.ok(Math.abs(handoff.music.trimStart - 0.3) < 0.03, `the song starts at the downbeat the cut started on (got ${handoff.music.trimStart})`);
+  assert.ok(Math.abs(handoff.music.duration - (done.videoSeconds as number)) < 0.01, "the song spans the reel");
+  assert.equal(handoff.music.keepOriginalAudio, false);
+  assert.equal((await fetch(handoff.music.url)).status, 200);
+  const cut = await fetch(handoff.video.url);
+  assert.equal(cut.headers.get("content-type"), "video/mp4");
+  const file = path.join(fixtures, "cut.mp4");
+  await writeFile(file, Buffer.from(await cut.arrayBuffer()));
+  const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", file])) as { streams: { codec_type: string }[]; format: { duration: string } };
+  assert.deepEqual(probe.streams.map((st) => st.codec_type), ["video"], "the cut has no sound, so the song track is the only music");
+  assert.ok(Math.abs(Number(probe.format.duration) - (done.videoSeconds as number)) < 0.1, `cut runs ${probe.format.duration} s`);
+});
+
+test("redoing a scene charges that scene once, makes a new take with the change, and cuts it in", async () => {
+  const { key, accountId } = await newAccount();
+  const stranger = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Takes", aspect: "9:16", scenes: [{ image: cat.ref, prompt: "the cat dances", seconds: 6 }, { image: cat.ref, prompt: "the cat bows", seconds: 10 }] } })).json()) as { job: { id: string; credits: number } };
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150 })).status, 409, "a reel that is not finished has nothing to redo");
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  await waitForJob(key, job.id);
+  const first = await reel(key, job.id);
+  assert.deepEqual(first.scenes.map((sc) => sc.takes.map((t) => [t.take, t.selected])), [[[1, true]], [[1, true]]], "each scene starts with its take 1 selected");
+  assert.deepEqual(first.scenes.map((sc) => sc.redoCredits), [150, 250], "a redo costs that scene's seconds only");
+  const video = path.join(dataDir, "slop", job.id, "video.mp4");
+  assert.ok((await brightness(video, 1)) > 40, "take 1 is the test pattern");
+
+  const wrong = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 100 });
+  assert.equal(wrong.status, 409);
+  assert.deepEqual(((await wrong.json()) as { error: { details: unknown } }).error.details, { credits: 150 });
+  assert.equal((await api(stranger.key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150 })).status, 404, "another key cannot redo it");
+  const redo = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150, change: "make it night" });
+  assert.equal(redo.status, 202, await redo.clone().text());
+  assert.equal(((await redo.json()) as { balance: number }).balance, 1000 - 400 - 150);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150 })).status, 409, "one take at a time per scene");
+  await studio.whenIdle();
+
+  const after = await reel(key, job.id);
+  assert.deepEqual(after.scenes[0].takes.map((t) => [t.take, t.status, t.selected, t.change]), [[1, "succeeded", false, null], [2, "succeeded", true, "make it night"]]);
+  assert.equal(after.revision, first.revision + 1, "the reel was cut again");
+  assert.ok(generated.some((g) => g.prompt === "the cat dances\nChange for this take: make it night"), "the change rides on this take's prompt only");
+  assert.ok((await brightness(video, 1)) < 20, "the new (night) take is in the cut");
+  assert.equal((await fetch(after.scenes[0].takes[0].url as string)).status, 200, "earlier takes stay playable");
+  assert.notEqual(after.video, first.video, "the video link changes with the cut, so no stale copy plays");
+
+  // Putting take 1 back is free and cuts again.
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/select`, { take: 1 })).status, 202);
+  await studio.whenIdle();
+  const back = await reel(key, job.id);
+  assert.equal(back.scenes[0].selectedTake, 1);
+  assert.ok((await brightness(video, 1)) > 40, "take 1 is back in the cut");
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 400 - 150, "choosing a take costs nothing");
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/select`, { take: 9 })).status, 404);
+});
+
+test("a redo the model refuses is refunded and leaves the cut as it was", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Refused", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat sits", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  await waitForJob(key, job.id);
+  const before = await reel(key, job.id);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150, lipSync: true })).status, 400, "lip-sync needs a song");
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150, change: "FAIL please" })).status, 202);
+  await studio.whenIdle();
+  const after = await reel(key, job.id);
+  assert.deepEqual(after.scenes[0].takes.map((t) => [t.take, t.status, t.selected]), [[1, "succeeded", true], [2, "failed", false]]);
+  assert.match(after.scenes[0].takes[1].error ?? "", /content_policy_violation/);
+  assert.equal(after.revision, before.revision, "the cut is untouched");
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 150, "the failed take's 150 credits came back");
+});
+
+test("an agent plans a reel on the song's bars over MCP, and only the approval spends", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const dog = await upload(key, path.join(fixtures, "dog.png"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  let id = 0;
+  const rpc = async (method: string, params: unknown) => {
+    const response = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: (id += 1), method, params }) });
+    assert.equal(response.status, 200);
+    return ((await response.json()) as { result: { content: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean } }).result;
+  };
+  const tool = async (name: string, args: Record<string, unknown>) => {
+    const result = await rpc("tools/call", { name, arguments: args });
+    assert.notEqual(result.isError, true, `${name}: ${result.content.map((c) => c.text).join(" ")}`);
+    return result;
+  };
+  const text = (result: { content: { type: string; text?: string }[] }) => JSON.parse(result.content.find((c) => c.type === "text")?.text ?? "null");
+  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "agent", version: "0" } });
+  const tools = (await rpc("tools/list", {})) as unknown as { tools: { name: string; annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean } }[] };
+  const spends = tools.tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort();
+  assert.deepEqual(spends, ["approve_reel", "redo_scene"], "the two tools that spend say so to the host");
+
+  const song = text(await tool("analyze_song", { song: beat.ref, seconds: 12 })) as { bpm: number; window: { start: number; end: number } };
+  assert.ok(Math.abs(song.bpm - 100) < 1.5, `bpm ${song.bpm}`);
+  const planned = await tool("plan_reel", { pictures: [cat.ref, dog.ref], song: beat.ref, seconds: 12, vibe: "neon arcade, glitter", pace: "music" });
+  const storyboard = planned.content.find((c) => c.type === "image");
+  assert.equal(storyboard?.mimeType, "image/jpeg", "the plan comes with a storyboard image");
+  const { plan, credits, scenes } = text(planned) as { plan: { songStart: number; scenes: { image: string; prompt: string; seconds: number; cut: number }[] }; credits: number; scenes: { role: string }[] };
+  assert.ok(Math.abs(plan.songStart - song.window.start) < 0.01, "the plan starts at the song's best window");
+  assert.ok(plan.scenes.every((sc) => sc.cut <= sc.seconds && sc.prompt.endsWith("neon arcade, glitter")), "cuts fit their clips and prompts carry the vibe");
+  assert.equal(plan.scenes[1].image, dog.ref, "pictures are used in order");
+  assert.ok(scenes.length >= 2 && scenes.every((sc) => typeof sc.role === "string"));
+  assert.equal((await snapshot(key)).credits.balance, 1000, "planning is free");
+
+  // An agent may move the window; the reel must follow the plan it was given (one bar later here).
+  plan.songStart = Math.round((plan.songStart + 2.4) * 1000) / 1000;
+  const quote = text(await tool("quote_reel", { plan })) as { job: { id: string; credits: number } };
+  assert.equal(quote.job.credits, credits, "the quote matches the plan's estimate");
+  const wrong = await rpc("tools/call", { name: "approve_reel", arguments: { reel_id: quote.job.id, credits: credits - 1 } });
+  assert.equal(wrong.isError, true, "approve_reel refuses any amount but the quote");
+  await tool("approve_reel", { reel_id: quote.job.id, credits });
+  await studio.whenIdle();
+  const reelNow = text(await tool("get_reel", { reel_id: quote.job.id })) as { job: { status: string; videoSeconds: number; songStart: number } };
+  assert.equal(reelNow.job.status, "succeeded");
+  assert.equal(reelNow.job.songStart, plan.songStart, "the reel starts where the plan says");
+  const planned_seconds = plan.scenes.reduce((sum, sc) => sum + sc.cut, 0);
+  assert.ok(Math.abs(reelNow.job.videoSeconds - planned_seconds) < 0.05, `the reel plays the planned cuts (${reelNow.job.videoSeconds} vs ${planned_seconds})`);
+  assert.equal((await snapshot(key)).credits.balance, 1000 - credits);
+});
+
+test("the chat director plans on the song's bars, sees the storyboard, and quotes the timed plan", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  let planned: { plan: Record<string, unknown> } | null = null;
+  script = [
+    () => reply([{ type: "tool_use", id: "tu_p", name: "plan_reel", input: { pictures: [cat.ref], song: beat.ref, seconds: 10, aspect: "9:16", vibe: "disco cat", pace: "music" } }], "tool_use"),
+    (params) => {
+      const result = (params.messages.at(-1)?.content as { type: string; content: { type: string; text?: string }[] }[])[0];
+      planned = JSON.parse(result.content.find((c) => c.type === "text")?.text ?? "null");
+      assert.ok(result.content.some((c) => c.type === "image"), "the director sees the storyboard");
+      const plan = planned!.plan as { scenes: Record<string, unknown>[] } & Record<string, unknown>;
+      return reply([{ type: "tool_use", id: "tu_q", name: "quote_reel", input: { ...plan, title: "Disco cat", scenes: plan.scenes.map((sc) => ({ ...sc, lipSync: Boolean(sc.lipSync), prompt: "the cat spins under a mirror ball" })) } }], "tool_use");
+    },
+    () => reply([{ type: "text", text: "Here is your quote." }], "end_turn"),
+  ];
+  const res = await api(key, "POST", "/v1/chat", { messages: [{ role: "user", text: "disco cat, go", attachments: [cat.ref, beat.ref] }] });
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = (await res.json()) as { quote: { id: string; songStart: number | null } | null };
+  assert.ok(planned && body.quote, "planned, then quoted");
+  const job = await reel(key, body.quote.id) as unknown as { scenes: { cut?: number; seconds: number }[] };
+  assert.ok(job.scenes.every((sc) => typeof sc.cut === "number" && sc.cut <= sc.seconds), "the quote keeps the plan's bar-aligned cuts");
+});
+
+test("a cast keeps each name bound to its picture in every scene, and the singer performs their part", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const maya = await upload(key, path.join(fixtures, "cat.jpg"));
+  const rico = await upload(key, path.join(fixtures, "dog.png"));
+  const stage = await upload(key, path.join(fixtures, "stage.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const cast = [{ name: "MAYA", image: maya.ref }, { name: "RICO", image: rico.ref }];
+  const quoteOf = async (plan: Record<string, unknown>) => api(key, "POST", "/v1/slop/quotes", { plan: { title: "Duo", aspect: "9:16", song: beat.ref, cast, ...plan } });
+  const scene = (extra: Record<string, unknown>) => ({ prompt: "they dance", seconds: 6, ...extra });
+  assert.equal((await quoteOf({ scenes: [scene({ with: ["NOBODY"] })] })).status, 400, "an unknown name is refused");
+  assert.equal((await quoteOf({ scenes: [scene({})] })).status, 400, "a scene needs a picture or a cast");
+  assert.equal((await quoteOf({ scenes: [scene({ with: ["MAYA"], singer: "RICO", lipSync: true })] })).status, 400, "the singer must be in the scene");
+  assert.equal((await quoteOf({ cast: [...cast, { name: "maya", image: rico.ref }], scenes: [scene({ with: ["MAYA"] })] })).status, 400, "a name is listed once");
+  const crowd = ["A", "B", "C", "D", "E"].map((name) => ({ name, image: maya.ref }));
+  assert.equal((await quoteOf({ cast: crowd, scenes: [scene({ with: ["A", "B", "C", "D", "E"], image: stage.ref })] })).status, 400, "at most five references per scene");
+
+  // A transcript of the song (as the recogniser would cache it): RICO's line lands in scene 2.
+  mkdirSync(path.join(dataDir, "lyrics"), { recursive: true });
+  writeFileSync(path.join(dataDir, "lyrics", `${beat.ref.slice(6)}.json`), JSON.stringify([{ text: "never", start: 6.0, end: 6.4 }, { text: "stop", start: 6.45, end: 6.9 }, { text: "tonight", start: 7.0, end: 7.6 }, { text: "outro", start: 20, end: 21 }]));
+  referenced.length = 0;
+  sung.length = 0;
+  const quoted = await quoteOf({ scenes: [
+    scene({ with: ["MAYA"], image: stage.ref, prompt: "MAYA dances on the stage" }),
+    scene({ with: ["MAYA", "RICO"], singer: "RICO", lipSync: true, prompt: "RICO sings to MAYA, slow push-in" }),
+  ] });
+  assert.equal(quoted.status, 201, await quoted.clone().text());
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.equal(referenced.length, 2, "both cast scenes go to the reference model");
+  assert.equal(sung.length, 0, "a cast scene sings through the reference model, not the prompt-less lip-sync model");
+
+  const [first, second] = referenced;
+  assert.deepEqual(first.images.map((f) => path.basename(f)), ["cast-0.jpg", "still-0.jpg"], "MAYA first, then the scene's setting");
+  assert.deepEqual(first.prompt.split("\n"), ["Image 1 is MAYA.", "Keep MAYA consistent with that reference image.", "Image 2 sets the setting and framing of this shot.", "MAYA dances on the stage"]);
+  assert.equal(first.audio, null);
+  assert.equal(first.aspect, "9:16");
+  assert.deepEqual(second.images.map((f) => path.basename(f)), ["cast-0.jpg", "cast-1.jpg"], "the same MAYA reference in every scene she is in");
+  assert.ok(second.prompt.includes("Image 2 is RICO.") && second.prompt.includes("RICO sings Audio 1, lips synced to it"), second.prompt);
+  // Scene 2 starts at 0.3 + 4.8 = 5.1 s in the song, so "never stop tonight" is cued from +0.90 s, and nothing outside the clip.
+  assert.ok(second.prompt.includes("+0.90–+2.50 RICO: <d>never stop tonight</d>") && !second.prompt.includes("outro"), second.prompt);
+  assert.ok(!first.prompt.includes("Lyrics"), "a scene that does not sing gets no lyric cues");
+  assert.equal(path.basename(second.audio ?? ""), "audio-1.wav", "the singer gets that scene's slice of the song");
+  const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", first.images[0]])) as { streams: { width: number; height: number }[] };
+  assert.deepEqual([probe.streams[0].width, probe.streams[0].height], [640, 480], "a cast picture is sent whole, never cropped to the reel's shape");
+
+  // Redoing a cast scene keeps the bindings and adds the one-off change.
+  await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150, change: "under a mirror ball" });
+  await studio.whenIdle();
+  assert.ok(referenced[2].prompt.startsWith("Image 1 is MAYA.") && referenced[2].prompt.endsWith("Change for this take: under a mirror ball"), referenced[2].prompt);
+});
+
+test("plan_reel with a cast puts the names in every scene and gives singing scenes a singer", async () => {
+  const { key } = await newAccount();
+  const maya = await upload(key, path.join(fixtures, "cat.jpg"));
+  const rico = await upload(key, path.join(fixtures, "dog.png"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const res = await api(key, "POST", "/v1/slop/plan", { cast: [{ name: "MAYA", image: maya.ref }, { name: "RICO", image: rico.ref }], song: beat.ref, seconds: 10, vibe: "disco" });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { plan } = (await res.json()) as { plan: { cast: unknown[]; scenes: { image?: string; with: string[]; prompt: string; singer?: string; lipSync?: boolean }[] } };
+  assert.equal(plan.cast.length, 2);
+  assert.ok(plan.scenes.every((sc) => sc.with.join() === "MAYA,RICO" && sc.image === undefined), "cast-only scenes with both names");
+  assert.ok(plan.scenes.every((sc) => sc.prompt.includes("MAYA and RICO") && !sc.prompt.includes("the subject")), "starter prompts use the names");
+  assert.ok(plan.scenes.filter((sc) => sc.lipSync).every((sc) => sc.singer === "MAYA"));
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan })).status, 201, "the plan quotes as is");
+});
+
+test("without a beat to cut to, a plan still fits the length asked and varies its shots", async () => {
+  const { key } = await newAccount();
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const tone = await upload(key, path.join(fixtures, "song.wav"));
+  const res = await api(key, "POST", "/v1/slop/plan", { pictures: [cat.ref], song: tone.ref, seconds: 15, vibe: "beach" });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { plan, scenes } = (await res.json()) as { plan: { scenes: { seconds: number; prompt: string }[] }; scenes: { role: string }[] };
+  assert.deepEqual(plan.scenes.map((sc) => sc.seconds), [5, 5, 5], "15 s asked, 15 s planned");
+  assert.deepEqual(scenes.map((sc) => sc.role), ["establish", "peak", "payoff"]);
+  assert.equal(new Set(plan.scenes.map((sc) => sc.prompt)).size, 3, "each scene gets its own direction");
+});
+
+test("an uploaded video is read into a recipe and re-made with the user's pictures on its own timing", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  assert.equal(source.kind, "video");
+  assert.equal(((await snapshot(key)) as unknown as { media: { ref: string; source: string }[] }).media.find((m) => m.ref === source.ref)?.source, "upload");
+
+  const read = await api(key, "POST", "/v1/slop/analyze-video", { video: source.ref });
+  assert.equal(read.status, 200, await read.clone().text());
+  const { recipe } = (await read.json()) as { recipe: { duration: number; aspect: string; shots: { start: number; stillUrl: string }[]; audio: { bpm: number; rhythm: string } | null } };
+  assert.deepEqual(recipe.shots.map((sh) => Math.round(sh.start * 10) / 10), [0, 2.4, 7.2], "the cuts");
+  assert.equal(recipe.aspect, "9:16");
+  assert.ok(recipe.audio && Math.abs(recipe.audio.bpm - 100) < 1.5 && recipe.audio.rhythm === "bar", `the source cuts on its bars: ${JSON.stringify(recipe.audio)}`);
+  assert.equal((await fetch(recipe.shots[1].stillUrl)).headers.get("content-type"), "image/jpeg", "each shot has a still");
+
+  const res = await api(key, "POST", "/v1/slop/plan-from-video", { video: source.ref, pictures: [cat.ref], details: "at night in Tokyo" });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { plan, timing } = (await res.json()) as { plan: { song: string | null; aspect: string; scenes: { cut: number; seconds: number; prompt: string; image: string }[] }; timing: string };
+  assert.equal(timing, "source");
+  assert.equal(plan.song, null, "nothing from the source is reused unless asked");
+  assert.deepEqual(plan.scenes.map((sc) => Math.round(sc.cut * 10) / 10), [2.4, 4.8, 2.4], "each scene lasts as long as its source shot");
+  assert.deepEqual(plan.scenes.map((sc) => sc.seconds), [5, 5, 5], "each generated at the shortest clip");
+  assert.ok(plan.scenes.every((sc) => sc.prompt.endsWith("at night in Tokyo") && sc.image === cat.ref));
+  assert.ok(plan.scenes[1].prompt.includes("movement") && plan.scenes[0].prompt.startsWith("Opening shot"), plan.scenes[1].prompt);
+
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.ok(done.videoSeconds !== null && Math.abs(done.videoSeconds - 9.6) < 0.1, `the re-make runs as long as the source (${done.videoSeconds} s)`);
+});
+
+test("a re-made video can follow the user's song bars, or reuse its own sound once", async () => {
+  const { key } = await newAccount();
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const onSong = (await (await api(key, "POST", "/v1/slop/plan-from-video", { video: source.ref, pictures: [cat.ref], song: beat.ref })).json()) as { timing: string; plan: { songStart: number; scenes: { cut: number }[] } };
+  assert.equal(onSong.timing, "song-bars");
+  assert.ok(Math.abs(onSong.plan.songStart - 0.3) < 0.03, `starts on the song's first bar (${onSong.plan.songStart})`);
+  assert.ok(onSong.plan.scenes.every((sc) => Math.abs(sc.cut / 2.4 - Math.round(sc.cut / 2.4)) < 0.03), `cuts on the song's 2.4 s bars: ${onSong.plan.scenes.map((sc) => sc.cut)}`);
+  assert.equal((await api(key, "POST", "/v1/slop/plan-from-video", { video: source.ref, pictures: [cat.ref], song: beat.ref, useSourceAudio: true })).status, 400, "one soundtrack");
+
+  // Over MCP, reusing the source's own sound (the user owns it): it becomes the reel's song, added to the library once.
+  let id = 0;
+  const call = async (args: Record<string, unknown>) => {
+    const response = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: (id += 1), method: "tools/call", params: { name: "plan_from_video", arguments: args } }) });
+    return ((await response.json()) as { result: { content: { type: string; text?: string }[]; isError?: boolean } }).result;
+  };
+  const first = await call({ video: source.ref, pictures: [cat.ref], use_source_audio: true });
+  assert.notEqual(first.isError, true, first.content.map((c) => c.text).join(" "));
+  assert.equal(first.content.filter((c) => c.type === "image").length, 2, "the source's shots and the new scenes");
+  const planned = JSON.parse(first.content.at(-1)?.text ?? "{}") as { plan: { song: string; songStart: number } };
+  assert.match(planned.plan.song, /^media:med_/);
+  assert.equal(planned.plan.songStart, 0);
+  await call({ video: source.ref, pictures: [cat.ref], use_source_audio: true });
+  const sounds = ((await snapshot(key)) as unknown as { media: { name: string }[] }).media.filter((m) => m.name.endsWith("(sound).wav"));
+  assert.equal(sounds.length, 1, "planning again reuses the extracted sound");
+});
+
+test("a failed job refunds the scenes it did not deliver", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const quoted = await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Half", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat waves", seconds: 6 }, { image: cat.ref, prompt: "FAIL this one", seconds: 10 }] } });
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number } };
+  assert.equal(job.credits, 400);
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "failed");
+  assert.match(done.error ?? "", /content_policy_violation/);
+  const state = await snapshot(key);
+  assert.equal(state.credits.balance, 1000 - 400 + 250, "the refused 10 s scene (250 credits) comes back; the delivered 6 s scene does not");
+  assert.equal(state.credits.events[0].reason, "refund");
+});
+
+test("an expired quote cannot be approved", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Late", aspect: "16:9", scenes: [{ image: cat.ref, prompt: "the cat naps", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  studio.db.prepare("UPDATE slop_jobs SET quote_expires_at = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), job.id);
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits })).status, 410);
+  assert.equal((await snapshot(key)).credits.balance, 1000);
+});
+
+test("chat waits for credit, then the director can quote but never spend", async () => {
+  const { key, accountId } = await newAccount();
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const turn = { messages: [{ role: "user", text: "make my cat a rock star, just go", attachments: [cat.ref] }] };
+  const locked = await api(key, "POST", "/v1/chat", turn);
+  assert.equal(locked.status, 402);
+  assert.equal(((await locked.json()) as { error: { code: string } }).error.code, "chat_needs_credit");
+  assert.equal((await snapshot(key)).chat.available, false);
+
+  await payForCredit(accountId, 1000);
+  script = [
+    () => reply([{ type: "tool_use", id: "tu_1", name: "quote_reel", input: { title: "Rock Cat", aspect: "9:16", song: null, scenes: [{ image: cat.ref, prompt: "the cat shreds a guitar on stage, camera pushes in", seconds: 6 }] } }], "tool_use"),
+    () => reply([{ type: "text", text: "Your quote is ready: press Approve." }], "end_turn"),
+  ];
+  chatRequests.length = 0;
+  const res = await api(key, "POST", "/v1/chat", turn);
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = (await res.json()) as { reply: string; quote: { status: string; credits: number } | null };
+  assert.equal(body.reply, "Your quote is ready: press Approve.");
+  assert.equal(body.quote?.status, "quoted");
+  assert.equal(body.quote?.credits, 150);
+  assert.equal((await snapshot(key)).credits.balance, 1000, "the director's quote spends nothing");
+
+  const first = chatRequests[0];
+  assert.deepEqual(first.tools?.map((t) => (t as { name: string }).name).sort(), ["list_library", "plan_from_video", "plan_reel", "quote_reel", "view_pictures"], "no tool can approve or spend");
+  const content = first.messages[0].content as { type: string }[];
+  assert.ok(content.some((b) => b.type === "image"), "the attached picture is shown to the model");
+  const second = chatRequests[1].messages.at(-1)?.content as { type: string; is_error?: boolean }[];
+  assert.equal(second[0].type, "tool_result");
+  assert.notEqual(second[0].is_error, true);
+});

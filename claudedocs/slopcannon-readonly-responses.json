@@ -1,0 +1,260 @@
+{
+  "capturedAt": "2026-10-14",
+  "calls": [
+    {
+      "tool": "slopcannon_capabilities",
+      "arguments": {},
+      "response": {
+        "schemaVersion": "1.0",
+        "service": {
+          "name": "SLOPCANNON",
+          "version": "0.1.0"
+        },
+        "hostedRuntime": {
+          "status": "available",
+          "quoteReady": true,
+          "submissionReady": true,
+          "contentReady": true,
+          "projectReady": true,
+          "songAnalysisReady": true,
+          "songAnalysisControlReady": true,
+          "songAnalysisBrowserChunkReady": true,
+          "songAnalysisLargeMediaDataPlaneReady": false,
+          "dependencies": {
+            "authentication": true,
+            "projectStore": true,
+            "workspaceStore": true,
+            "songAnalysisStore": true,
+            "managedAssets": true,
+            "pricing": true,
+            "quoteStore": true,
+            "generationStore": true,
+            "billing": true,
+            "providerSubmission": true,
+            "providerStatus": true,
+            "contentStorage": true,
+            "managedTranscription": true,
+            "wholeAssetTranscription": true
+          }
+        },
+        "endpoints": {
+          "capabilities": "https://api.slop.cc/api/v1/capabilities",
+          "projects": "https://api.slop.cc/api/v1/projects",
+          "assets": "https://api.slop.cc/api/v1/assets",
+          "exportUploads": "https://api.slop.cc/api/v1/export-uploads",
+          "sourceVideoUploads": "https://api.slop.cc/api/v1/source-video-uploads",
+          "rightsAttestation": "https://api.slop.cc/api/v1/rights-attestation",
+          "quotes": "https://api.slop.cc/api/v1/quotes",
+          "renderRequests": "https://api.slop.cc/api/v1/render-requests",
+          "generations": "https://api.slop.cc/api/v1/generations",
+          "generationRecovery": "https://api.slop.cc/api/v1/generations/recover",
+          "songAnalyses": "https://api.slop.cc/api/v1/song-analyses",
+          "assemblies": "https://api.slop.cc/api/v1/assemblies",
+          "sceneAudio": "https://api.slop.cc/api/v1/projects/{projectId}/scene-audio",
+          "usage": "https://api.slop.cc/api/v1/usage",
+          "mcp": "https://api.slop.cc/api/mcp"
+        },
+        "contract": {
+          "authentication": "Bearer token; adapters must independently authenticate every request",
+          "quoteApproval": "Submission must echo the exact server-issued amount and currency",
+          "idempotency": "Idempotency-Key is required; accepted submissions are recovered, never blindly repeated",
+          "media": "Hosted requests reference pre-uploaded managed asset IDs; base64 media is not accepted here",
+          "assetUpload": "Upload bounded binary media with an authenticated HTTP POST to the assets endpoint; MCP tool arguments never carry media bytes or provider credentials",
+          "rightsAttestation": {
+            "requiredForSourceMedia": true,
+            "requiredForEveryPublicAssetUpload": true,
+            "header": "X-Slopcannon-Rights-Attestation",
+            "currentVersion": "rights-2026-08-12-v1",
+            "discoveryEndpoint": "https://api.slop.cc/api/v1/rights-attestation",
+            "assetEvidenceBinds": "the exact asset SHA-256 and active policy versions, not a creative prompt or treatment"
+          },
+          "organizations": {
+            "ready": true,
+            "customerTokensViaApi": true
+          },
+          "songAnalysis": "MCP whole-asset start is disabled by default and requires a separate operator opt-in; when enabled it accepts only an existing caller-owned song asset up to 25 MB, while large-media chunk preparation and upload remain browser-only",
+          "mcp": {
+            "toolNames": [
+              "slopcannon_capabilities",
+              "slopcannon_create_quote",
+              "slopcannon_create_render_request",
+              "slopcannon_get_render_request",
+              "slopcannon_get_project_local_assembly",
+              "slopcannon_report_local_assembly",
+              "slopcannon_submit_generation",
+              "slopcannon_get_generation",
+              "slopcannon_get_generation_content",
+              "slopcannon_cancel_generation",
+              "slopcannon_recover_generation",
+              "slopcannon_create_project",
+              "slopcannon_get_project",
+              "slopcannon_start_song_analysis",
+              "slopcannon_get_song_analysis",
+              "slopcannon_get_workspace",
+              "slopcannon_save_workspace",
+              "slopcannon_select_take",
+              "slopcannon_delete_take",
+              "slopcannon_list_generations",
+              "slopcannon_plan_cuts",
+              "slopcannon_direct_scenes",
+              "slopcannon_start_assembly",
+              "slopcannon_get_assembly",
+              "slopcannon_cancel_assembly",
+              "slopcannon_assembly_download_links",
+              "slopcannon_slice_scene_audio",
+              "slopcannon_get_scene_audio",
+              "slopcannon_prepare_source_video",
+              "slopcannon_get_source_video",
+              "slopcannon_cancel_source_video",
+              "slopcannon_add_reference",
+              "slopcannon_remove_reference",
+              "slopcannon_create_upload_link",
+              "slopcannon_get_upload_link",
+              "slopcannon_create_publish_link",
+              "slopcannon_get_publish_link"
+            ],
+            "protocols": [
+              {
+                "family": "streamable-http",
+                "versions": [
+                  "2025-11-25",
+                  "2025-06-18",
+                  "2025-03-26",
+                  "2024-11-05",
+                  "2024-10-07"
+                ],
+                "entryMethod": "initialize"
+              }
+            ]
+          },
+          "workspace": {
+            "readReady": true,
+            "writeReady": true,
+            "maximumScenes": 1000,
+            "maximumBytes": 1572864
+          },
+          "assetUploadLimits": {
+            "sourceVideo": {
+              "readinessEndpoint": "https://api.slop.cc/api/v1/source-video-uploads/readiness",
+              "maxBytes": 524288000,
+              "partSize": 33554432,
+              "contentTypes": [
+                "video/mp4",
+                "video/quicktime"
+              ]
+            },
+            "standardMaxBytes": 52428800,
+            "finalExportMaxBytes": 94371840,
+            "resumable": {
+              "readinessEndpoint": "https://api.slop.cc/api/v1/export-uploads/readiness",
+              "maxBytes": 4294967296,
+              "partSize": 33554432,
+              "availability": "Check authenticated readiness; new intake may be paused while accepted uploads recover"
+            }
+          },
+          "planning": {
+            "ready": true,
+            "cuts": "POST /api/v1/projects/{projectId}/cuts",
+            "direction": "POST /api/v1/projects/{projectId}/director",
+            "references": "POST /api/v1/projects/{projectId}/references",
+            "writesWorkspaceRevision": true,
+            "spend": "Planning debits no Cannon Credits. Direction calls a model and is metered against the producer fair-use budget; cut planning and reference registration reach no provider and consume no fair-use slot"
+          },
+          "renderRequests": {
+            "adapterConfigured": true,
+            "mode": "queue",
+            "recoveryReady": true,
+            "declarationReady": true,
+            "boundSubmissionReady": true,
+            "spendAuthorizationReady": true,
+            "localAssemblyReceiptReady": true,
+            "admission": "deployment-gated; disabled intake returns 503; existing requests remain recoverable",
+            "declaresMembershipOnly": true,
+            "maximumMembers": 1000,
+            "newDeclarationsPerUserPerRollingDay": 200,
+            "generationBinding": "customerRequest: {requestId, memberKey, previousExecutionId?}; a settled-failure retry names its exact predecessor and requires a fresh approved quote",
+            "memberRetryReady": true,
+            "automaticWorkflowDeclaration": {
+              "managedCli": true,
+              "studio": false
+            },
+            "assemblyLinked": true,
+            "localAssemblyDiscoveryReady": true,
+            "localAssemblyDiscovery": "GET /v1/projects/{projectId}/local-assembly; slopcannon_get_project_local_assembly; slopcannon request latest-local <project-id>",
+            "localAssemblyVerification": "client_reported; uploaded asset verified separately; excluded from server completion calibration"
+          },
+          "productionWorkflow": {
+            "orchestration": "client-managed-durable-ledger",
+            "cliCommand": "slopcannon video run --production production.json --ledger production-ledger.json",
+            "maximumScenes": 120,
+            "maximumDurationMs": 1800000,
+            "concurrency": {
+              "default": 4,
+              "maximum": 16
+            },
+            "requiresFirstSceneReview": true,
+            "requiresTotalCreditCeiling": true,
+            "hostedBatchEndpoint": false,
+            "finalAssembly": "server-ffmpeg-with-sync-report",
+            "guide": "https://slop.cc/.well-known/skills/slopcannon-music-video/references/company-integration.md",
+            "cliManifest": "https://slop.cc/cli/manifest.json"
+          },
+          "assembly": {
+            "serverReady": true,
+            "engine": "native",
+            "pricingSet": true,
+            "creditsPerOutputMinute": 0,
+            "trackedFilmReady": true
+          },
+          "generation": {
+            "modelFamily": "MiniMax Hailuo 3 via a configured provider adapter",
+            "resolution": [
+              "2K"
+            ],
+            "aspectRatios": [
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ],
+            "sceneDurationMs": {
+              "minimum": 5000,
+              "maximum": 15000
+            },
+            "maximumScenesPerQuote": 1,
+            "sourceAudioDurationMs": {
+              "minimum": 5000,
+              "maximum": 15000
+            },
+            "sourceAssetMaxBytes": 786432,
+            "minimumCannonCreditsPerGeneration": 40,
+            "cannonCreditsPerOutputSecond": 8,
+            "downloadUrlTtlSeconds": 900,
+            "imageReferencesPerScene": 9,
+            "audioReferenceSupport": "complete-source-asset",
+            "serverSideSlicing": true,
+            "sourceAudioAssetIdAccepted": true,
+            "sceneAudioSampleRate": 24000,
+            "sceneAudioChannels": 1
+          }
+        }
+      }
+    },
+    {
+      "tool": "slopcannon_list_generations",
+      "arguments": {},
+      "response": {
+        "error": "unauthorized: No SLOPCANNON credential was sent with this request. Send Authorization: Bearer <token>, or connect the MCP server through its sign-in (OAuth) flow. On an MCP connection this means the client is not attaching the token; a new token will not help until it does."
+      }
+    },
+    {
+      "tool": "slopcannon_list_generations",
+      "arguments": {},
+      "response": {
+        "error": "unauthorized: No SLOPCANNON credential was sent with this request. Send Authorization: Bearer <token>, or connect the MCP server through its sign-in (OAuth) flow. On an MCP connection this means the client is not attaching the token; a new token will not help until it does."
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+# Automatic HTTPS for the studio's domain, proxied to the app container.
+{$STUDIO_DOMAIN} {
+	reverse_proxy studio:3990
+}

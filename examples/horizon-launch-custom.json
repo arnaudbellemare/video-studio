@@ -1,0 +1,61 @@
+{
+  "scenes": {
+    "intro": { "sentences": ["Software promised to lift the busywork."] },
+    "middleman": {
+      "sentences": ["Instead, we became the courier.", "Copying a note from one app, and pasting it into the next."],
+      "anchors": ["copying", "pasting", "courier"]
+    },
+    "more": {
+      "sentences": ["And every new tool we add makes the day longer."],
+      "anchors": ["add", "longer"]
+    },
+    "turn": { "sentences": ["What if the work had one home?"] },
+    "reveal": { "sentences": ["Hollowbrook."] },
+    "diorama": { "sentences": ["One place where people and software helpers keep a shared record of the studio's work."] },
+    "features": {
+      "sentences": [
+        "Every request becomes a task with an owner.",
+        "Helpers do the legwork.",
+        "Anything that matters waits for a person.",
+        "And every step is written down."
+      ]
+    },
+    "close": { "sentences": ["So the work keeps moving."], "anchors": ["moving"] },
+    "end": { "sentences": ["Hollowbrook."] }
+  },
+  "slots": {
+    "brand": "Hollowbrook",
+    "endTagline": "The studio's work, in one place.",
+    "middleman": {
+      "emailTitle": "Email · Alder Joinery",
+      "emailLines": ["Drawing rev C attached", "Quote total: $6,800", "Deposit due: May 12"],
+      "sheetTitle": "Projects.xlsx",
+      "sheetRows": ["HB-201 · $3,150", "HB-198 · $920"],
+      "sheetNewRow": "HB-204 · $6,800",
+      "moved": "$6,800",
+      "assistantLabel": "Writing assistant",
+      "assistantMessage": "Sorry, I could not finish that request."
+    },
+    "more": {
+      "tools": ["Email", "Chat", "Sheets", "Plans", "Docs", "Invoices", "AI tools", "Bots"],
+      "todoLabel": "OPEN TASKS",
+      "todoStart": 9,
+      "todoEnd": 96
+    },
+    "people": ["MV", "TO", "RS", "EL", "JP"],
+    "packets": ["#204 · quote", "Drawing rev C", "Approved", "Receipt", "#199 · permit", "Note · site access", "Reply draft", "Client call"],
+    "rim": ["#204 · quote", "Drawing rev C", "Approved · Mira V.", "#199 · permit", "Reply sent", "Receipt filed", "Site visit booked"],
+    "features": {
+      "owned": { "word": "Owned.", "sub": "Every task has one owner.", "label": "TASK #204", "title": "Pay Alder Joinery deposit", "initials": "MV", "name": "Mira V.", "role": "Owner" },
+      "assisted": { "word": "Assisted.", "sub": "Helpers do the legwork.", "agent": "Studio helper", "steps": ["Read the email", "Found drawing rev C", "Quote matches"] },
+      "approved": { "word": "Approved.", "sub": "People make the call.", "button": "Approve $6,800", "done": "Approved" },
+      "recorded": {
+        "word": "Recorded.",
+        "sub": "Every step, with its reason.",
+        "log": ["09:05 · Quote received", "09:06 · Matched to rev C", "09:06 · Approval requested", "13:40 · Mira V. approved", "13:41 · Deposit scheduled", "13:41 · Task closed"]
+      }
+    }
+  },
+  "voice": { "voice": "af_heart", "speed": 0.95 },
+  "music": true
+}

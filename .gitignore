@@ -1,0 +1,7 @@
+node_modules/
+out/
+data/
+*.log
+.DS_Store
+native/studio-fframes/target/
+native/studio-fframes/bin/

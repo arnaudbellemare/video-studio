@@ -1,0 +1,97 @@
+{
+  "app": {
+    "name": "Your agent",
+    "glyph": "✦",
+    "color": "#1d1d1f",
+    "icon": null
+  },
+  "meter": {
+    "title": "Last night's agent work",
+    "rows": [
+      {
+        "label": "Emails sent",
+        "resets": "Nobody approved them",
+        "from": 0.66
+      },
+      {
+        "label": "Payments prepared",
+        "resets": "No owner, no record",
+        "from": 0.66
+      }
+    ],
+    "used": "unseen",
+    "full": "100% unseen"
+  },
+  "laterA": "The next morning",
+  "reactionA": {
+    "image": null,
+    "sticker": "stare"
+  },
+  "rival": {
+    "name": "Team chat",
+    "glyph": "#",
+    "color": "#4a4a4d",
+    "icon": null,
+    "title": "Team chat",
+    "row": "Who approved this?",
+    "remaining": "12 unread",
+    "resets": "Nobody knows"
+  },
+  "laterB": "3 hours later",
+  "reactionB": {
+    "image": null,
+    "sticker": "despair"
+  },
+  "posts": [
+    {
+      "name": "Maya Chen",
+      "handle": "@maya_ops",
+      "initials": "MC",
+      "text": "Did anyone approve the $4,200 payment our AI agent prepared last night?? 😭",
+      "time": "9:41 AM · Sep 30",
+      "stats": [
+        "56",
+        "12",
+        "1.8K",
+        "63K"
+      ]
+    },
+    {
+      "name": "Devon Ray",
+      "handle": "@devonray",
+      "initials": "DR",
+      "text": "who gave the agent\nthe company card\n  (ಠ_ಠ)",
+      "time": "11:28 AM · Sep 30",
+      "stats": [
+        "40",
+        "96",
+        "2.4K",
+        "88K"
+      ]
+    }
+  ],
+  "payoff": {
+    "word": "Approved",
+    "available": "Receipts",
+    "history": "Replay",
+    "item": "Pay invoice 2291",
+    "action": "Replay",
+    "counts": [
+      12,
+      24,
+      36,
+      48
+    ],
+    "expires": [
+      "Approved by Lena K.",
+      "Approved by Omar D.",
+      "Approved by Ana P.",
+      "Approved by Lena K."
+    ]
+  },
+  "outro": {
+    "line": "What matters waits for a person.",
+    "name": "Company OS",
+    "icon": "brand/cos-logo.png"
+  }
+}

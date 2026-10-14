@@ -1,0 +1,465 @@
+{
+  "title": "Company OS \u2014 the whole story, in every style",
+  "voice": {
+    "voice": "af_heart",
+    "speed": 1.0
+  },
+  "bpm": 120,
+  "music": "generated",
+  "dropAt": {
+    "chapter": 6,
+    "at": 0
+  },
+  "background": "#f4f2ee",
+  "chapters": [
+    {
+      "template": "rhythm-cut",
+      "input": {
+        "music": false
+      },
+      "window": {
+        "from": 0,
+        "to": 7.2
+      }
+    },
+    {
+      "template": "one-shot",
+      "window": {
+        "scenes": [
+          "one",
+          "supplier"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "one": {
+            "sentences": [
+              "This is one request."
+            ]
+          },
+          "supplier": {
+            "sentences": [
+              "A supplier, waiting to be paid."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "voice-launch",
+      "window": {
+        "scenes": [
+          "channels"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "channels": {
+            "sentences": [
+              "Emails. Messages. Invoices. Calls."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "voice-launch-long",
+      "window": {
+        "scenes": [
+          "hundreds"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "hundreds": {
+            "sentences": [
+              "Across dozens of tools,",
+              "and endless conversations."
+            ]
+          }
+        },
+        "slots": {
+          "phrases": {
+            "first": "dozens of tools",
+            "second": "endless",
+            "third": "conversations"
+          }
+        }
+      }
+    },
+    {
+      "template": "human-story",
+      "window": {
+        "scenes": [
+          "glue",
+          "chores"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "glue": {
+            "sentences": [
+              "So someone becomes the glue."
+            ]
+          },
+          "chores": {
+            "sentences": [
+              "Copying. Pasting. Chasing. Remembering."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "horizon-launch",
+      "window": {
+        "scenes": [
+          "turn"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "turn": {
+            "sentences": [
+              "What if the work had a home?"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "horizon-launch",
+      "window": {
+        "scenes": [
+          "reveal"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "turn": {
+            "sentences": [
+              "What if the work had a home?"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "studio-launch",
+      "window": {
+        "scenes": [
+          "platform"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "platform": {
+            "sentences": [
+              "People and AI agents, working from one shared record."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "feature-tour",
+      "window": {
+        "scenes": [
+          "understand"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "understand": {
+            "sentences": [
+              "It knows your goals, your people, and your rules."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "agency-launch",
+      "window": {
+        "scenes": [
+          "reveal"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "reveal": {
+            "sentences": [
+              "Every request becomes a task.",
+              "One owner. One clear next step."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "voiced-explainer",
+      "window": {
+        "scenes": [
+          "fence"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "fence": {
+            "sentences": [
+              "Agents can read, draft, and match.",
+              "They can't spend money or promise anything without you."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "struck-objects",
+      "window": {
+        "from": 6.667,
+        "to": 10.0
+      },
+      "narration": "Anything that matters waits for your yes.",
+      "input": {
+        "objects": [
+          {
+            "kind": "request",
+            "fn": "create_customer_request",
+            "arg": "\"email\""
+          },
+          {
+            "kind": "limit",
+            "fn": "set_task_requires_human",
+            "arg": "true"
+          },
+          {
+            "kind": "approve",
+            "fn": "record_task_decision",
+            "arg": "\"approve\""
+          }
+        ]
+      }
+    },
+    {
+      "template": "product-tour",
+      "window": {
+        "scenes": [
+          "decide",
+          "receipt"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "decide": {
+            "sentences": [
+              "Then it waits for the one person who should decide."
+            ]
+          },
+          "receipt": {
+            "sentences": [
+              "Every step leaves a receipt, and the company remembers."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "template": "chat-launch",
+      "window": {
+        "from": 0,
+        "to": 9.69
+      },
+      "input": {
+        "product": {
+          "name": "Company OS"
+        },
+        "request": [
+          "Who approved the Northwind",
+          "invoice, and what did we",
+          "promise them on Tuesday?"
+        ],
+        "thinking": {
+          "label": "Checking the record\u2026",
+          "object": "orbit"
+        },
+        "cards": [
+          {
+            "name": "Receipt R-4821",
+            "description": "Approved by Maya, invoice matched",
+            "price": "$4,200",
+            "image": "takes/chat-launch/company-os/task-waiting.jpg"
+          },
+          {
+            "name": "Invoice 2291",
+            "description": "From Northwind Supply, due Oct 30",
+            "price": "$4,200",
+            "image": "takes/chat-launch/company-os/finance-agent.jpg"
+          },
+          {
+            "name": "Workflow run",
+            "description": "Matched to PO-2291 by an agent",
+            "price": "4 steps",
+            "image": "takes/chat-launch/company-os/workflows-light.jpg"
+          },
+          {
+            "name": "Tuesday call",
+            "description": "Promised payment by Friday",
+            "price": "Note",
+            "image": "takes/chat-launch/company-os/home-needs-you.jpg"
+          },
+          {
+            "name": "Task #482",
+            "description": "Pay Northwind invoice 2291",
+            "price": "Done",
+            "image": "takes/chat-launch/company-os/tasks-light.jpg"
+          },
+          {
+            "name": "Agents",
+            "description": "Finance agent, inside its limits",
+            "price": "3 active",
+            "image": "takes/chat-launch/company-os/agents.jpg"
+          }
+        ],
+        "chosen": 0,
+        "bestMatch": "The answer",
+        "reply": {
+          "found": "Maya approved it on Tuesday, after the invoice matched the purchase order.",
+          "ask": "Want the full receipt?",
+          "primary": "Open receipt",
+          "secondary": "Show thread",
+          "done": "Opened"
+        },
+        "outro": {
+          "line1": "You asked who approved it.",
+          "line2": "Here is the proof."
+        },
+        "colors": {
+          "accent": "#c96f4a",
+          "warm": "#c96f4a",
+          "send": "#1b1a18"
+        },
+        "music": {
+          "source": "none"
+        }
+      }
+    },
+    {
+      "template": "ui-morph-loop",
+      "window": {
+        "from": 0,
+        "to": 4.5
+      },
+      "narration": "Small things get done, and recorded.",
+      "input": {
+        "states": [
+          "button",
+          "loader",
+          "check",
+          "island",
+          "toast"
+        ],
+        "copy": {
+          "button": "Approve $4,200",
+          "island": {
+            "label": "Invoice paid",
+            "value": "$4,200"
+          },
+          "toast": "Receipt saved"
+        },
+        "accent": "#c96f4a",
+        "music": {
+          "source": "none"
+        }
+      }
+    },
+    {
+      "template": "minimal-horizon",
+      "input": {
+        "music": false
+      },
+      "window": {
+        "from": 21.17,
+        "to": 29.17
+      }
+    },
+    {
+      "template": "voiced-explainer",
+      "window": {
+        "scenes": [
+          "end"
+        ]
+      },
+      "input": {
+        "voice": {
+          "voice": "af_heart",
+          "speed": 1.0
+        },
+        "music": false,
+        "scenes": {
+          "fence": {
+            "sentences": [
+              "Agents can read, draft, and match.",
+              "They can't spend money or promise anything without you."
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

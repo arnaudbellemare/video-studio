@@ -1,0 +1,2572 @@
+{
+  "source": "slopcannon MCP server (tool definitions as exposed to Claude Code session; annotations not visible to the model, recorded as null)",
+  "exportedAt": "2026-10-14T05:36:35Z",
+  "count": 37,
+  "tools": [
+    {
+      "name": "mcp__slopcannon__slopcannon_add_reference",
+      "description": "Register an uploaded character_reference or set_reference asset as one of the project's cast, so scenes can name it and the director can cast it. Registering the same asset twice answers with the entry that already exists and changes nothing. The project needs a saved timeline first.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "description": "An uploaded character_reference or set_reference asset on this project.",
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "person",
+              "location",
+              "wardrobe",
+              "prop",
+              "vehicle",
+              "style",
+              "other"
+            ]
+          },
+          "name": {
+            "description": "The name a scene and the director use for this reference.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "visualDescription": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "assetId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_assembly_download_links",
+      "description": "Issue an official single-file download link for a completed master. Deliver the returned link privately to this customer, especially when the MP4 exceeds chat attachment limits. Never split or recompress it or request local computer access for delivery. Refresh an expired link for the same assembly without rendering again. The URL is a private capability: never publish it or save it in shared template memory.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assemblyId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assemblyId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_cancel_assembly",
+      "description": "Cancel a native assembly after confirmed renderer shutdown. Retry an unconfirmed 503 against the same assembly, without submitting a replacement. An already completed output wins cancellation. New assembly carries no credit hold; historical holds retain settlement records.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assemblyId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assemblyId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_cancel_generation",
+      "description": "Stop unclaimed work for this generation. A reconciling outcome means accepted/unknown paid work still holds credits and may deliver successfully. Retry the same generation after an unconfirmed response; never replace it. Only queue-managed generations support cancellation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "generationId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "generationId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_cancel_source_video",
+      "description": "Cancel the same unpaid video preparation ticket. Finished outputs remain safe. Retry this ticket if shutdown is unconfirmed. This does not cancel paid generations.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "ticketId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "ticketId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_capabilities",
+      "description": "Read deployment readiness, limits, endpoints, and payment safety rules. This tool never creates paid work.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_create_project",
+      "description": "Create an owner-scoped project without media or provider work. Reuse the same idempotencyKey to recover a timed-out call; changing arguments with that key is rejected.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "aspectRatio": {
+            "default": "16:9",
+            "enum": [
+              "21:9",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16"
+            ]
+          },
+          "concept": {
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "targetResolution": {
+            "default": "2K",
+            "enum": [
+              "480P",
+              "768P",
+              "1080P",
+              "2K"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_create_publish_link",
+      "description": "Create a single-use link to publish one finished film (a final_export asset) on Slop TV. You cannot publish for the person: give publishPageUrl to them, and they confirm the publishing statement and who is in the film on Slop TV's page, signed in to their own account. title and description start the page's form; the person can change them. The link lasts 24 hours and dies with the credential that made it. Poll slopcannon_get_publish_link for the publication.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "description": "The finished film's asset id (kind final_export).",
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "description": {
+            "description": "A suggested description, written for the audience.",
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "title": {
+            "description": "A suggested title for the film on Slop TV.",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "assetId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_create_quote",
+      "description": "Input constraint: Provide parameters for exactly one of: (songAssetId) or (sourceVideoPreparationId).\n\nValidate a timed music-video plan and return a server-issued, expiring price. Creating a quote does not submit or charge for generation.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cast": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "character",
+                    "location",
+                    "style",
+                    "wardrobe",
+                    "prop",
+                    "vehicle"
+                  ]
+                },
+                "name": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "referenceAssetId": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "referenceAssetId"
+              ],
+              "type": "object"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "creativeBible": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "output": {
+            "additionalProperties": false,
+            "properties": {
+              "aspectRatio": {
+                "enum": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ]
+              },
+              "container": {
+                "const": "mp4"
+              },
+              "resolution": {
+                "const": "2K"
+              }
+            },
+            "required": [
+              "resolution",
+              "aspectRatio",
+              "container"
+            ],
+            "type": "object"
+          },
+          "projectId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "schemaVersion": {
+            "const": "1.0"
+          },
+          "songAssetId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sourceVideoPreparationId": {
+            "description": "Completed source-video prepare ticket on this project. Quote exactly its retained scene bounds in milliseconds; original video frames condition the render. Mutually exclusive with songAssetId.",
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "timedPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "durationMs": {
+                "maximum": 7200000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "scenes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "beat": {
+                      "maxLength": 4000,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "cast": {
+                      "description": "Exact cast member names from the top-level cast array. These are names, not cast IDs or asset IDs.",
+                      "items": {
+                        "maxLength": 40,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 9,
+                      "type": "array"
+                    },
+                    "endMs": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "sourceAudioAssetId": {
+                      "description": "An audio_chunk asset on this project covering exactly this scene, from POST /api/v1/projects/{projectId}/scene-audio. Supply it to quote a scene of a longer song: the chunk is the complete source audio of the generation, and the scene may start anywhere in the song. Omit it to quote a song asset that is itself one 5-15 second scene.",
+                      "maxLength": 200,
+                      "minLength": 8,
+                      "type": "string"
+                    },
+                    "startMs": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "startMs",
+                    "endMs",
+                    "cast",
+                    "beat"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 1,
+                "minItems": 1,
+                "type": "array"
+              },
+              "schemaVersion": {
+                "const": 1
+              }
+            },
+            "required": [
+              "schemaVersion",
+              "durationMs",
+              "scenes"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "projectId",
+          "cast",
+          "timedPlan",
+          "output"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_create_render_request",
+      "description": "Persist ordered scene/batch/film membership before generation. No credits are reserved or spent. Reuse the same idempotencyKey on timeout; use each returned member binding with a separately approved generation. Availability depends on queue rollout.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "scene",
+              "batch",
+              "film"
+            ]
+          },
+          "members": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "audio": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@~-]{0,119}$",
+                  "type": "string"
+                },
+                "resolution": {
+                  "pattern": "^[A-Za-z0-9_-]{1,32}$",
+                  "type": "string"
+                },
+                "seconds": {
+                  "maximum": 120,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "source": {
+                  "additionalProperties": false,
+                  "description": "Observe an existing direct member in this same account/project. Submit and retry through that original member; this reference cannot be purchased again.",
+                  "properties": {
+                    "memberKey": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@~-]{0,119}$",
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "pattern": "^pcr_[a-f0-9]{64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "memberKey"
+                  ],
+                  "type": "object"
+                },
+                "visual": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "seconds",
+                "resolution",
+                "audio",
+                "visual"
+              ],
+              "type": "object"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "projectId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "kind",
+          "members",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_create_upload_link",
+      "description": "Create a single-use link for one song, source video, character picture or set picture in a project. Give uploadPageUrl to the person: they choose the file and confirm the rights statement. Video uploads resume automatically in the same page and accept MP4/MOV up to 500 MiB; their link lasts 24 hours. Other links last one hour and also accept a raw-file POST to uploadUrl with the approved rights header. Poll slopcannon_get_upload_link for assetId, then inspect a source video with slopcannon_prepare_source_video. Uploading a song replaces the project's song.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "song",
+              "character_reference",
+              "set_reference",
+              "source_video"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "Shown on the upload page, for example the character's name.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_delete_take",
+      "description": "Remove a take from a scene's history and release its stored video. A scene's selected take is refused; select another take first. Deleted video is not recoverable and its credits are not refunded.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "sceneId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "takeId": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "sceneId",
+          "takeId",
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_direct_scenes",
+      "description": "Draft scene text and cast for the project's saved scenes from its treatment and references, and write the draft onto the film. Name a sceneId to redirect one scene. This never generates video or charges Cannon Credits; it spends the account's producer budget.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "instruction": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "sceneId": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_assembly",
+      "description": "Refresh one assembly's phase, progress and finished artifact. New assembly is included, with no fee, credit hold or debit. Read the returned engine and native syncVerified status; historical credit holds retain their settlement records.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assemblyId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assemblyId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_generation",
+      "description": "Recover an existing generation by its durable ID and reconcile completion, persistence and queue release. Poll active accepted work at Retry-After when supplied, otherwise every 15–30 seconds with bounded concurrency; stop terminal polling. A submission_unknown status means recover this same submission, never buy a duplicate.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "generationId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "generationId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_generation_content",
+      "description": "Retrieve a succeeded generation's stored asset identity, bytes, digest and placement status. For a persisted asset, issue a private 15-minute clip link that works without exposing the connection's credentials. If no stored assetId is available, persistence is pending and the legacy download URL still requires authentication; poll the same generation. Never regenerate to repair placement. Capability links are secrets: deliver only to the owner, never in shared templates. This never submits or charges.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "generationId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "generationId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_project",
+      "description": "Read a project only when the authenticated principal is a current project member.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_project_local_assembly",
+      "description": "Discover your latest recorded browser/FFmpeg completion in a project, including its original film ID and current artifact availability. A client report is not server render verification. Read only: never renders, uploads, polls providers or spends. Null means no report; unavailable storage is an error.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_publish_link",
+      "description": "Read a publish link's state: waiting, published, expired or revoked. When published, publication carries the film's state on Slop TV (publishing, held, published, failed, disabled or removed) and its url once it is live.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "linkId": {
+            "pattern": "^spl_[0-9a-f]{32}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "linkId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_render_request",
+      "description": "Read the original request clock and all members, including unsubmitted outputs. Does not refresh providers, generate, assemble or spend.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "pattern": "^pcr_[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_scene_audio",
+      "description": "Advance one scene-audio job and read what it has produced. While the phase is slicing, read it again; when it is completed every scene carries its assetId, bytes, sha256 and durationMs, and the song's decoded duration is recorded on the project.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "ticketId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "ticketId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_song_analysis",
+      "description": "Read owner-scoped analysis status and, when ready, a bounded page of timestamped words through this connection. Follow transcription.nextOffset until null. Timing provenance is preserved; adjusted, estimated or unknown cues are not exact vocal onsets. No media bytes or credentials are returned.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "analysisId": {
+            "pattern": "^analysis_[a-f0-9]{32}$",
+            "type": "string"
+          },
+          "wordLimit": {
+            "default": 500,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "wordOffset": {
+            "default": 0,
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "analysisId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_source_video",
+      "description": "Advance the same owned video preparation ticket. Retry while accepted, starting, running, finishing or cancelling. This preserves its source, scene bounds and finished media across interrupted calls; never generates or spends credits.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "ticketId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "ticketId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_upload_link",
+      "description": "Read an upload link's state: waiting, uploading, uploaded, expired or revoked. When uploaded, assetId is the stored asset, ready for slopcannon_add_reference, song analysis, or slopcannon_prepare_source_video for a source video.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "linkId": {
+            "pattern": "^upl_[a-f0-9]{32}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "linkId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_get_workspace",
+      "description": "Read a project's saved scenes, takes and selections with the revision every change to them must carry. Read this before selecting or deleting a take.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_list_generations",
+      "description": "Page durable generation records, newest first, optionally for one project. This reads stored state only: it never asks the provider for fresh status and never settles credits. Use slopcannon_get_generation for live status.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_plan_cuts",
+      "description": "Score scene boundaries against the project's stored word timings and save them as the film's timeline. Send the expectedRevision from slopcannon_get_workspace to replace an existing cut; without it a project that already has a timeline gets the plan back unwritten. This never generates or charges.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pace": {
+            "default": "music",
+            "enum": [
+              "patient",
+              "music",
+              "hyper"
+            ]
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "sceneMaxMs": {
+            "maximum": 15000,
+            "minimum": 5000,
+            "type": "integer"
+          },
+          "sceneMinMs": {
+            "maximum": 15000,
+            "minimum": 5000,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_prepare_source_video",
+      "description": "Inspect an owned source video, prepare a measured scene's actual video input, or measure a returned take's audio timing. This never generates or spends credits. Reuse the idempotencyKey after a lost response; get the returned ticket until completed or failed. Inspection returns real shot boundaries; preparation keeps each scene inside one shot. Use only server-issued completed preparation for video generation. This preparation operation alone does not establish rendering or export readiness.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "operation": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "inspect"
+                  },
+                  "sourceAssetId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "sourceAssetId"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "prepare"
+                  },
+                  "endFrame": {
+                    "maximum": 7200,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "inspectionTicketId": {
+                    "type": "string"
+                  },
+                  "ratio": {
+                    "enum": [
+                      "21:9",
+                      "16:9",
+                      "4:3",
+                      "1:1",
+                      "3:4",
+                      "9:16"
+                    ]
+                  },
+                  "sceneIndex": {
+                    "maximum": 999,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "startFrame": {
+                    "maximum": 7199,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "action",
+                  "inspectionTicketId",
+                  "sceneIndex",
+                  "startFrame",
+                  "endFrame",
+                  "ratio"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "timing"
+                  },
+                  "generatedAssetId": {
+                    "type": "string"
+                  },
+                  "preparationTicketId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "preparationTicketId",
+                  "generatedAssetId"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "idempotencyKey",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_recover_generation",
+      "description": "Find this account's original generation by its original idempotency key, even after its quote expires. Never submits, reserves credits or creates a replacement job. A missing record is not permission to spend again.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_remove_reference",
+      "description": "Remove one of the project's references. A reference a scene still casts is refused with the scenes that cast it, so recast those scenes first. Removing one that is already gone is safe.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "referenceId": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "referenceId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_report_local_assembly",
+      "description": "Record a browser/FFmpeg completion report for a tracked film and an already-uploaded final_export. Verifies owned member outputs and stored artifact digest/size, not the client's render or clock. No rendering or spending. Preserve the exact body and idempotencyKey on timeout. Read it back with get_render_request; client reports stay separate from verified server completion.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "assembly": {
+            "additionalProperties": false,
+            "properties": {
+              "audioMode": {
+                "enum": [
+                  "song",
+                  "scene",
+                  "silent",
+                  "source_video"
+                ]
+              },
+              "clips": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assetId": {
+                      "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                      "type": "string"
+                    },
+                    "blackAfterLocalSeconds": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "endMs": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "sceneSoundGain": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "startMs": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "assetId",
+                    "startMs",
+                    "endMs"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              "customerRequestId": {
+                "pattern": "^pcr_[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "durationMs": {
+                "maximum": 7200000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              "masterAudioAssetId": {
+                "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                "type": "string"
+              },
+              "projectId": {
+                "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "required": [
+              "projectId",
+              "customerRequestId",
+              "durationMs",
+              "audioMode",
+              "clips"
+            ],
+            "type": "object"
+          },
+          "completedAt": {
+            "description": "Client-reported Unix milliseconds; not server-verified completion or calibration evidence.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "outputAssetId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$",
+            "type": "string"
+          },
+          "renderOptionsHash": {
+            "description": "SHA-256 of the canonical local effects/settings not represented in assembly; include for captions or other local edits.",
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "renderer": {
+            "enum": [
+              "browser",
+              "ffmpeg"
+            ]
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assembly",
+          "renderer",
+          "outputAssetId",
+          "sha256",
+          "sizeBytes",
+          "completedAt",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_save_workspace",
+      "description": "Save a custom timeline, scene direction and named references without hosted transcription, browser login or a manual API key. First read get_workspace, edit its complete state and send its expectedRevision. If it reports workspace_not_found for a newly created project, initialize a complete state with project.id equal to projectId and expectedRevision 0. Times in state are seconds. Preserve all existing takes, source media, timing metadata and project identity. A stale revision requires rereading and reconciling, never a blind retry. This never renders or charges; rights fields may reflect only the person's actual assent.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "state": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "captionOverrides": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "sceneId": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "text": {
+                      "maxLength": 2000,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sceneId",
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              "captions": {
+                "additionalProperties": false,
+                "properties": {
+                  "accent": {
+                    "pattern": "^#[0-9a-f]{6}$",
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "enum": [
+                      "auto",
+                      "top",
+                      "middle",
+                      "bottom"
+                    ],
+                    "type": "string"
+                  },
+                  "size": {
+                    "enum": [
+                      "small",
+                      "medium",
+                      "large"
+                    ],
+                    "type": "string"
+                  },
+                  "style": {
+                    "enum": [
+                      "kinetic",
+                      "karaoke",
+                      "subtitle",
+                      "punch",
+                      "comic",
+                      "pill",
+                      "one-word",
+                      "build",
+                      "quiet",
+                      "typewriter",
+                      "neon",
+                      "lyric-sheet",
+                      "classic",
+                      "cannon"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "style"
+                ],
+                "type": "object"
+              },
+              "masterAudioMode": {
+                "enum": [
+                  "mix",
+                  "song",
+                  "scene",
+                  "silent"
+                ],
+                "type": "string"
+              },
+              "pace": {
+                "enum": [
+                  "patient",
+                  "music",
+                  "hyper"
+                ],
+                "type": "string"
+              },
+              "project": {
+                "additionalProperties": false,
+                "properties": {
+                  "activeSceneId": {
+                    "anyOf": [
+                      {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "attachedGenerationJobIds": {
+                    "items": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$",
+                      "type": "string"
+                    },
+                    "maxItems": 6000,
+                    "type": "array"
+                  },
+                  "creativeSettings": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "aspectRatio": {
+                        "enum": [
+                          "16:9",
+                          "9:16",
+                          "1:1",
+                          "21:9",
+                          "4:3",
+                          "3:4"
+                        ],
+                        "type": "string"
+                      },
+                      "provider": {
+                        "enum": [
+                          "openrouter",
+                          "test-provider",
+                          "h3-fast",
+                          "fal-h3-max"
+                        ],
+                        "type": "string"
+                      },
+                      "resolution": {
+                        "maxLength": 32,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "aspectRatio",
+                      "provider",
+                      "resolution"
+                    ],
+                    "type": "object"
+                  },
+                  "format": {
+                    "enum": [
+                      "music-video",
+                      "native-story"
+                    ],
+                    "type": "string"
+                  },
+                  "generation": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "activeJobCount": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "availableCredits": {
+                        "anyOf": [
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "blockers": {
+                        "items": {
+                          "maxLength": 240,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "maxItems": 10,
+                        "type": "array"
+                      },
+                      "canFire": {
+                        "type": "boolean"
+                      },
+                      "maximumSceneReferences": {
+                        "maximum": 9,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "missingSceneCount": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "providerReady": {
+                        "type": "boolean"
+                      },
+                      "requiredCredits": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "rightsConfirmed": {
+                        "type": "boolean"
+                      },
+                      "standardRetailEquivalentMinor": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "temporalMode": {
+                        "enum": [
+                          "scripted",
+                          "continuous"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "rightsConfirmed",
+                      "providerReady",
+                      "availableCredits",
+                      "requiredCredits",
+                      "missingSceneCount",
+                      "activeJobCount",
+                      "canFire",
+                      "blockers"
+                    ],
+                    "type": "object"
+                  },
+                  "generationJobIds": {
+                    "items": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$",
+                      "type": "string"
+                    },
+                    "maxItems": 6000,
+                    "type": "array"
+                  },
+                  "id": {
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "planRevision": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "references": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "availableForGeneration": {
+                          "type": "boolean"
+                        },
+                        "characterSource": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "characterId": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "creatorName": {
+                              "maxLength": 80,
+                              "type": "string"
+                            },
+                            "identity": {
+                              "maxLength": 20000,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "provenance": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "characterId": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "creatorName": {
+                                    "maxLength": 80,
+                                    "type": "string"
+                                  },
+                                  "slug": {
+                                    "pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "characterId",
+                                  "slug",
+                                  "version",
+                                  "creatorName"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 32,
+                              "type": "array"
+                            },
+                            "referenceId": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "slug": {
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
+                              "type": "string"
+                            },
+                            "version": {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "characterId",
+                            "slug",
+                            "version",
+                            "creatorName",
+                            "referenceId",
+                            "sha256",
+                            "identity",
+                            "provenance"
+                          ],
+                          "type": "object"
+                        },
+                        "fileName": {
+                          "maxLength": 240,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "generationPrompt": {
+                          "maxLength": 2000,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "hostedAssetId": {
+                          "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "maxLength": 100,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "identityPlate": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "anchors": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "assetId": {
+                                    "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                                    "type": "string"
+                                  },
+                                  "attempt": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "shotStartFrame": {
+                                    "maximum": 7200,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "proposed",
+                                      "approved",
+                                      "none"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "videoFingerprint": {
+                                    "pattern": "^[a-f0-9]{64}$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "videoFingerprint",
+                                  "shotStartFrame",
+                                  "status",
+                                  "attempt"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 200,
+                              "type": "array"
+                            },
+                            "assetId": {
+                              "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                              "type": "string"
+                            },
+                            "promptVersion": {
+                              "const": "identity-plate-v1",
+                              "type": "string"
+                            },
+                            "sourceFingerprint": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "proposed",
+                                "approved",
+                                "original"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "sourceFingerprint",
+                            "promptVersion"
+                          ],
+                          "type": "object"
+                        },
+                        "kind": {
+                          "enum": [
+                            "person",
+                            "location",
+                            "wardrobe",
+                            "prop",
+                            "vehicle",
+                            "style",
+                            "other"
+                          ],
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 80,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "referenceContext": {
+                          "maxLength": 1000,
+                          "type": "string"
+                        },
+                        "sourceIdentity": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sourceReferenceIds": {
+                          "items": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 4,
+                          "type": "array"
+                        },
+                        "sourceReferenceNames": {
+                          "items": {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 4,
+                          "type": "array"
+                        },
+                        "tags": {
+                          "items": {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 20,
+                          "type": "array"
+                        },
+                        "visualDescription": {
+                          "maxLength": 1500,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "fileName"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "scenes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "end": {
+                          "exclusiveMinimum": 0,
+                          "type": "number"
+                        },
+                        "hasPlayableTake": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "lipSyncMode": {
+                          "enum": [
+                            "auto",
+                            "required",
+                            "off"
+                          ],
+                          "type": "string"
+                        },
+                        "pendingJobId": {
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$",
+                          "type": "string"
+                        },
+                        "referenceIds": {
+                          "items": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 9,
+                          "type": "array"
+                        },
+                        "sceneText": {
+                          "maxLength": 2800,
+                          "type": "string"
+                        },
+                        "start": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "submissionUncertain": {
+                          "type": "boolean"
+                        },
+                        "timelinePosition": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 1000,
+                          "type": "integer"
+                        },
+                        "videoEditMode": {
+                          "enum": [
+                            "restyle",
+                            "identity-swap",
+                            "combined",
+                            "edit"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "start",
+                        "end",
+                        "sceneText",
+                        "referenceIds"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 1000,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "song": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "analysisStatus": {
+                        "enum": [
+                          "waiting_for_song",
+                          "waiting_for_rights",
+                          "restoring",
+                          "ready_to_analyze",
+                          "processing",
+                          "paused",
+                          "ready",
+                          "failed",
+                          "unavailable"
+                        ],
+                        "type": "string"
+                      },
+                      "durationSeconds": {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "hostedAssetId": {
+                        "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                        "type": "string"
+                      },
+                      "language": {
+                        "maxLength": 32,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "type": "string"
+                      },
+                      "loaded": {
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "maxLength": 240,
+                        "type": "string"
+                      },
+                      "sourceIdentity": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "transcriptExcerpt": {
+                        "maxLength": 16000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "wordTimingReady": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "loaded",
+                      "name",
+                      "durationSeconds",
+                      "wordTimingReady",
+                      "analysisStatus"
+                    ],
+                    "type": "object"
+                  },
+                  "sourceVideo": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cuts": {
+                        "items": {
+                          "maximum": 300,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "maxItems": 2400,
+                        "type": "array"
+                      },
+                      "duration": {
+                        "maximum": 300,
+                        "minimum": 2,
+                        "type": "number"
+                      },
+                      "fingerprint": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      },
+                      "hasAudio": {
+                        "type": "boolean"
+                      },
+                      "hostedAssetId": {
+                        "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                        "type": "string"
+                      },
+                      "inputWindows": {
+                        "const": "shot",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 240,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "fingerprint",
+                      "name",
+                      "duration",
+                      "hasAudio",
+                      "cuts"
+                    ],
+                    "type": "object"
+                  },
+                  "treatment": {
+                    "maxLength": 12000,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "treatment",
+                  "activeSceneId",
+                  "references",
+                  "scenes"
+                ],
+                "type": "object"
+              },
+              "ratio": {
+                "enum": [
+                  "21:9",
+                  "16:9",
+                  "4:3",
+                  "1:1",
+                  "3:4",
+                  "9:16"
+                ],
+                "type": "string"
+              },
+              "rightsAttestation": {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptedAt": {
+                    "type": "string"
+                  },
+                  "inputSignature": {
+                    "pattern": "^rights-input-v1:(?:[a-f0-9]{64}:)+[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "version": {
+                    "const": "rights-2026-08-12-v1",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "version",
+                  "inputSignature",
+                  "acceptedAt"
+                ],
+                "type": "object"
+              },
+              "sceneAudioGuidance": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ignoreWhisperLyrics": {
+                      "type": "boolean"
+                    },
+                    "sceneId": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "whisperTranscriptOverride": {
+                      "maxLength": 16000,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sceneId"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              "sceneSoundMode": {
+                "enum": [
+                  "off",
+                  "subtle",
+                  "cinematic"
+                ],
+                "type": "string"
+              },
+              "schemaVersion": {
+                "const": 1,
+                "type": "number"
+              },
+              "timelineMedia": {
+                "additionalProperties": false,
+                "properties": {
+                  "scenes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "approved": {
+                          "type": "boolean"
+                        },
+                        "sceneId": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "selectedTake": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "takes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "audioTiming": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "endMs": {
+                                    "maximum": 86400000,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "songFingerprint": {
+                                    "pattern": "^[a-f0-9]{64}$",
+                                    "type": "string"
+                                  },
+                                  "startMs": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "version": {
+                                    "const": 1,
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "songFingerprint",
+                                  "startMs",
+                                  "endMs"
+                                ],
+                                "type": "object"
+                              },
+                              "hostedAssetId": {
+                                "pattern": "^[A-Za-z0-9_-]{8,128}$",
+                                "type": "string"
+                              },
+                              "id": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "label": {
+                                "maxLength": 120,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "note": {
+                                "maxLength": 500,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "providerJobId": {
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$",
+                                "type": "string"
+                              },
+                              "resolution": {
+                                "enum": [
+                                  "480P",
+                                  "768P",
+                                  "1080P",
+                                  "2K"
+                                ],
+                                "type": "string"
+                              },
+                              "sceneSoundMode": {
+                                "enum": [
+                                  "off",
+                                  "subtle",
+                                  "cinematic"
+                                ],
+                                "type": "string"
+                              },
+                              "source": {
+                                "enum": [
+                                  "openrouter",
+                                  "test-provider",
+                                  "h3-fast",
+                                  "fal-h3-max"
+                                ],
+                                "type": "string"
+                              },
+                              "sourceVideoTiming": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "chunk": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "index": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "inputFrames": {
+                                        "maximum": 360,
+                                        "minimum": 48,
+                                        "type": "integer"
+                                      },
+                                      "keepEndFrame": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 7200,
+                                        "type": "integer"
+                                      },
+                                      "keepStartFrame": {
+                                        "maximum": 7200,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "outputSeconds": {
+                                        "maximum": 15,
+                                        "minimum": 5,
+                                        "type": "integer"
+                                      },
+                                      "sourceEndFrame": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 7200,
+                                        "type": "integer"
+                                      },
+                                      "sourceStartFrame": {
+                                        "maximum": 7200,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "index",
+                                      "sourceStartFrame",
+                                      "sourceEndFrame",
+                                      "keepStartFrame",
+                                      "keepEndFrame",
+                                      "inputFrames",
+                                      "outputSeconds"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "fingerprint": {
+                                    "pattern": "^[a-f0-9]{64}$",
+                                    "type": "string"
+                                  },
+                                  "timing": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "matches": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "maxGap": {
+                                        "minimum": 0,
+                                        "type": "number"
+                                      },
+                                      "points": {
+                                        "items": {
+                                          "prefixItems": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            }
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "maxItems": 500,
+                                        "minItems": 2,
+                                        "type": "array"
+                                      },
+                                      "review": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "points",
+                                      "matches",
+                                      "maxGap",
+                                      "review"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "fingerprint",
+                                  "chunk",
+                                  "timing"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "note",
+                              "source",
+                              "hostedAssetId"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 50,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "sceneId",
+                        "selectedTake",
+                        "approved",
+                        "takes"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 1000,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "scenes"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "schemaVersion",
+              "pace",
+              "ratio",
+              "project"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "projectId",
+          "expectedRevision",
+          "state"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_select_take",
+      "description": "Choose which existing take a scene uses. Send the expectedRevision from slopcannon_get_workspace; a newer save is reported as a conflict instead of being overwritten. This never generates or charges.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "sceneId": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "takeId": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "sceneId",
+          "takeId",
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_slice_scene_audio",
+      "description": "Cut the project's song into one complete source-audio asset per scene, on the server. Scenes run from 0 without gaps and each is 5000-15000 ms. Answers a ticket; read it with slopcannon_get_scene_audio, then pass each scene's assetId as the scene's sourceAudioAssetId when you quote it. The same scene window of the same song always returns the same asset. This never calls a provider and never charges credits.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "scenes": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "endMs": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "id": {
+                  "description": "The scene identity this audio belongs to. A finished take lands on this scene.",
+                  "maximum": 100000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "requestSeconds": {
+                  "description": "Whole seconds of video this scene will ask for. Defaults to the whole seconds the scene occupies. The audio is padded with silence to this length.",
+                  "maximum": 15,
+                  "minimum": 5,
+                  "type": "integer"
+                },
+                "startMs": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "startMs",
+                "endMs"
+              ],
+              "type": "object"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "projectId",
+          "scenes"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_start_assembly",
+      "description": "Start included server-side final assembly without a separate fee, credit hold or debit. Omit clips to assemble the film the workspace already describes, one selected take per scene. Video projects automatically use their original soundtrack and saved timing maps. Reuse the same idempotencyKey to recover the accepted export even after later project edits.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "audioMode": {
+            "description": "Omit to use the project source. Video projects preserve the original soundtrack and saved take timing.",
+            "enum": [
+              "song",
+              "scene",
+              "silent",
+              "source_video"
+            ]
+          },
+          "clips": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "assetId": {
+                  "maxLength": 128,
+                  "minLength": 8,
+                  "type": "string"
+                },
+                "blackAfterLocalSeconds": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "endMs": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sceneSoundGain": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "startMs": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "assetId",
+                "startMs",
+                "endMs"
+              ],
+              "type": "object"
+            },
+            "maxItems": 1500,
+            "minItems": 1,
+            "type": "array"
+          },
+          "customerRequestId": {
+            "description": "Track this exact cut as the film request's assembly. Every selected clip must match its delivered member in order.",
+            "pattern": "^pcr_[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "durationMs": {
+            "maximum": 7200000,
+            "minimum": 1000,
+            "type": "integer"
+          },
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "masterAudioAssetId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_start_song_analysis",
+      "description": "Start or recover timestamped analysis for an already-uploaded, caller-owned song asset up to 25 MB. Larger songs require a separate managed preparation/data-plane workflow that this tool does not provide. The same asset, language, source digest, and analysis version share one durable result; media bytes and provider credentials never enter MCP JSON.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "language": {
+            "maxLength": 12,
+            "minLength": 2,
+            "pattern": "^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    },
+    {
+      "name": "mcp__slopcannon__slopcannon_submit_generation",
+      "description": "Start paid generation from an unexpired quote. Call only after the user approves the exact Cannon Credit debit. Reuse the same idempotencyKey when recovering a timed-out call.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "additionalProperties": false,
+            "properties": {
+              "amountUnits": {
+                "description": "Exact issued Cannon Credit debit, not provider USD.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "creditUnit": {
+                "const": "cannon-credit"
+              },
+              "currency": {
+                "const": "CANNON_CREDIT"
+              }
+            },
+            "required": [
+              "amountUnits",
+              "currency",
+              "creditUnit"
+            ],
+            "type": "object"
+          },
+          "clientReference": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "customerRequest": {
+            "additionalProperties": false,
+            "properties": {
+              "memberKey": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@~-]{0,119}$",
+                "type": "string"
+              },
+              "previousExecutionId": {
+                "description": "Exact latest settled failed execution to replace with a new approved purchase; omit for first admission.",
+                "pattern": "^pqr_[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "requestId": {
+                "pattern": "^pcr_[a-f0-9]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestId",
+              "memberKey"
+            ],
+            "type": "object"
+          },
+          "idempotencyKey": {
+            "maxLength": 200,
+            "minLength": 16,
+            "type": "string"
+          },
+          "quoteId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "schemaVersion": {
+            "const": "1.0"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "quoteId",
+          "approval",
+          "idempotencyKey"
+        ],
+        "type": "object"
+      },
+      "annotations": null
+    }
+  ]
+}

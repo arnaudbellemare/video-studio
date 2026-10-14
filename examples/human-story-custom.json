@@ -1,0 +1,70 @@
+{
+  "scenes": {
+    "night": { "sentences": ["It's 11:52 PM."] },
+    "maya": { "sentences": ["Dana runs a nine-person roastery.", "She has AI. Everyone does."], "anchors": ["ai"] },
+    "blind": { "sentences": ["It can write the email.", "It just doesn't know who approved the invoice, or what she promised a cafe last Thursday."], "anchors": ["approved", "promised"] },
+    "glue": { "sentences": ["So Dana becomes the glue."], "emphasis": [["glue"]] },
+    "chores": { "sentences": ["Copying. Pasting. Chasing. Remembering."] },
+    "turn": { "sentences": ["What if your AI actually worked for your company?"], "emphasis": [["worked", "for"]] },
+    "morning": { "sentences": ["Good morning, Dana.", "One decision needs you today."], "anchors": ["one"] },
+    "overnight": { "sentences": ["Overnight, the helpers did the legwork, inside the limits she set."], "anchors": ["helpers", "limits"] },
+    "yes": { "sentences": ["A payment waits for her yes.", "Everything else is handled, and remembered."], "emphasis": [["yes"]], "anchors": ["yes", "handled", "remembered"] },
+    "next": { "sentences": ["The next great companies will work this way.", "Not with more people. Without the glue work."], "emphasis": [[], ["glue", "work"]] },
+    "question": { "sentences": ["The only question is whether yours is one of them."], "emphasis": [["yours"]] },
+    "end": { "sentences": ["Fernhill Desk.", "AI that works for your company."] }
+  },
+  "slots": {
+    "brand": "Fernhill Desk",
+    "person": "Dana",
+    "clock": { "hours": "11", "minutes": "52", "meridiem": "PM" },
+    "messages": [
+      { "initials": "RP", "name": "Ravi Patel", "text": "Did Alder Packaging get paid? They emailed again." },
+      { "initials": "MC", "name": "Mei Chen", "text": "The cafe on Pine St asks what we promised them Thursday." },
+      { "initials": "$", "name": "Bank", "text": "Invoice 0417 is due in 3 days." },
+      { "initials": "JO", "name": "Jo O.", "text": "Can you approve the payment before Friday?" }
+    ],
+    "messageTime": "now",
+    "aiPrompt": "Ask AI anything…",
+    "blind": {
+      "request": "Write the email to Alder Packaging about invoice 0417.",
+      "greeting": "Hi Alder team,",
+      "thanks": "Thanks for invoice 0417.",
+      "approvedLead": "It was approved by",
+      "paidLead": "and will be paid by",
+      "promisedLead": "As we promised on Thursday,"
+    },
+    "fragments": ["Invoice 0417", "Thursday's promise", "Ravi · call back", "Green coffee lot 12", "Pine St cafe thread", "PO-0417", "Bank portal", "Approve payment?", "Equipment service", "Courier pickup"],
+    "chores": {
+      "invoice": "INV-0417 · $1,850.00 · due Nov 14",
+      "tableHeads": ["Supplier", "Invoice", "Amount", "Paid?"],
+      "tableValues": ["Alder", "0417", "$1,850", "—"],
+      "nudge": "Any update on this?",
+      "nudgeTimes": ["9:30 AM", "1:10 PM", "4:45 PM"],
+      "todo": ["call Ravi back", "what did we promise Pine St?", "approve Alder Packaging", "send October numbers", "renew the insurance", "chase the courier", "reply to the label printer", "update the price list", "book the farm visit"]
+    },
+    "morningTime": "6:58 AM",
+    "brief": {
+      "title": "Fernhill Roasters · Morning brief",
+      "active": "5 helpers active",
+      "needsLabel": "NEEDS YOU · 1",
+      "doneLabel": "DONE OVERNIGHT · 4",
+      "restLabel": "EVERYTHING ELSE",
+      "pending": { "title": "Pay Alder invoice 0417 · $1,850", "note": "Matched to PO-0417 · proof attached", "button": "Approve" },
+      "approved": { "initials": "D", "title": "Approved by you · 6:59 AM", "note": "Payment scheduled for Nov 14 · receipt saved", "status": "Done" },
+      "overnight": [
+        { "time": "1:50 AM", "agent": "Finance helper", "text": "Matched invoice 0417 to PO-0417" },
+        { "time": "3:20 AM", "agent": "Ops helper", "text": "Got a new pickup time from the courier" },
+        { "time": "5:00 AM", "agent": "Inbox helper", "text": "Answered Pine St cafe with Thursday's notes" },
+        { "time": "6:15 AM", "agent": "Support helper", "text": "Drafted 3 replies for review" }
+      ],
+      "limits": { "can": ["Can read and draft", "Can match invoices"], "cannot": "Cannot pay without Dana" },
+      "caughtUp": "All caught up. Nothing else needs you today.",
+      "remembered": { "label": "Remembered", "text": "Pine St cafe was promised delivery by Friday.", "note": "From Thursday's call notes." }
+    },
+    "companies": ["Pine St Cafe", "Larch Books", "Tern Logistics", "Alder Packaging", "Wren & Co.", "Marlow Bakery", "Kestrel Print", "Hollow Oak Tea", "Brook Street Deli", "Ivy Lane Florist", "Copper Kettle", "Fernhill Roasters"],
+    "companyCalm": "All caught up",
+    "companyBusy": "1 thing needs you"
+  },
+  "voice": { "voice": "af_heart", "speed": 0.92 },
+  "music": true
+}

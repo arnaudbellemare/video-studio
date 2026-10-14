@@ -1,0 +1,46 @@
+{
+  "scenes": {
+    "one": { "sentences": ["This is one email."] },
+    "supplier": { "sentences": ["A supplier, waiting to be paid."], "anchors": ["supplier", "paid"] },
+    "inbox": { "sentences": ["Today, it lands in an inbox with hundreds of others."], "anchors": ["inbox"] },
+    "lost": { "sentences": ["It gets forwarded, copied, and forgotten."], "anchors": ["forwarded", "copied", "forgotten"] },
+    "turn": { "sentences": ["With Fernhill Desk, it doesn't get lost."] },
+    "task": { "sentences": ["It becomes a task, with an owner and a due date."], "anchors": ["owner"] },
+    "agent": { "sentences": ["An assistant gathers the proof, inside the limits you set."], "anchors": ["assistant", "proof", "limits"] },
+    "decide": { "sentences": ["Then it waits for the one person who should decide."], "anchors": ["person", "decide"] },
+    "receipt": { "sentences": ["Every step leaves a receipt, and the team remembers."], "anchors": ["receipt", "remembers"] },
+    "flow": { "sentences": ["One email. One owner. Nothing lost."] },
+    "end": { "sentences": ["Fernhill Desk.", "Small-team operations, without the chase."] }
+  },
+  "slots": {
+    "brand": "Fernhill Desk",
+    "inbox": {
+      "label": "INBOX",
+      "count": 240,
+      "subjects": ["RE: green coffee lot", "Wholesale order 88", "Fwd: courier pickup", "Cafe menu update", "RE: RE: October pricing", "Delivery delayed", "Invoice 0388", "Roast day moved", "RE: label proofs", "Quote request", "Fwd: equipment service", "Password reset"]
+    },
+    "email": {
+      "sender": "Alder Packaging",
+      "senderInitials": "AP",
+      "meta": "to accounts · 08:35",
+      "amount": "$1,850",
+      "subject": "Invoice 0417 · payment due Nov 14",
+      "body": "Hi, attached is invoice 0417 for the October bag order. Could you confirm payment by November 14? Thanks, Mei",
+      "attachment": "invoice-0417.pdf"
+    },
+    "shots": {
+      "today": { "image": "company-os-v13/zeron/home-today.jpg" },
+      "task": { "image": "company-os-v13/zeron/task-waiting.jpg" },
+      "workflow": { "image": "company-os-v13/zeron/workflows-light.jpg" },
+      "agent": { "image": "company-os-v13/zeron/finance-agent.jpg" },
+      "approval": { "image": "company-os-v13/zeron/home-needs-you.jpg" },
+      "record": { "image": "company-os-v13/zeron/workflows-light.jpg" },
+      "overview": {
+        "image": "company-os-v13/zeron/tasks-light.jpg",
+        "views": [{ "cx": 640, "cy": 520, "z": 1.5 }, { "cx": 660, "cy": 440.5, "z": 1 }, { "cx": 660, "cy": 440.5, "z": 1 }]
+      }
+    }
+  },
+  "voice": { "voice": "af_heart", "speed": 0.95 },
+  "music": true
+}

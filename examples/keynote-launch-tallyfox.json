@@ -1,0 +1,75 @@
+{
+  "brand": { "name": "Tallyfox", "logo": "examples/keynote/tallyfox/logo.svg", "accent": "#17936a" },
+  "shot": "examples/keynote/tallyfox/screen.svg",
+  "scenes": {
+    "open": { "sentences": ["Money is a hundred small choices a month.", "Most of them happen while you look away."] },
+    "introducing": { "sentences": ["Introducing Tallyfox."], "anchors": ["tallyfox"] },
+    "system": { "sentences": ["One place for your income, your bills, your goals, and your habits."], "anchors": ["income", "bills", "goals", "habits"] },
+    "requests": { "sentences": ["Every purchase becomes an entry, with a category and a budget."], "anchors": ["purchase", "category", "budget"] },
+    "agents": { "sentences": ["Tallyfox does the busywork.", "It scans, nudges, and matches."], "anchors": ["busywork", "scans", "nudges", "matches"] },
+    "ask": { "sentences": ["Ask anything about your money, and check the answer."], "anchors": ["ask", "check"] },
+    "approve": { "sentences": ["Big purchases wait for your yes."], "anchors": ["big", "yes"] },
+    "replay": { "sentences": ["Every change is logged, so you always know who moved what, and why."], "anchors": ["logged", "who", "why"] },
+    "memory": { "sentences": ["And it learns how you spend."], "anchors": ["learns", "spend"] },
+    "end": { "sentences": ["Tallyfox.", "Money that looks after itself."] }
+  },
+  "slots": {
+    "tagline": "Money that looks after itself.",
+    "introducing": "Introducing",
+    "composerPlaceholder": "Ask about your money",
+    "record": "tallyfox.budget",
+    "nodes": [
+      { "icon": "wallet", "label": "Income", "detail": "salary · side gigs" },
+      { "icon": "receipt", "label": "Bills", "detail": "rent · phone · gym" },
+      { "icon": "piggy", "label": "Goals", "detail": "trip fund · rainy day" },
+      { "icon": "repeat", "label": "Habits", "detail": "coffee · takeout · rides" }
+    ],
+    "requests": [
+      { "icon": "card", "kind": "Card", "from": "Cafe Lumen", "text": "$6.40 · Tuesday 8:12" },
+      { "icon": "globe", "kind": "Bank", "from": "Riverbank", "text": "Rent transfer · $1,150.00" },
+      { "icon": "receipt", "kind": "Photo", "from": "Receipt", "text": "Greenleaf Market · $58.12" }
+    ],
+    "task": { "label": "ENTRY #482", "title": "Coffee at Cafe Lumen", "fromLabel": "FROM", "ownerInitials": "EO", "owner": "Eating out", "unassigned": "No category", "due": "Resets Oct 1", "noDue": "No budget", "states": ["New", "Sorted", "Budgeted"] },
+    "agents": [
+      { "icon": "file", "agent": "receipt scanner", "verb": "Scan", "detail": "every receipt and statement" },
+      { "icon": "bell", "agent": "budget coach", "verb": "Nudge", "detail": "before you overspend" },
+      { "icon": "link", "agent": "bank sync", "verb": "Match", "detail": "each charge to its receipt" }
+    ],
+    "agentStatus": { "queued": "Queued", "working": "Working", "done": "Done" },
+    "agentWork": {
+      "email": {
+        "from": "Cafe Lumen",
+        "initials": "CL",
+        "subject": "Receipt · $6.40 · Tuesday",
+        "body": "Thanks for stopping by! Your total was $6.40 on Tuesday, paid by card ending 4417.",
+        "attachment": "receipt-0912.jpg",
+        "marks": ["$6.40", "Tuesday"]
+      },
+      "fields": ["Cafe Lumen", "$6.40", "Tue"],
+      "replyTo": "A NUDGE FOR YOU",
+      "reply": "You're $30 under on eating out. Enjoy the coffee.",
+      "match": [{ "label": "Card charge", "value": "$6.40" }, { "label": "Receipt", "value": "$6.40" }]
+    },
+    "question": "How much did I spend on coffee this month?",
+    "answer": "You spent $86 on coffee in September, across 14 visits. That is $14 under your $100 coffee budget.",
+    "sources": ["14 card charges", "Coffee budget", "Sept. statement"],
+    "approval": { "kicker": "Waiting for your yes", "title": "Move money to Trip fund", "amount": "$200.00", "note": "Rent and bills are covered", "decline": "Not now", "approve": "Approve", "done": "Approved" },
+    "log": [
+      { "time": "09:12:04", "who": "bank sync", "what": "card charge · $6.40 · Cafe Lumen", "bot": true },
+      { "time": "09:12:06", "who": "receipt scanner", "what": "receipt matched to the charge", "bot": true },
+      { "time": "09:12:07", "who": "budget coach", "what": "filed under Eating out", "bot": true },
+      { "time": "18:40:31", "who": "Ari", "what": "added $20 to the coffee budget", "bot": false }
+    ],
+    "calls": {},
+    "receipt": { "title": "Entry E-482", "subtitle": "Coffee at Cafe Lumen · entry #482", "open": "Recording", "signed": "Confirmed" },
+    "why": { "label": "WHY", "text": "Coffee ran over twice this quarter, and $20 fits inside your Eating out limit.", "evidence": ["Sept. statement", "Coffee budget", "Spending rule"] },
+    "memory": {
+      "label": "REMEMBERED",
+      "text": "Cafe Lumen is always coffee, so file it under Eating out.",
+      "note": "learned from entry #482 · confirmed by Ari",
+      "next": { "label": "ENTRY #519", "title": "Croissant at Cafe Lumen", "applied": "Memory applied", "result": "Filed under Eating out" }
+    }
+  },
+  "voice": { "voice": "af_bella", "speed": 1 },
+  "music": true
+}

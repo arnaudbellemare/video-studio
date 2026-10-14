@@ -1,0 +1,39 @@
+# Production: the studio behind Caddy (automatic HTTPS). Set STUDIO_DOMAIN and the
+# Stripe variables in a .env file next to this one (see docs/DEPLOY.md).
+services:
+  studio:
+    build: .
+    restart: unless-stopped
+    environment:
+      STUDIO_PUBLIC_URL: https://${STUDIO_DOMAIN}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_PRICE_ID: ${STRIPE_PRICE_ID}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      STUDIO_TRIAL_RENDERS: ${STUDIO_TRIAL_RENDERS:-2}
+      STUDIO_PRO_MONTHLY_RENDERS: ${STUDIO_PRO_MONTHLY_RENDERS:-50}
+      # The app download for local installs (built by scripts/pack-app.mjs into ./dist).
+      STUDIO_APP_DIST: /dist
+    volumes:
+      - studio-data:/data
+      - ./dist:/dist:ro
+    expose:
+      - "3990"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - studio
+volumes:
+  studio-data:
+  caddy-data:
+  caddy-config:

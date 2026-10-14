@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="688" height="300" viewBox="0 0 688 300">
+  <title>Photo of a handwritten recipe card</title>
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b98a5e"/><stop offset="1" stop-color="#9a6e47"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#2a1608" flood-opacity=".38"/></filter>
+  </defs>
+  <rect width="688" height="300" fill="url(#wood)"/>
+  <g stroke="#8a5f3b" stroke-width="2" opacity=".35" fill="none">
+    <path d="M0 40C200 34 420 48 688 38"/><path d="M0 92C220 100 440 84 688 96"/><path d="M0 150C180 142 470 158 688 148"/><path d="M0 214C240 222 430 206 688 216"/><path d="M0 268C210 262 450 276 688 270"/>
+  </g>
+  <g filter="url(#shadow)" transform="rotate(-2.2 344 150)">
+    <rect x="86" y="24" width="516" height="252" rx="6" fill="#fbf4e2"/>
+    <rect x="86" y="24" width="516" height="44" rx="6" fill="#f3e3c3"/>
+    <g stroke="#cfe0ea" stroke-width="1.5"><path d="M104 104H584M104 138H584M104 172H584M104 206H584M104 240H584"/></g>
+    <path d="M132 24V276" stroke="#e7a7a0" stroke-width="2"/>
+    <text x="150" y="57" font-family="'Bradley Hand', 'Snell Roundhand', 'Segoe Script', cursive" font-size="30" fill="#7a2f45">Nonna's Sunday Ragù</text>
+    <g font-family="'Bradley Hand', 'Snell Roundhand', 'Segoe Script', cursive" font-size="22" fill="#33404d">
+      <text x="150" y="98">2 hrs slow simmer, lid a little open</text>
+      <text x="150" y="132">1 kg beef + pork, browned well</text>
+      <text x="150" y="166">splash of red wine, 2 cans tomato</text>
+      <text x="150" y="200">never skip the bay leaf!</text>
+      <text x="150" y="234">serves 8  -  love, Nonna</text>
+    </g>
+    <circle cx="540" cy="228" r="26" fill="#c2402d" opacity=".22"/>
+    <circle cx="548" cy="222" r="14" fill="#c2402d" opacity=".18"/>
+  </g>
+</svg>

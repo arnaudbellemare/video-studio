@@ -1,0 +1,78 @@
+{
+  "scenes": {
+    "one": { "sentences": ["This is one email."] },
+    "supplier": { "sentences": ["A supplier, asking to be paid."], "anchors": ["supplier", "paid"] },
+    "inbox": { "sentences": ["Today, it lands in an inbox with hundreds of others."], "anchors": ["inbox"] },
+    "lost": { "sentences": ["It gets forwarded, copied, and forgotten."], "anchors": ["forwarded", "copied", "forgotten"] },
+    "turn": { "sentences": ["With Loomdesk, it doesn't get lost."] },
+    "task": { "sentences": ["It becomes a task, with an owner and a deadline."], "anchors": ["owner", "deadline"] },
+    "agent": { "sentences": ["An assistant gathers the evidence, inside the limits you set."], "anchors": ["assistant", "evidence", "limits"] },
+    "decide": { "sentences": ["Then it waits for the one person who should decide."], "anchors": ["decide"] },
+    "receipt": { "sentences": ["Every step leaves a receipt, and the shop remembers."], "anchors": ["receipt", "remembers"] },
+    "flow": { "sentences": ["One email. One owner. Nothing lost."] },
+    "end": { "sentences": ["Loomdesk.", "Every request, owned."] }
+  },
+  "slots": {
+    "brand": "Loomdesk",
+    "inbox": {
+      "label": "INBOX",
+      "count": 240,
+      "subjects": ["RE: shift swap", "Menu proofs attached", "Fwd: courier delay", "New catering enquiry", "RE: RE: March rota", "Broken oven update", "Invoice 5502", "Tasting moved to 4pm", "RE: allergen sheet", "Quote request", "Fwd: licence renewal", "Password reset"]
+    },
+    "email": {
+      "from": "Fernhill Paper Co.",
+      "initials": "FP",
+      "meta": "to accounts · 08:31",
+      "amount": "$1,275",
+      "subject": "Invoice 5531 · payment due Nov 3",
+      "body": "Hello, attached is invoice 5531 for the menu card stock. Could you confirm payment by November 3? Kind regards, Tomas",
+      "attachment": "invoice-5531.pdf"
+    },
+    "task": {
+      "label": "TASK #37 · ACCOUNTS",
+      "title": "Pay Fernhill invoice 5531",
+      "ownerLabel": "Owner",
+      "owner": "Priya N.",
+      "ownerInitials": "PN",
+      "due": "Due Nov 3",
+      "agent": "Accounts assistant",
+      "source": "From an email by Fernhill Paper Co. · $1,275",
+      "statuses": { "open": "Open", "approved": "Approved", "done": "Done" }
+    },
+    "evidenceLabel": "EVIDENCE",
+    "evidence": [
+      { "name": "invoice-5531.pdf", "note": "from the email" },
+      { "name": "order-5531.pdf", "note": "order, found by the assistant" },
+      { "name": "Invoice matches the order", "note": "checked by the assistant" }
+    ],
+    "limitsLabel": "LIMITS YOU SET",
+    "can": ["Can read email", "Can match orders"],
+    "cannot": ["Cannot send payments"],
+    "decision": { "waiting": "Pay $1,275 · waiting for Priya N.", "waitingStatus": "Needs a person", "approved": "Approved by Priya N. · 15:02", "approvedStatus": "Recorded" },
+    "approver": {
+      "name": "Priya N.",
+      "initials": "PN",
+      "role": "Owner · approves payments",
+      "ask": { "before": "Approve paying", "amount": "$1,275", "after": "to Fernhill Paper Co. for invoice 5531?" },
+      "evidence": "Evidence attached · matches order 5531",
+      "approve": "Approve",
+      "approved": "Approved",
+      "decline": "Decline"
+    },
+    "receipt": {
+      "title": "Receipt R-0037",
+      "status": "Signed",
+      "rows": [
+        { "time": "08:31", "text": "Email received from Fernhill Paper Co." },
+        { "time": "08:31", "text": "Task #37 created · owner Priya N." },
+        { "time": "08:33", "text": "Accounts assistant attached the evidence" },
+        { "time": "15:02", "text": "Priya N. approved the payment" },
+        { "time": "15:03", "text": "Payment scheduled for Nov 3" }
+      ]
+    },
+    "memory": { "label": "Shop memory", "text": "Fernhill invoices are matched to an order before anyone approves them.", "note": "learned from task #37 · reviewed by Priya N." },
+    "flowTasks": ["Renew food licence", "Reply to a catering lead", "Book the oven engineer", "Approve the March rota", "Refund order 1184", "Book a tasting", "Update the menu prices", "Chase a late courier", "Sign the lease renewal", "Close October books"],
+    "flowPeople": ["PN", "TA", "JW", "SK"]
+  },
+  "voice": { "voice": "am_michael", "speed": 0.95 }
+}

@@ -1,0 +1,14 @@
+{
+  "objects": [
+    { "kind": "phone", "text": "See your home's power live" },
+    { "kind": "chart", "text": "Spot what drives your bill" },
+    { "kind": "box", "text": "Plug in the hub, no wiring" },
+    { "kind": "lock", "text": "Set a monthly spending cap" },
+    { "kind": "replay", "text": "Replay any day's usage" },
+    { "kind": "approve", "text": "Approve the off-peak plan" }
+  ],
+  "captions": "text",
+  "brand": { "name": "Nestwatt", "logo": "examples/struck-objects/nestwatt/logo.svg", "accent": "#4fd6a0" },
+  "tagline": "Know where your energy goes.",
+  "sound": true
+}

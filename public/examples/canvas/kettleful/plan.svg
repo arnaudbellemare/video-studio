@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="688" height="380" viewBox="0 0 688 380" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <title>Kettleful plan screen</title>
+  <rect width="688" height="380" fill="#fbf7f2"/>
+  <rect width="688" height="58" fill="#8f2d56"/>
+  <g fill="#fff"><circle cx="34" cy="29" r="6"/><circle cx="54" cy="29" r="6" opacity=".6"/><circle cx="74" cy="29" r="6" opacity=".35"/></g>
+  <text x="344" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Plan #31</text>
+  <g>
+    <rect x="28" y="80" width="112" height="112" rx="16" fill="#f0d9c0"/>
+    <path d="M52 152q28-62 62-2" stroke="#8f2d56" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <circle cx="84" cy="116" r="15" fill="#c2402d"/>
+    <text x="160" y="106" font-size="27" font-weight="700" fill="#2b1a22">Nonna's Sunday ragù</text>
+    <text x="160" y="136" font-size="17" fill="#7c6a72">From a photo by Nonna Rosa · serves 8</text>
+    <rect x="160" y="152" width="112" height="38" rx="19" fill="#fff" stroke="#e6d8dd"/>
+    <circle cx="182" cy="171" r="12" fill="#2b1a22"/><text x="182" y="176" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">MK</text>
+    <text x="202" y="176" font-size="16" fill="#3b2a32">Maya K.</text>
+    <rect x="284" y="152" width="140" height="38" rx="19" fill="#fff" stroke="#e6d8dd"/>
+    <text x="354" y="176" text-anchor="middle" font-size="16" fill="#3b2a32">Sun 6:30 pm</text>
+    <rect x="436" y="152" width="96" height="38" rx="19" fill="#f6e3ea"/>
+    <text x="484" y="176" text-anchor="middle" font-size="16" font-weight="700" fill="#8f2d56">Planned</text>
+  </g>
+  <text x="28" y="230" font-size="14" letter-spacing="2" fill="#9a8a91">INGREDIENTS · SCALED TO 8</text>
+  <g font-size="20" fill="#2b1a22">
+    <g transform="translate(28 250)"><rect width="26" height="26" rx="7" fill="#8f2d56"/><path d="M7 14l5 5 9-10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="42" y="21">1 kg beef and pork, mixed</text><text x="640" y="21" text-anchor="end" fill="#9a8a91">in pantry</text></g>
+    <g transform="translate(28 288)"><rect width="26" height="26" rx="7" fill="#8f2d56"/><path d="M7 14l5 5 9-10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="42" y="21">2 cans crushed tomato</text><text x="640" y="21" text-anchor="end" fill="#9a8a91">in pantry</text></g>
+    <g transform="translate(28 326)"><rect x="1" y="1" width="24" height="24" rx="6" fill="#fff" stroke="#cdbcc3" stroke-width="2"/><text x="42" y="21">3 bay leaves</text><text x="640" y="21" text-anchor="end" fill="#c2402d" font-weight="700">missing</text></g>
+  </g>
+</svg>

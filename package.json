@@ -1,0 +1,41 @@
+{
+  "name": "video-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Template video generation: voiceover, word timing, sound, montage and rendering, served over an HTTP API and MCP.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test tests/*.test.ts",
+    "serve": "node server/main.ts",
+    "mcp": "node server/mcp-stdio.ts",
+    "cli": "node bin/studio.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.133.0",
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "@remotion/bundler": "4.0.530",
+    "@remotion/cli": "4.0.530",
+    "@remotion/google-fonts": "4.0.530",
+    "@remotion/layout-utils": "4.0.530",
+    "@remotion/motion-blur": "4.0.530",
+    "@remotion/paths": "4.0.530",
+    "@remotion/renderer": "4.0.530",
+    "@remotion/transitions": "4.0.530",
+    "lucide-react": "^0.460.0",
+    "playwright-core": "^1.63.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "4.0.530",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.12",
+    "typescript": "^5.6.3"
+  }
+}

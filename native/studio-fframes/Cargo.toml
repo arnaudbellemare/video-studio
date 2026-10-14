@@ -1,0 +1,28 @@
+[package]
+name = "studio-fframes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "video-studio's fframes engine: SVG films with GPU shader layers, rendered from a JSON props file."
+
+# fframes is pinned exactly: 1.2.1 is in release-candidate churn, and the Shader API used here
+# arrived in the rc series. Re-check the API before bumping.
+[dependencies]
+fframes = { version = "=1.2.1-rc.10", features = ["compile-time-svgtree", "cli", "h264", "libav-agree-gpl"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Customer SVG logos are rasterized once at load time; fframes images are PNG or JPEG.
+resvg = "0.45"
+imagesize = "0.13"
+
+# Shaders run on the Skia backend: Metal on macOS, Vulkan elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies]
+fframes_skia_renderer = { version = "=1.2.1-rc.10", features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+fframes_skia_renderer = { version = "=1.2.1-rc.10", features = ["vulkan"] }
+
+[profile.release]
+codegen-units = 4
+
+[workspace]

@@ -1,0 +1,10 @@
+{
+  "note": "Stripe wordmark for the inbox-launch Company OS example, downloaded 2026-10-06 with the user's approval. It shows the real Company OS Stripe account connector (read-only: balances and payment records). Use only in white, slate or blurple, unmodified; subject to Stripe's Marks Usage Agreement. Customers supply their own logos.",
+  "source_page": "https://stripe.com/newsroom/brand-assets",
+  "download": "https://assets.stripeassets.com/fzn2n1nzq965/7q0dJGs6fRS1LRmMpChoAF/87def4edfbb7fd5aef4ab9baf904b2db/Stripe_logo_kit.zip",
+  "bytes": 135638,
+  "files": {
+    "public/examples/inbox-launch/stripe-wordmark-white.svg": "asset-wordmark/Stripe wordmark - White.svg",
+    "public/examples/inbox-launch/stripe-wordmark-blurple.svg": "asset-wordmark/Stripe wordmark - Blurple.svg"
+  }
+}

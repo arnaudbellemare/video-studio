@@ -1,0 +1,220 @@
+// Generated video: a still plus a prompt becomes a short clip through a hosted model,
+// and a job's clips are cut together over the customer's song.
+//   STUDIO_FAL_KEY         fal.ai API key (generation is off without it)
+//   STUDIO_FAL_MODEL       fal endpoint id (default minimax/h3/image-to-video, MiniMax Hailuo 3)
+//   STUDIO_FAL_RESOLUTION  480P | 768P | 2K | 4K (default 768P)
+//   STUDIO_FAL_REFERENCE_MODEL  fal endpoint for scenes with a named cast (default minimax/h3/reference-to-video:
+//     up to 9 reference images cited in the prompt as "Image 1", "Image 2"…, and audio clips as "Audio 1")
+//   STUDIO_FAL_LIPSYNC_MODEL  fal endpoint for singing scenes (default minimax/h3-max/lip-sync/image-to-video:
+//     a picture plus at least 5 s of audio, mouth synced to it, output as long as the audio; no text prompt)
+// fal's queue API (https://fal.ai/docs/documentation/model-apis/inference/queue): POST the
+// input to queue.fal.run/<id>, poll the returned status_url, then GET the returned
+// response_url. The returned URLs are used as given, never rebuilt from the id.
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fetchToFile } from "./fetch.ts";
+import { run, settings } from "./env.ts";
+
+export type Aspect = "9:16" | "16:9" | "1:1";
+export const ASPECTS: readonly Aspect[] = ["9:16", "16:9", "1:1"];
+export const CANVAS: Record<Aspect, { width: number; height: number }> = {
+  "9:16": { width: 1080, height: 1920 },
+  "16:9": { width: 1920, height: 1080 },
+  "1:1": { width: 1080, height: 1080 },
+};
+
+/** Clip lengths when the server has no video model configured (planning and quotes still work): Hailuo 3's 5–10 s. */
+export const DEFAULT_DURATIONS: readonly number[] = [5, 6, 7, 8, 9, 10];
+
+export type ClipRequest = {
+  /** The still, already cropped to the job's aspect (the model follows the image's shape). */
+  imageFile: string;
+  /** A public https URL of the same still, when the server has one; otherwise it is sent inline. */
+  imageUrl: string | null;
+  prompt: string;
+  seconds: number;
+};
+
+export type LipSyncRequest = {
+  imageFile: string;
+  imageUrl: string | null;
+  /** The scene's slice of the song: as long as the clip, starting where the scene starts in the song. */
+  audioFile: string;
+  audioUrl: string | null;
+  seconds: number;
+};
+
+export type ReferenceRequest = {
+  /** Reference images in the order the prompt cites them ("Image 1" is the first). */
+  images: { file: string; url: string | null }[];
+  /** A clip the prompt cites as "Audio 1" (the scene's slice of the song when someone sings it). */
+  audio: { file: string; url: string | null } | null;
+  /** The compiled prompt: the cast bindings, then the scene's own direction. */
+  prompt: string;
+  seconds: number;
+  aspect: Aspect;
+};
+
+export type VideoProvider = {
+  name: string;
+  model: string;
+  /** Clip lengths the provider is asked for, in seconds. */
+  durations: readonly number[];
+  /** Generates one clip and writes it to `outFile`. */
+  clip: (request: ClipRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+  /** The model behind lipSync, when the provider has one. */
+  lipSyncModel?: string;
+  /** A clip of the picture performing the audio slice (mouth synced to it), written to `outFile`. */
+  lipSync?: (request: LipSyncRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+  /** The model behind reference, when the provider has one. */
+  referenceModel?: string;
+  /** A clip that keeps the referenced cast consistent (and can perform a cited audio clip), written to `outFile`. */
+  reference?: (request: ReferenceRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+};
+
+export class GenerationError extends Error {
+  /** A provider refusal or bad input: retrying the same request will not help. */
+  permanent: boolean;
+  constructor(message: string, permanent = false) {
+    super(message);
+    this.permanent = permanent;
+  }
+}
+
+type FalSubmit = { request_id: string; status_url: string; response_url: string };
+type FalStatus = { status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED"; error?: string | null; error_type?: string | null };
+
+/** A fal error body as one line: validation errors carry a `detail` list, infrastructure errors a string. */
+function falMessage(body: unknown, status: number): { message: string; permanent: boolean } {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (Array.isArray(detail) && detail.length) {
+    const first = detail[0] as { msg?: string; type?: string };
+    return { message: `${first.type ?? "error"}: ${first.msg ?? "rejected"}`, permanent: status === 422 || status === 400 };
+  }
+  if (typeof detail === "string") return { message: detail, permanent: status === 401 || status === 403 || status === 422 };
+  return { message: `fal answered ${status}`, permanent: status >= 400 && status < 500 && status !== 429 };
+}
+
+const inline = async (file: string, type: string) => `data:${type};base64,${(await readFile(file)).toString("base64")}`;
+
+export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncModel = "minimax/h3-max/lip-sync/image-to-video", referenceModel = "minimax/h3/reference-to-video", resolution = "768P", fetcher = fetch, pollMs = 3000, timeoutMs = 15 * 60_000 }: { key: string; model?: string; lipSyncModel?: string; referenceModel?: string; resolution?: string; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
+  const headers = { authorization: `Key ${key}`, "content-type": "application/json" };
+  const call = async <T>(url: string, init: RequestInit): Promise<T> => {
+    const response = await fetcher(url, { ...init, headers });
+    const body = (await response.json().catch(() => null)) as unknown;
+    if (!response.ok) {
+      const { message, permanent } = falMessage(body, response.status);
+      throw new GenerationError(message, permanent);
+    }
+    return body as T;
+  };
+  /** Submits to fal's queue, waits for the result, and downloads the clip before reporting success. */
+  const generate = async (endpoint: string, input: Record<string, unknown>, outFile: string, signal?: AbortSignal) => {
+    const submitted = await call<FalSubmit>(`https://queue.fal.run/${endpoint}`, { method: "POST", body: JSON.stringify(input), signal });
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (signal?.aborted) throw new GenerationError("cancelled", true);
+      if (Date.now() > deadline) throw new GenerationError(`no clip after ${Math.round(timeoutMs / 60_000)} minutes`);
+      const status = await call<FalStatus>(submitted.status_url, { method: "GET", signal });
+      if (status.status === "COMPLETED") {
+        if (status.error) throw new GenerationError(`${status.error_type ?? "error"}: ${status.error}`, status.error_type === "content_policy_violation");
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+    const result = await call<{ video?: { url?: string } }>(submitted.response_url, { method: "GET", signal });
+    const url = result.video?.url;
+    if (!url) throw new GenerationError("the model returned no video", true);
+    // fal's output links expire, so the clip is downloaded before the job reports success.
+    await fetchToFile(url, outFile, { maxBytes: 300 * 1024 * 1024, timeoutMs: 120_000 });
+  };
+  return {
+    name: "fal",
+    model,
+    // Hailuo 3 takes whole seconds from 5 to 15; capped at 10 so a scene never runs long. A scene
+    // is generated at the shortest length covering its cut, so little credit goes to trimmed frames.
+    durations: DEFAULT_DURATIONS,
+    clip: async (request, outFile, signal) => {
+      const imageUrl = request.imageUrl ?? (await inline(request.imageFile, "image/jpeg"));
+      await generate(model, { prompt: request.prompt, image_url: imageUrl, duration: request.seconds, resolution, enable_safety_checker: true }, outFile, signal);
+    },
+    referenceModel,
+    reference: async (request, outFile, signal) => {
+      const images = await Promise.all(request.images.map((image) => image.url ?? inline(image.file, "image/jpeg")));
+      const audio = request.audio ? [request.audio.url ?? (await inline(request.audio.file, "audio/wav"))] : [];
+      await generate(referenceModel, {
+        prompt: request.prompt, duration: request.seconds, resolution, aspect_ratio: request.aspect,
+        reference_image_urls: images, ...(audio.length ? { reference_audio_urls: audio } : {}), enable_safety_checker: true,
+      }, outFile, signal);
+    },
+    lipSyncModel,
+    lipSync: async (request, outFile, signal) => {
+      const imageUrl = request.imageUrl ?? (await inline(request.imageFile, "image/jpeg"));
+      const audioUrl = request.audioUrl ?? (await inline(request.audioFile, "audio/wav"));
+      // Transcription guides the mouth through sung words; the output runs as long as the audio.
+      await generate(lipSyncModel, { image_url: imageUrl, audio_url: audioUrl, resolution: resolution === "4K" ? "2K" : resolution, enable_transcription: true, enable_safety_checker: true }, outFile, signal);
+    },
+  };
+}
+
+export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
+  const key = process.env.STUDIO_FAL_KEY;
+  if (!key) return null;
+  return falProvider({ key, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher });
+}
+
+/** A reference picture for the model: whole (never cropped or stretched), at most 1024 px on its longer side, as JPEG. */
+export async function prepareReference(input: string, output: string): Promise<void> {
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-frames:v", "1", "-vf", "scale='min(1024,iw)':'min(1024,ih)':force_original_aspect_ratio=decrease", "-q:v", "3", output]);
+}
+
+/** Scales and centre-crops a still to the job's canvas as a JPEG (the clip follows the still's shape). */
+export async function prepareStill(input: string, aspect: Aspect, output: string): Promise<void> {
+  const { width, height } = CANVAS[aspect];
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-frames:v", "1", "-vf", `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`, "-q:v", "3", output]);
+}
+
+/**
+ * Cuts the clips together, each held to exactly its scene's length (a short clip holds
+ * its last frame), on one 30 fps canvas. The model's own audio is dropped: the song
+ * plays from `songStart` (its first downbeat, when cutting on the beat) under the whole
+ * cut and fades out at the end, or the cut is silent.
+ */
+export async function assemble({ clips, aspect, song, songStart = 0, output }: { clips: { file: string; seconds: number; from?: number }[]; aspect: Aspect; song: string | null; songStart?: number; output: string }): Promise<{ seconds: number }> {
+  if (!clips.length) throw new Error("nothing to assemble");
+  const { width, height } = CANVAS[aspect];
+  const total = clips.reduce((sum, c) => sum + c.seconds, 0);
+  const args = ["-hide_banner", "-loglevel", "error", "-y"];
+  for (const clip of clips) args.push("-i", clip.file);
+  if (song) args.push("-i", song);
+  else args.push("-f", "lavfi", "-t", String(total), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
+  const audioIndex = clips.length;
+  // `from` (sync repair) starts a clip later when its performance runs late, or holds its first frame when it runs early.
+  const shift = (from = 0) => from > 0.001 ? `trim=start=${from.toFixed(3)},setpts=PTS-STARTPTS,` : from < -0.001 ? `tpad=start_mode=clone:start_duration=${(-from).toFixed(3)},` : "";
+  const video = clips.map((clip, i) =>
+    `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,${shift(clip.from)}tpad=stop_mode=clone:stop_duration=${clip.seconds},trim=duration=${clip.seconds},setpts=PTS-STARTPTS,format=yuv420p[v${i}]`);
+  const fade = Math.min(1.5, total / 4);
+  const filter = [
+    ...video,
+    `${clips.map((_, i) => `[v${i}]`).join("")}concat=n=${clips.length}:v=1:a=0[v]`,
+    `[${audioIndex}:a]atrim=${song ? songStart : 0}:${(song ? songStart : 0) + total},asetpts=PTS-STARTPTS,aresample=48000,afade=t=out:st=${(total - fade).toFixed(3)}:d=${fade.toFixed(3)}[a]`,
+  ].join(";");
+  args.push("-filter_complex", filter, "-map", "[v]", "-map", "[a]", "-t", String(total), "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output);
+  await run(settings().ffmpeg, args);
+  return { seconds: total };
+}
+
+/**
+ * The song from `start` for exactly `seconds` (silence past its end) as 24 kHz mono 16-bit
+ * WAV: the audio a lip-synced scene performs, lined up with where that scene sits in the cut.
+ */
+export async function sliceSong(song: string, start: number, seconds: number, output: string): Promise<void> {
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", start.toFixed(3), "-i", song, "-vn", "-af", `apad=whole_dur=${seconds}`, "-t", String(seconds), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", output]);
+}
+
+/** A poster frame one second in (or the first frame of a shorter video). */
+export async function posterFrame(video: string, seconds: number, output: string): Promise<void> {
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(Math.min(1, seconds / 2)), "-i", video, "-frames:v", "1", "-q:v", "3", output]);
+}
+
+export const clipName = (dir: string, index: number) => path.join(dir, `clip-${String(index).padStart(2, "0")}.mp4`);

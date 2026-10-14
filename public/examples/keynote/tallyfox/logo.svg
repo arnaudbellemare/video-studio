@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 120" width="450" height="120" role="img" aria-label="Tallyfox">
+  <rect x="4" y="4" width="112" height="112" rx="30" fill="#17936a"/>
+  <path d="M28 30 L47 50 H73 L92 30 V66 C92 86 76 98 60 98 C44 98 28 86 28 66 Z" fill="#ffffff"/>
+  <path d="M36 42 L46 54 H36 Z M84 42 L74 54 H84 Z" fill="#17936a" opacity="0.28"/>
+  <circle cx="49" cy="70" r="4.2" fill="#10261f"/>
+  <circle cx="71" cy="70" r="4.2" fill="#10261f"/>
+  <path d="M54 82 H66 L60 90 Z" fill="#10261f"/>
+  <text x="142" y="87" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="82" font-weight="700" textLength="302" lengthAdjust="spacingAndGlyphs" fill="#10261f">Tallyfox</text>
+</svg>

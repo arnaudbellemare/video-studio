@@ -1,0 +1,16 @@
+// Rays: shafts of light fanning down from above the frame, slowly turning.
+half4 main(float2 coord) {
+    float2 origin = float2(iResolution.x * 0.5, -iResolution.y * 0.25);
+    float2 p = coord - origin;
+    float angle = atan(p.x, p.y);
+    float dist = length(p) / iResolution.y;
+    float t = iTime * uSpeed;
+    float shafts = fbm(float2(angle * 6.0 + t * 0.12, t * 0.05)) * 0.7
+                 + fbm(float2(angle * 15.0 - t * 0.2, 3.0)) * 0.3;
+    float falloff = smoothstep(1.7, 0.2, dist);
+    float light = smoothstep(0.35, 0.85, shafts) * falloff;
+    float3 color = mix(uBase.rgb, uColorA.rgb, light);
+    color = mix(color, uColorB.rgb, light * smoothstep(0.6, 1.5, dist));
+    color += uColorA.rgb * 0.25 * smoothstep(0.9, 0.0, dist);
+    return finish(color, coord);
+}

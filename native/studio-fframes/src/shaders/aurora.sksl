@@ -1,0 +1,10 @@
+// Aurora: domain-warped fbm bands, tinted by the two colours over the base.
+half4 main(float2 coord) {
+    float2 uv = coord / iResolution.y;
+    float t = iTime * uSpeed;
+    float2 q = float2(fbm(uv * 1.5 + t * 0.10), fbm(uv * 1.5 + float2(5.2, 1.3) - t * 0.08));
+    float n = fbm(uv * 2.1 + 3.0 * q + float2(0.0, t * 0.14));
+    float3 color = mix(uBase.rgb, uColorA.rgb, smoothstep(0.28, 0.86, n));
+    color = mix(color, uColorB.rgb, smoothstep(0.55, 1.0, q.x * n * 1.6));
+    return finish(color, coord);
+}

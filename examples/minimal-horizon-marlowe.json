@@ -1,0 +1,30 @@
+{
+  "slots": {
+    "brand": "Marlowe Print",
+    "tagline": "Your shop, in good order.",
+    "phrases": {
+      "company": "Your print shop",
+      "knows": "knows more",
+      "person": "than any one press.",
+      "scattered": "But it's scattered",
+      "across": "across orders, emails, and notes.",
+      "turn": "What if it all lined up?",
+      "picture": "gives your shop the whole picture.",
+      "owned": "Every order, owned.",
+      "recorded": "Every proof, recorded.",
+      "yours": "Every sign-off, yours.",
+      "theres": "There's",
+      "better": "a better way",
+      "run": "to run a print shop."
+    },
+    "request": { "label": "ORDER · WEDDING SUITE", "title": "Print 200 menus for Elm Hall", "ownerInitials": "JB", "owner": "Owner · Jo B.", "due": "Due Nov 12" },
+    "ticks": [
+      { "time": "09:05", "label": "order received" },
+      { "time": "09:40", "label": "proof sent" },
+      { "time": "11:15", "label": "proof approved" },
+      { "time": "15:30", "label": "sent to press" }
+    ],
+    "approve": { "button": "Approve", "done": "Approved" }
+  },
+  "music": true
+}

@@ -1,0 +1,36 @@
+{
+  "objects": [
+    {
+      "kind": "request",
+      "fn": "log_request",
+      "arg": "\"leak, unit 4\""
+    },
+    {
+      "kind": "task",
+      "fn": "assign_job",
+      "arg": "\"Dana\""
+    },
+    {
+      "kind": "approve",
+      "fn": "approve_quote",
+      "arg": "\"$380\""
+    },
+    {
+      "kind": "receipt",
+      "fn": "send_invoice",
+      "arg": "\"INV-221\""
+    },
+    {
+      "kind": "memory",
+      "fn": "remember",
+      "arg": "\"unit 4 boiler\""
+    }
+  ],
+  "prefix": "fixit.",
+  "brand": {
+    "name": "Fixit",
+    "logo": null,
+    "accent": null
+  },
+  "tagline": "Every job, on the record."
+}

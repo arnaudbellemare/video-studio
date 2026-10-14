@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="688" height="380" viewBox="0 0 688 380" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <title>Kettleful menu screen</title>
+  <rect width="688" height="380" fill="#fbf7f2"/>
+  <rect width="688" height="58" fill="#8f2d56"/>
+  <text x="344" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">Sunday menu</text>
+  <text x="28" y="92" font-size="14" letter-spacing="2" fill="#9a8a91">THIS WEEK</text>
+  <g font-size="20" fill="#2b1a22">
+    <g transform="translate(28 106)"><rect width="632" height="60" rx="14" fill="#fff" stroke="#eadfe3"/><circle cx="34" cy="30" r="18" fill="#f0d9c0"/><text x="66" y="37" font-weight="600">Lemon tart</text><text x="612" y="37" text-anchor="end" fill="#9a8a91" font-size="16">Fri</text></g>
+    <g transform="translate(28 176)"><rect width="632" height="60" rx="14" fill="#fff" stroke="#eadfe3"/><circle cx="34" cy="30" r="18" fill="#d9e6c8"/><text x="66" y="37" font-weight="600">Weeknight curry</text><text x="612" y="37" text-anchor="end" fill="#9a8a91" font-size="16">Sat</text></g>
+  </g>
+  <g transform="translate(28 250)">
+    <rect width="632" height="106" rx="18" fill="#fff" stroke="#8f2d56" stroke-width="2.5"/>
+    <circle cx="44" cy="40" r="22" fill="#c2402d"/>
+    <text x="84" y="36" font-size="23" font-weight="700" fill="#2b1a22">Nonna's Sunday ragù · for eight</text>
+    <text x="84" y="62" font-size="16" fill="#7c6a72">Pantry checked · only bay leaf missing</text>
+    <rect x="24" y="72" width="120" height="24" rx="12" fill="#f6e3ea"/><text x="84" y="89" text-anchor="middle" font-size="13" font-weight="700" fill="#8f2d56">Sun 6:30 pm</text>
+    <rect x="490" y="52" width="126" height="42" rx="21" fill="#8f2d56"/><text x="553" y="80" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">Add it</text>
+    <rect x="404" y="52" width="76" height="42" rx="21" fill="#f3ecee"/><text x="442" y="80" text-anchor="middle" font-size="17" font-weight="600" fill="#5a4a52">Not now</text>
+  </g>
+</svg>
