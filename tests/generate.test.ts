@@ -77,7 +77,7 @@ test("a recast uploads the source video to fal's CDN, sends the photos left to r
     await assert.rejects(provider.recast!({
       video: { file: path.join(dir, "source.mp4"), url: null },
       people: [{ file: path.join(dir, "p0.jpg"), url: null }, { file: path.join(dir, "p0.jpg"), url: "https://studio.example/person-1" }],
-      prompt: "both wear red", resolution: "768P", lipFix: { file: path.join(dir, "audio.wav"), url: null },
+      prompt: "both wear red", resolution: "768P", lipFix: { file: path.join(dir, "audio.wav"), url: null }, seconds: 6, cuts: [],
     }, path.join(dir, "out.mp4")), (error: unknown) => error instanceof GenerationError && error.permanent);
 
     const initiate = calls.filter((c) => c.url.startsWith("https://rest.fal.ai/"));

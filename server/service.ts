@@ -994,7 +994,10 @@ export class Studio {
       takeframe: { available: Boolean(this.options.takeframeUrl) },
       recast: {
         available: Boolean(provider?.recast),
-        reason: provider?.recast ? null : "Recasting needs the fal video model on this server.",
+        reason: provider?.recast ? null : "Recasting needs a video model on this server.",
+        // Whether the recast model sees the photos (or works from a description) and can lip-fix.
+        pictures: provider?.recastPictures !== false,
+        lipFix: provider?.recastLipFix !== false,
         consent: { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT },
         // Credits per second at each resolution, and what lip-fix adds per second (the quote is exact).
         perSecond: Object.fromEntries((["768P", "1080P"] as const).map((r) => [r, recastCredits({ seconds: 10, resolution: r }, provider, this.credits) / 10])),

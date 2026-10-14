@@ -996,7 +996,8 @@ function updateSoundChip() {
   ui.modeBtn.hidden = !video || !rc || !rc.available;
   ui.modeBtn.replaceChildren(recast ? 'Recast: same video, new people' : 'Re-create its style');
   ui.modeBtn.title = recast ? 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)' : 'Makes a new video like it with your pictures';
-  ui.resBtn.hidden = ui.lipBtn.hidden = !recast;
+  ui.resBtn.hidden = !recast || (rc && rc.pictures === false);   // one resolution when the edit model sets it
+  ui.lipBtn.hidden = !recast || (rc && rc.lipFix === false);
   // A recast keeps the source's shape and length window; pace, length and aspect do not apply.
   ui.paceBtn.hidden = ui.lengthBtn.hidden = ui.aspectBtn.hidden = recast;
   if (rc && rc.perSecond) {
@@ -1279,6 +1280,7 @@ async function planDirect() {
   if (!pictures.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
   if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + ((S.data.recast && S.data.recast.maxPeople) || 4) + ' people.');
   if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
+  if (recasting && S.data.recast.pictures === false && raw.length < 10) { ui.input.focus(); return toast('Describe the new character in the message box: this server’s recast model cannot see photos.'); }
   const m = { role: 'user', shown: raw, text: raw || 'Plan a video from what I attached.', attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };
   const savedChips = S.chips.slice();
   S.thread.push(m); appendMessage(m);
@@ -1289,7 +1291,7 @@ async function planDirect() {
   try {
     const title = (raw.split(/[.!?\n]/)[0] || 'My video').trim().slice(0, 60) || 'My video';
     const planned = recasting
-      ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
+      ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix && S.data.recast.lipFix !== false, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
       : source
       ? await api('/v1/slop/plan-from-video', { method: 'POST', body: { video: source, pictures, ...(song ? { song } : {}), useSourceAudio: !song && Boolean(S.useSound), details: raw.slice(0, 300), ...(S.aspectTouched ? { aspect: S.aspect } : {}) } })
       : await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect: S.aspect || aspects()[0], vibe: raw.slice(0, 300), pace: S.pace, title } });

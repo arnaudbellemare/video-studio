@@ -338,6 +338,10 @@ export async function planRecast(deps: PlanDeps & { signedUrl: (kind: "recipe", 
     if (song) { sound = "source"; songStart = start; bpm = recipe.audio?.bpm; }
   }
   const lipFix = sound !== "none" && (parsed.data.lipFix ?? false);
+  if (lipFix && provider?.recastLipFix === false) throw new SlopError(400, "invalid_request", "lip-fix needs the fal video model on this server");
+  // A recast model that cannot see photos works from a description of the new character.
+  const blind = provider?.recastPictures === false;
+  if (blind && details.length < 10) throw new SlopError(400, "invalid_request", "this server's recast model cannot see photos: describe the new character in a sentence (details)");
   const resolution = parsed.data.resolution ?? "1080P";
   const name = getMedia(deps.slop.deps.db, key.id, mediaId)?.name ?? "video";
   const plan: SlopPlan = {
@@ -347,7 +351,7 @@ export async function planRecast(deps: PlanDeps & { signedUrl: (kind: "recipe", 
     scenes: [{ prompt: details || "The same video with new people: same motion, camera, timing and setting.", seconds, cut: seconds }],
     ...(song ? { songStart: songStart ?? 0 } : {}),
     ...(bpm ? { bpm } : {}),
-    recast: { video, start, people, resolution, lipFix, sound, prompt: details || null, consent: RECAST_CONSENT_VERSION },
+    recast: { video, start, people, resolution, lipFix, sound, prompt: details || null, consent: RECAST_CONSENT_VERSION, cuts: recipe.shots.map((s) => round(s.start - start)).filter((t) => t > 0.5 && t < seconds - 0.5) },
   };
   const credits = deps.slop.price(plan);
   const other = recastCredits({ seconds, resolution, lipFix: !lipFix }, provider, deps.slop.deps.credits);
@@ -355,12 +359,13 @@ export async function planRecast(deps: PlanDeps & { signedUrl: (kind: "recipe", 
     ? `The new people's mouths still move to the video's original sound, not your song. Lip-fix re-syncs them to the song for ${other - credits} more credits.`
     : sound === "song" ? "Lip-fix re-syncs mouths to your song; expressions and timing still follow the original performance."
     : sound === "none" ? "This video has no sound, so the reel is silent unless you add a song." : null;
+  const seeing = blind ? "This server's recast model cannot see your photos: it draws the new character from your description, so it will look close to your photo, not identical." : null;
   return {
     plan,
     credits,
     lipFixCredits: Math.abs(other - credits),
     window: { start, seconds },
-    tradeoff,
+    tradeoff: [seeing, tradeoff].filter(Boolean).join(" ") || null,
     recipe: { ...recipe, shots: recipe.shots.map((s) => ({ ...s, stillUrl: deps.signedUrl("recipe", `${mediaId}.shot-${s.index}`) })) },
     sourceSheetJpegBase64: await sourceSheet(deps, recipe),
   };

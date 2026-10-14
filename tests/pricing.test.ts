@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { run, settings } from "../pipeline/env.ts";
 import { falPrices, GenerationError, providerFromEnv, type VideoProvider } from "../pipeline/generate.ts";
-import { fetchOpenRouterVideoPrices, openRouterVideoProvider } from "../pipeline/openrouter-video.ts";
+import { fetchOpenRouterVideoPrices, openRouterVideoProvider, recastPieces } from "../pipeline/openrouter-video.ts";
 import { balance, type CreditConfig, creditsForUsd, grant } from "../server/credits.ts";
 import { openDb } from "../server/db.ts";
 import { authenticate } from "../server/keys.ts";
@@ -111,7 +111,89 @@ test("the OpenRouter video provider submits, polls the relative URL, downloads w
   }
 });
 
-test("the operator's environment picks the video provider; OpenRouter borrows fal's lip-sync when both keys are set", () => {
+test("a recast is edited in pieces of at most 15 s that end where the video already cuts", () => {
+  assert.deepEqual(recastPieces(20, [9.63]), [[0, 9.63], [9.63, 20]], "one seam, on the shot cut");
+  assert.deepEqual(recastPieces(12, [4, 8]), [[0, 12]], "short enough for one call");
+  assert.deepEqual(recastPieces(30, []), [[0, 15], [15, 30]], "an unbroken take is split at the limit");
+  assert.deepEqual(recastPieces(30, [9.6, 21.4, 29.7]), [[0, 9.6], [9.6, 21.4], [21.4, 30]], "a cut a breath from the end is not used");
+  assert.ok(recastPieces(29.4, [14.9]).every(([a, b]) => b - a >= 1 && b - a <= 15));
+});
+
+test("OpenRouter recasts with FLUX Video Edit: each piece sent as a video reference with the character described, joined over the source's sound", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "orrecast-"));
+  try {
+    const source = path.join(dir, "source.mp4");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=330:duration=20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source]);
+    const posts: Record<string, unknown>[] = [];
+    // The fake model hands back the piece it was sent, so the join runs on real video.
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/videos") && init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return Response.json({ id: `gen-${posts.length}`, polling_url: `/api/v1/videos/gen-${posts.length}`, status: "pending" }, { status: 202 });
+      }
+      const job = /\/api\/v1\/videos\/(gen-\d+)(\/content)?/.exec(url);
+      if (job && !job[2]) return Response.json({ id: job[1], status: "completed", usage: { cost: 0.3 } });
+      if (job) {
+        const sent = (posts[Number(job[1].slice(4)) - 1].input_references as { video_url: { url: string } }[])[0].video_url.url;
+        return new Response(Buffer.from(sent.slice(sent.indexOf(",") + 1), "base64"), { headers: { "content-type": "video/mp4" } });
+      }
+      if (url.endsWith("/api/v1/videos/models")) return Response.json({ data: [] });
+      throw new Error(`unexpected ${url}`);
+    }) as typeof fetch;
+    const provider = openRouterVideoProvider({ key: "sk-or", fetcher, pollMs: 1 });
+    assert.deepEqual([provider.recastModel, provider.recastPictures, provider.recastLipFix], ["black-forest-labs/flux-video-edit", false, false]);
+    const out = path.join(dir, "out.mp4");
+    const request = { video: { file: source, url: null }, people: [], prompt: "a fluffy cream plush mascot with two black dot eyes.", resolution: "768P" as const, lipFix: null, seconds: 20, cuts: [9.63] };
+    const result = await provider.recast!(request, out);
+    assert.equal(posts.length, 2, "two pieces, split on the shot cut");
+    for (const body of posts) {
+      assert.equal(body.model, "black-forest-labs/flux-video-edit");
+      const refs = body.input_references as { type: string; video_url: { url: string } }[];
+      assert.deepEqual([refs.length, refs[0].type, refs[0].video_url.url.slice(0, 22)], [1, "video_url", "data:video/mp4;base64,"]);
+      assert.match(String(body.prompt), /^Replace the person in this video with a fluffy cream plush mascot with two black dot eyes\. Keep their exact body motion/);
+      assert.equal(body.resolution, undefined, "Hailuo's settings are not sent to the edit model");
+    }
+    assert.equal((result as { costUsd: number }).costUsd, 0.6, "both pieces' cost");
+    const joined = await pcmLength(out);
+    assert.ok(Math.abs(joined - 20) < 0.15, `the joined recast keeps the source's length and sound (${joined} s of audio)`);
+    await assert.rejects(provider.recast!({ ...request, prompt: null }, out), (e: unknown) => e instanceof GenerationError && e.permanent, "no description, no recast");
+    await assert.rejects(provider.recast!({ ...request, lipFix: { file: source, url: null } }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /fal/.test(e.message));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a recast on an engine that cannot see photos needs a description of the new character", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "pricing-"));
+  try {
+    const provider = { name: "openrouter", model: "m", durations: [5], prices: { clip: 0.13, recast: { "768P": 0.03, "1080P": 0.03 } }, clip: async () => {}, recast: async () => {}, recastPictures: false, recastLipFix: false } as unknown as VideoProvider;
+    const studio = new Studio(openDb(dataDir), { dataDir, publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    const { apiKey } = studio.signup("recaster@example.com", "127.0.0.1");
+    const key = authenticate(studio.db, apiKey)!;
+    studio.acceptRights(key, studio.rights(key).version, "127.0.0.1");
+    const pic = path.join(dataDir, "p.jpg"), clip = path.join(dataDir, "v.mp4");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:size=320x240", "-frames:v", "1", pic]);
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=30:duration=6", "-pix_fmt", "yuv420p", clip]);
+    const image = addMedia(studio.db, dataDir, key.id, "upload", pic).ref, video = addMedia(studio.db, dataDir, key.id, "upload", clip).ref;
+    const consent = studio.consentToRecast(key, { video, version: (studio.studio(key).recast as { consent: { version: string } }).consent.version }, "127.0.0.1");
+    const plan = (prompt: string | null, lipFix = false) => ({ title: "t", aspect: "9:16", song: null, scenes: [{ prompt: "same video, new people", seconds: 6, cut: 6 }], recast: { video, start: 0, people: [{ name: "MUSE", image }], resolution: "768P", lipFix, sound: "none", prompt, consent: consent.version } });
+    assert.throws(() => studio.slopQuote(key, plan(null)), (e: unknown) => e instanceof StudioError && /describe the new character/.test(e.message));
+    assert.equal(studio.slopQuote(key, plan("a fluffy cream plush mascot")).job.credits, 27, "6 s at $0.03 x 1.5");
+    assert.equal(studio.studio(key).recast.pictures, false, "the page is told to ask for a description");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+/** Seconds of audio in a file (decoded with ffmpeg). */
+async function pcmLength(file: string): Promise<number> {
+  const raw = path.join(path.dirname(file), "len.pcm");
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", raw]);
+  return readFileSync(raw).length / 2 / 8000;
+}
+
+test("the operator's environment picks the video provider; OpenRouter borrows fal's lip-sync and recast when both keys are set", () => {
   const saved = { ...process.env };
   try {
     for (const k of ["STUDIO_FAL_KEY", "OPENROUTER_API_KEY", "STUDIO_VIDEO_PROVIDER", "STUDIO_VIDEO_PRICES"]) delete process.env[k];
@@ -125,7 +207,8 @@ test("the operator's environment picks the video provider; OpenRouter borrows fa
     process.env.STUDIO_VIDEO_PROVIDER = "openrouter";
     const both = providerFromEnv(quiet) as VideoProvider;
     assert.deepEqual([both.name, Boolean(both.lipSync), both.prices?.lipSync], ["openrouter", true, falPrices("768P").lipSync], "OpenRouter video, fal lip-sync and its price");
-    assert.deepEqual([Boolean(only.recast), Boolean(both.recast), both.prices?.recast, both.prices?.lipFix], [false, true, falPrices("768P").recast, 0.07], "recasting only through fal, at fal's prices");
+    assert.deepEqual([Boolean(only.recast), only.recastModel, only.recastPictures], [true, "black-forest-labs/flux-video-edit", false], "OpenRouter alone recasts with its video edit model, from a description");
+    assert.deepEqual([both.recastModel, both.recastPictures, both.prices?.recast, both.prices?.lipFix], ["minimax/h3-max/recast", true, falPrices("768P").recast, 0.07], "with fal too, fal's recast model sees the photos, at fal's prices");
   } finally {
     process.env = saved;
   }

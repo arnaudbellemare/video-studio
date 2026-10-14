@@ -44,9 +44,10 @@ export type CastMember = { name: string; image: string; kind?: CastKind };
  * photo each, in the order they appear from left to right). `start`: where the recast part starts in the video;
  * its length is the plan's one scene's `seconds` (5–30). `sound`: the reel plays the video's own sound, or a new
  * song (mouths follow the original sound unless `lipFix` re-syncs them). `consent`: the consent version the
- * person ticked for this video on the studio page.
+ * person ticked for this video on the studio page. `cuts`: where the source's shots cut inside the recast part
+ * (seconds from `start`), so engines that edit it in pieces split where the video already cuts.
  */
-export type RecastSpec = { video: string; start: number; people: { name: string; image: string }[]; resolution: RecastResolution; lipFix: boolean; sound: "source" | "song" | "none"; prompt: string | null; consent: string };
+export type RecastSpec = { video: string; start: number; people: { name: string; image: string }[]; resolution: RecastResolution; lipFix: boolean; sound: "source" | "song" | "none"; prompt: string | null; consent: string; cuts?: number[] };
 export const RECAST_SECONDS = { min: 5, max: 30 } as const;
 export const MAX_RECAST_PEOPLE = 4;
 /** `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`. */
@@ -164,6 +165,7 @@ const planSchema = z.object({
     sound: z.enum(["source", "song", "none"]),
     prompt: z.string().trim().max(600).nullable(),
     consent: z.string(),
+    cuts: z.array(z.number().min(0).max(RECAST_SECONDS.max)).max(60).optional(),
   }).strict().optional(),
 }).strict();
 
@@ -357,6 +359,8 @@ export class SlopJobs {
     if (this.deps.provider && !this.deps.provider.recast) fail("recasting is not available on this server");
     if (recast.sound === "none" ? plan.song !== null : !plan.song) fail("recast.sound: \"source\" and \"song\" need the plan's song (the video's own sound, or the new song); \"none\" has no song");
     if (recast.lipFix && recast.sound === "none") fail("recast.lipFix: mouths need a sound to follow");
+    if (recast.lipFix && this.deps.provider?.recastLipFix === false) fail("recast.lipFix: lip-fix needs the fal video model on this server");
+    if (this.deps.provider?.recastPictures === false && (recast.prompt ?? "").length < 10) fail("recast.prompt: this server's recast model cannot see photos, so describe the new character in a sentence");
     if (plan.songStart === undefined ? plan.song !== null : plan.song === null) fail("songStart: give it exactly when the plan has a song");
     if (recast.consent !== RECAST_CONSENT_VERSION || !recastConsented(this.deps.db, key, (video as { id: string }).id)) {
       throw new SlopError(428, "recast_consent_required", "the person must tick the recast consent for this video on the studio page first", { version: RECAST_CONSENT_VERSION, video: recast.video });
@@ -731,7 +735,7 @@ export class SlopJobs {
         people.push({ file, url: link(`person-${k}`) });
       }
       const prompt = [recast.prompt, extra.change ? `Change for this take: ${extra.change}` : null].filter(Boolean).join("\n") || null;
-      const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null };
+      const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null, seconds: scene.seconds, cuts: recast.cuts ?? [] };
       const recastRun = provider.recast;
       // The reel's sound is the video's own (or the lip-fixed song): sync repair measures the recast clip against it.
       if (recast.sound === "source" && !extra.lipSync) await slice();

@@ -71,6 +71,9 @@ export type RecastRequest = {
   resolution: RecastResolution;
   /** When set, mouths are re-synced to this audio after recasting (the source's sound, or a new song's slice). */
   lipFix: { file: string; url: string | null } | null;
+  /** Length of the trimmed video, and where its shots cut (seconds from its start), for engines that edit it in pieces. */
+  seconds: number;
+  cuts: number[];
 };
 
 /**
@@ -105,6 +108,10 @@ export type VideoProvider = {
   recastModel?: string;
   /** The same video with new people (same motion, camera and sound), optionally lip-fixed, written to `outFile`. */
   recast?: (request: RecastRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
+  /** False when the recast model cannot see photos: the new character comes from the prompt's description alone. */
+  recastPictures?: boolean;
+  /** False when this server cannot lip-fix a recast. */
+  recastLipFix?: boolean;
 };
 
 export class GenerationError extends Error {
@@ -247,8 +254,9 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
 /**
  * The video provider from the operator's environment:
  *   STUDIO_VIDEO_PROVIDER=fal|openrouter (default: fal when STUDIO_FAL_KEY is set, else OpenRouter when OPENROUTER_API_KEY is)
- * OpenRouter documents no audio input for Hailuo 3 and has no recast model, so lip-sync, singing cast scenes
- * and recasting come from fal when its key is also set, and are refused at the quote otherwise.
+ * OpenRouter documents no audio input for Hailuo 3, so lip-sync and singing cast scenes come from fal when its key
+ * is also set, and are refused at the quote otherwise. Recasting uses fal's recast model when fal is set, else
+ * OpenRouter's FLUX Video Edit (prompt-described character, no photos, no lip-fix).
  */
 export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
   const falKey = process.env.STUDIO_FAL_KEY;
@@ -256,8 +264,9 @@ export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
   const fal = falKey ? falProvider({ key: falKey, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, recastModel: process.env.STUDIO_FAL_RECAST_MODEL || undefined, lipFixModel: process.env.STUDIO_FAL_LIPFIX_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher }) : null;
   const choice = process.env.STUDIO_VIDEO_PROVIDER ?? (fal ? "fal" : orKey ? "openrouter" : "none");
   if (choice === "openrouter" && orKey) {
-    const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, fetcher });
-    return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, recast: fal.recast, recastModel: fal.recastModel, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync, recast: fal.prices?.recast, lipFix: fal.prices?.lipFix } } : or;
+    const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, recastModel: process.env.STUDIO_OPENROUTER_RECAST_MODEL || undefined, fetcher });
+    // With a fal key, recasting uses fal's model made for it (it sees the photos and can lip-fix); otherwise OpenRouter's video edit.
+    return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, recast: fal.recast, recastModel: fal.recastModel, recastPictures: true, recastLipFix: true, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync, recast: fal.prices?.recast, lipFix: fal.prices?.lipFix } } : or;
   }
   return choice === "fal" ? fal : null;
 }
