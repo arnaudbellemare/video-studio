@@ -209,6 +209,25 @@ test("a recast on an engine that cannot see photos needs a description of the ne
   }
 });
 
+test("a cast sings through the reference model on a server with no lip-sync model; a lone picture cannot", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "pricing-"));
+  try {
+    const provider = { name: "openrouter", model: "m", durations: [5, 6], prices: { clip: 0.13, reference: 0.13 }, clip: async () => {}, reference: async () => {}, referenceAudio: true } as unknown as VideoProvider;
+    const studio = new Studio(openDb(dataDir), { dataDir, publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    const { apiKey } = studio.signup("singer@example.com", "127.0.0.1");
+    const key = authenticate(studio.db, apiKey)!;
+    const pic = path.join(dataDir, "p.jpg"), song = path.join(dataDir, "s.wav");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:size=320x240", "-frames:v", "1", pic]);
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=duration=8", song]);
+    const image = addMedia(studio.db, dataDir, key.id, "upload", pic).ref, audio = addMedia(studio.db, dataDir, key.id, "upload", song).ref;
+    const plan = (scene: Record<string, unknown>) => ({ title: "t", aspect: "9:16", song: audio, cast: [{ name: "MUSE", image }], scenes: [{ prompt: "MUSE sings", seconds: 6, lipSync: true, ...scene }] });
+    assert.equal(studio.slopQuote(key, plan({ with: ["MUSE"] })).job.status, "quoted", "the cast sings with its song slice as Audio 1");
+    assert.throws(() => studio.slopQuote(key, plan({ image })), (e: unknown) => e instanceof StudioError && /lip-sync is not available/.test(e.message), "a picture alone needs the lip-sync model");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 /** Seconds of audio in a file (decoded with ffmpeg). */
 async function pcmLength(file: string): Promise<number> {
   const raw = path.join(path.dirname(file), "len.pcm");

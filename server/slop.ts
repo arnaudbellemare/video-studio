@@ -401,7 +401,8 @@ export class SlopJobs {
     }
     if (plan.scenes.some((s) => s.lipSync)) {
       if (!plan.song) throw new SlopError(400, "invalid_plan", "lip-synced scenes need a song to sing");
-      if (this.deps.provider && !this.deps.provider.lipSync) throw new SlopError(400, "invalid_plan", "lip-sync is not available on this server");
+      // A singing picture needs the lip-sync model; a singing cast sings through the reference model (checked above).
+      if (this.deps.provider && !this.deps.provider.lipSync && plan.scenes.some((sc) => sc.lipSync && !sc.with?.length)) throw new SlopError(400, "invalid_plan", "lip-sync is not available on this server");
     }
   }
 
@@ -447,7 +448,7 @@ export class SlopJobs {
       if (!this.deps.provider.recast) throw new SlopError(400, "invalid_request", "recasting is not available on this server");
       if (lipSync && !plan.song) throw new SlopError(400, "invalid_request", "lip-fix needs a sound for mouths to follow");
     } else {
-      if (lipSync && (!plan.song || !this.deps.provider.lipSync)) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
+      if (lipSync && (!plan.song || (!this.deps.provider.lipSync && !scene.with?.length))) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
       if (lipSync && scene.with?.length && this.deps.provider.referenceAudio === false) throw new SlopError(400, "invalid_request", "a cast cannot sing on this server (its video model takes no audio)");
       if (lipSync && scene.with?.length && this.deps.provider.referenceAudioNeedsLinks && !this.deps.publicLinks) throw new SlopError(400, "invalid_request", "a cast sings here only when the studio has a public https address");
     }
