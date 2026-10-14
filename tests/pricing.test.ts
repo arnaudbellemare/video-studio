@@ -125,7 +125,9 @@ test("OpenRouter recasts with FLUX Video Edit: each piece sent as a video refere
     const source = path.join(dir, "source.mp4");
     await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=270x480:rate=30:duration=20", "-f", "lavfi", "-i", "sine=frequency=330:duration=20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", source]);
     const posts: Record<string, unknown>[] = [];
-    // The fake model hands back the piece it was sent, so the join runs on real video.
+    // Pieces are published as https links (here, a map); the fake model hands back the piece behind the link.
+    const published = new Map<string, Buffer>();
+    const publish = (file: string, name: string) => { const url = `https://studio.test/${name}`; published.set(url, readFileSync(file)); return url; };
     const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/api/v1/videos") && init?.method === "POST") {
@@ -136,21 +138,22 @@ test("OpenRouter recasts with FLUX Video Edit: each piece sent as a video refere
       if (job && !job[2]) return Response.json({ id: job[1], status: "completed", usage: { cost: 0.3 } });
       if (job) {
         const sent = (posts[Number(job[1].slice(4)) - 1].input_references as { video_url: { url: string } }[])[0].video_url.url;
-        return new Response(Buffer.from(sent.slice(sent.indexOf(",") + 1), "base64"), { headers: { "content-type": "video/mp4" } });
+        return new Response(new Uint8Array(published.get(sent) as Buffer), { headers: { "content-type": "video/mp4" } });
       }
       if (url.endsWith("/api/v1/videos/models")) return Response.json({ data: [] });
       throw new Error(`unexpected ${url}`);
     }) as typeof fetch;
     const provider = openRouterVideoProvider({ key: "sk-or", fetcher, pollMs: 1 });
-    assert.deepEqual([provider.recastModel, provider.recastPictures, provider.recastLipFix], ["black-forest-labs/flux-video-edit", false, false]);
+    assert.deepEqual([provider.recastModel, provider.recastPictures, provider.recastLipFix, provider.recastNeedsLinks], ["black-forest-labs/flux-video-edit", false, false, true]);
     const out = path.join(dir, "out.mp4");
-    const request = { video: { file: source, url: null }, people: [], prompt: "a fluffy cream plush mascot with two black dot eyes.", resolution: "768P" as const, lipFix: null, seconds: 20, cuts: [9.63] };
+    const request = { video: { file: source, url: null }, people: [], prompt: "a fluffy cream plush mascot with two black dot eyes.", resolution: "768P" as const, lipFix: null, seconds: 20, cuts: [9.63], publish };
     const result = await provider.recast!(request, out);
     assert.equal(posts.length, 2, "two pieces, split on the shot cut");
     for (const body of posts) {
       assert.equal(body.model, "black-forest-labs/flux-video-edit");
       const refs = body.input_references as { type: string; video_url: { url: string } }[];
-      assert.deepEqual([refs.length, refs[0].type, refs[0].video_url.url.slice(0, 22)], [1, "video_url", "data:video/mp4;base64,"]);
+      assert.deepEqual([refs.length, refs[0].type], [1, "video_url"]);
+      assert.match(refs[0].video_url.url, /^https:\/\/studio\.test\/recast-piece-\d\.mp4$/, "OpenRouter only takes https links for video");
       assert.match(String(body.prompt), /^Replace the person in this video with a fluffy cream plush mascot with two black dot eyes\. Keep their exact body motion/);
       assert.equal(body.resolution, undefined, "Hailuo's settings are not sent to the edit model");
     }
@@ -158,6 +161,7 @@ test("OpenRouter recasts with FLUX Video Edit: each piece sent as a video refere
     const joined = await pcmLength(out);
     assert.ok(Math.abs(joined - 20) < 0.15, `the joined recast keeps the source's length and sound (${joined} s of audio)`);
     await assert.rejects(provider.recast!({ ...request, prompt: null }, out), (e: unknown) => e instanceof GenerationError && e.permanent, "no description, no recast");
+    await assert.rejects(provider.recast!({ ...request, publish: () => null }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /https/.test(e.message), "no public link, no submit");
     await assert.rejects(provider.recast!({ ...request, lipFix: { file: source, url: null } }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /fal/.test(e.message));
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -181,6 +185,10 @@ test("a recast on an engine that cannot see photos needs a description of the ne
     assert.throws(() => studio.slopQuote(key, plan(null)), (e: unknown) => e instanceof StudioError && /describe the new character/.test(e.message));
     assert.equal(studio.slopQuote(key, plan("a fluffy cream plush mascot")).job.credits, 27, "6 s at $0.03 x 1.5");
     assert.equal(studio.studio(key).recast.pictures, false, "the page is told to ask for a description");
+    // An engine that fetches the video by link cannot work from a studio with no public https address: refused before any spend.
+    (provider as { recastNeedsLinks?: boolean }).recastNeedsLinks = true;
+    assert.throws(() => studio.slopQuote(key, plan("a fluffy cream plush mascot")), (e: unknown) => e instanceof StudioError && /public https address/.test(e.message));
+    assert.equal(studio.studio(key).recast.available, false);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

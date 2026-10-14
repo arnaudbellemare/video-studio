@@ -993,8 +993,8 @@ export class Studio {
       chat: { available: talk.available, reason: talk.reason, model: this.chatConfig.model },
       takeframe: { available: Boolean(this.options.takeframeUrl) },
       recast: {
-        available: Boolean(provider?.recast),
-        reason: provider?.recast ? null : "Recasting needs a video model on this server.",
+        available: Boolean(provider?.recast) && !(provider?.recastNeedsLinks && !this.slop.deps.publicLinks),
+        reason: !provider?.recast ? "Recasting needs a video model on this server." : provider.recastNeedsLinks && !this.slop.deps.publicLinks ? "Recasting here needs the studio on a public https address, or a fal key." : null,
         // Whether the recast model sees the photos (or works from a description) and can lip-fix.
         pictures: provider?.recastPictures !== false,
         lipFix: provider?.recastLipFix !== false,

@@ -124,6 +124,8 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
     recastModel,
     recastPictures: false,
     recastLipFix: false,
+    // OpenRouter takes the video only as an https link (a data URI is refused at submit).
+    recastNeedsLinks: true,
     recast: async (request, outFile, signal) => {
       if (request.lipFix) throw new GenerationError("lip-fix needs the fal video model on this server", true);
       if (!request.prompt) throw new GenerationError("describe the new character: this video edit model cannot see photos", true);
@@ -138,8 +140,10 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
           // H.264 at no more than 720p (the model downscales anything larger), sound kept for its own reference.
           const piece = path.join(work, `piece-${k}.mp4`);
           await ff(["-ss", from.toFixed(3), "-i", request.video.file, "-t", (to - from).toFixed(3), "-vf", "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", piece]);
+          const url = request.publish?.(piece, `recast-piece-${k}.mp4`) ?? null;
+          if (!url) throw new GenerationError("OpenRouter fetches the video from an https link, and this studio has no public https address (STUDIO_PUBLIC_URL)", true);
           const out = path.join(work, `edited-${k}.mp4`);
-          const result = await generate({ prompt, input_references: [{ type: "video_url", video_url: { url: `data:video/mp4;base64,${(await readFile(piece)).toString("base64")}` } }] }, out, signal, recastModel);
+          const result = await generate({ prompt, input_references: [{ type: "video_url", video_url: { url } }] }, out, signal, recastModel);
           cost = cost !== null && typeof result.costUsd === "number" ? cost + result.costUsd : null;
           edited.push(out);
         }

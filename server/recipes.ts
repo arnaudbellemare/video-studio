@@ -19,7 +19,7 @@ import { extractAudio, nearestAspect, readVideo, shotStills } from "../pipeline/
 import type { ApiKey } from "./keys.ts";
 import { addMedia, getMedia, resolveMedia } from "./library.ts";
 import { type PlanDeps, sceneBuilder, singingOn, songFile, storyboard } from "./reelplan.ts";
-import { type CastMember, MAX_RECAST_PEOPLE, MAX_SCENES, RECAST_SECONDS, type SlopPlan, SlopError } from "./slop.ts";
+import { type CastMember, MAX_RECAST_PEOPLE, MAX_SCENES, RECAST_NEEDS_LINKS, RECAST_SECONDS, type SlopPlan, SlopError } from "./slop.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
 /** Shorter shots are merged into a neighbour: every generated clip is at least 5 s, so very fast cutting costs a lot for little. */
@@ -315,6 +315,7 @@ export async function planRecast(deps: PlanDeps & { signedUrl: (kind: "recipe", 
   }
   const provider = deps.slop.deps.provider;
   if (provider && !provider.recast) throw new SlopError(400, "invalid_request", "recasting is not available on this server");
+  if (provider?.recastNeedsLinks && !deps.slop.deps.publicLinks) throw new SlopError(400, "invalid_request", RECAST_NEEDS_LINKS);
   const recipe = await recipeFor(deps, key, video);
   const start = round(parsed.data.start ?? 0);
   const room = Math.floor(recipe.duration - start + 1e-6);

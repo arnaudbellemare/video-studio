@@ -4,7 +4,7 @@
 // the clips are cut together over the song, and the clips also land in the customer's
 // media library. A failed job refunds what it did not deliver.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
@@ -49,6 +49,7 @@ export type CastMember = { name: string; image: string; kind?: CastKind };
  */
 export type RecastSpec = { video: string; start: number; people: { name: string; image: string }[]; resolution: RecastResolution; lipFix: boolean; sound: "source" | "song" | "none"; prompt: string | null; consent: string; cuts?: number[] };
 export const RECAST_SECONDS = { min: 5, max: 30 } as const;
+export const RECAST_NEEDS_LINKS = "recasting here sends the video to the model as a link, so the studio must run at a public https address (STUDIO_PUBLIC_URL); add a fal key to recast without one";
 export const MAX_RECAST_PEOPLE = 4;
 /** `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`. */
 export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec };
@@ -360,6 +361,7 @@ export class SlopJobs {
     if (recast.sound === "none" ? plan.song !== null : !plan.song) fail("recast.sound: \"source\" and \"song\" need the plan's song (the video's own sound, or the new song); \"none\" has no song");
     if (recast.lipFix && recast.sound === "none") fail("recast.lipFix: mouths need a sound to follow");
     if (recast.lipFix && this.deps.provider?.recastLipFix === false) fail("recast.lipFix: lip-fix needs the fal video model on this server");
+    if (this.deps.provider?.recastNeedsLinks && !this.deps.publicLinks) fail(RECAST_NEEDS_LINKS);
     if (this.deps.provider?.recastPictures === false && (recast.prompt ?? "").length < 10) fail("recast.prompt: this server's recast model cannot see photos, so describe the new character in a sentence");
     if (plan.songStart === undefined ? plan.song !== null : plan.song === null) fail("songStart: give it exactly when the plan has a song");
     if (recast.consent !== RECAST_CONSENT_VERSION || !recastConsented(this.deps.db, key, (video as { id: string }).id)) {
@@ -514,11 +516,11 @@ export class SlopJobs {
       const file = path.join(this.jobDir(t[1]), takeFile(Number(t[2]), Number(t[3])));
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d)$/.exec(id);
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d|recast-piece-\d{1,2})$/.exec(id);
     if (!m) return null;
     const [, job, part] = m;
     const audio = part.startsWith("audio-");
-    const movie = part === "video" || part === "cut" || part === "source";
+    const movie = part === "video" || part === "cut" || part === "source" || part.startsWith("recast-piece-");
     const file = path.join(this.jobDir(job), movie ? `${part}.mp4` : part === "poster" ? "poster.jpg" : audio ? `${part}.wav` : `${part}.jpg`);
     if (!existsSync(file)) return null;
     return { file, type: movie ? "video/mp4" : audio ? "audio/wav" : "image/jpeg", name: `${job}${part === "video" ? "" : `-${part}`}.${movie ? "mp4" : audio ? "wav" : "jpg"}` };
@@ -735,7 +737,13 @@ export class SlopJobs {
         people.push({ file, url: link(`person-${k}`) });
       }
       const prompt = [recast.prompt, extra.change ? `Change for this take: ${extra.change}` : null].filter(Boolean).join("\n") || null;
-      const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null, seconds: scene.seconds, cuts: recast.cuts ?? [] };
+      // Pieces an engine cuts are copied next to the reel's files and served from the studio's signed links.
+      const publish = (file: string, name: string) => {
+        if (!this.deps.publicLinks || !/^recast-piece-\d{1,2}\.mp4$/.test(name)) return null;
+        copyFileSync(file, path.join(dir, name));
+        return link(name.replace(/\.mp4$/, ""));
+      };
+      const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null, seconds: scene.seconds, cuts: recast.cuts ?? [], publish };
       const recastRun = provider.recast;
       // The reel's sound is the video's own (or the lip-fixed song): sync repair measures the recast clip against it.
       if (recast.sound === "source" && !extra.lipSync) await slice();

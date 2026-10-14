@@ -74,6 +74,8 @@ export type RecastRequest = {
   /** Length of the trimmed video, and where its shots cut (seconds from its start), for engines that edit it in pieces. */
   seconds: number;
   cuts: number[];
+  /** Puts a file the engine made (a piece of the video) where the model can fetch it: its public https link, or null when there is none. */
+  publish?: (file: string, name: string) => string | null;
 };
 
 /**
@@ -112,6 +114,8 @@ export type VideoProvider = {
   recastPictures?: boolean;
   /** False when this server cannot lip-fix a recast. */
   recastLipFix?: boolean;
+  /** True when the recast model fetches the video itself, so the studio needs a public https address. */
+  recastNeedsLinks?: boolean;
 };
 
 export class GenerationError extends Error {
