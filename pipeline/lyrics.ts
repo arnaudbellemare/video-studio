@@ -17,7 +17,10 @@ export async function transcribe(file: string): Promise<LyricWord[] | null> {
   try {
     const wav = path.join(work, "song.wav");
     await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-t", "600", "-i", file, "-vn", "-ac", "1", "-ar", "16000", wav]);
-    const heard = JSON.parse(await run(asrBin, [wav])) as { words?: { text: string; start: number; end: number }[] };
+    // The recogniser prints one JSON line. Core ML's runtime can print diagnostics to the same stdout after it
+    // (flushed at exit, e.g. when several runs race on the compiled-model cache), so only the first line is read.
+    const out = await run(asrBin, [wav]);
+    const heard = JSON.parse(out.slice(0, out.indexOf("\n") + 1 || undefined)) as { words?: { text: string; start: number; end: number }[] };
     return (heard.words ?? [])
       .filter((w) => typeof w.text === "string" && w.text.trim() && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end >= w.start)
       .map((w) => ({ text: w.text.trim(), start: Math.round(w.start * 1000) / 1000, end: Math.round(w.end * 1000) / 1000 }));

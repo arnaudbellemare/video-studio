@@ -4,7 +4,8 @@ import Foundation
 
 /// studio-asr <media-file> [--model-dir DIR]
 ///
-/// Prints one JSON object: {"text", "duration", "words": [{"text", "start", "end", "confidence"}]}.
+/// Prints one JSON object on one line: {"text", "duration", "words": [{"text", "start", "end", "confidence"}]}.
+/// Nothing else is written to stdout; the speech runtime's own messages are sent to stderr.
 /// Accepts any audio or video file AVFoundation can read. Errors go to stderr with exit code 1.
 
 struct Word: Encodable {
@@ -105,6 +106,11 @@ func mergeWords(_ timings: [TokenTiming]) -> [Word] {
 @main
 enum StudioASRMain {
     static func main() async {
+        // Core ML's runtime prints diagnostics to stdout (e.g. when several runs race on the compiled-model
+        // cache), buffered and flushed at exit. Keep the real stdout for the JSON line alone and send
+        // anything else written to it to stderr.
+        let jsonOut = FileHandle(fileDescriptor: dup(STDOUT_FILENO), closeOnDealloc: true)
+        dup2(STDERR_FILENO, STDOUT_FILENO)
         do {
             var arguments = Array(CommandLine.arguments.dropFirst())
             var modelDirectory: URL?
@@ -129,8 +135,7 @@ enum StudioASRMain {
             )
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
-            FileHandle.standardOutput.write(try encoder.encode(output))
-            FileHandle.standardOutput.write(Data("\n".utf8))
+            jsonOut.write(try encoder.encode(output) + Data("\n".utf8))
         } catch {
             FileHandle.standardError.write(Data("studio-asr: \(error.localizedDescription)\n".utf8))
             exit(1)

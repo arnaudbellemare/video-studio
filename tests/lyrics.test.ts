@@ -2,7 +2,7 @@
 // on-device recogniser and macOS `say`) a real transcription with times.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -45,6 +45,42 @@ test("the on-device recogniser hears the words and when they are sung", { skip: 
     assert.ok(heard && heard.length >= 6, JSON.stringify(heard));
     const neon = heard.find((w) => w.text.toLowerCase().startsWith("neon"));
     assert.ok(neon && neon.start > 1.5 && neon.end > neon.start, `"neon" heard after the 1.5 s of silence: ${JSON.stringify(neon)}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Core ML's runtime (E5RT) prints cache-race diagnostics into libc's buffered stdout, flushed at exit after the JSON line.
+const E5RT_TRAILER = "E5RT encountered an STL exception. msg = filesystem error: in rename: Directory not empty [\\\"/tmp/a.bundle\\\"].";
+
+test("a transcript is read from the recogniser's JSON line even when the runtime prints after it", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "lyrics-"));
+  const saved = process.env.STUDIO_ASR_BIN;
+  try {
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1", path.join(dir, "quiet.wav")]);
+    const json = JSON.stringify({ text: "neon light", duration: 1, words: [{ text: "neon", start: 0.2, end: 0.5, confidence: 1 }, { text: "light", start: 0.6, end: 0.9, confidence: 1 }] });
+    const fake = path.join(dir, "fake-asr.sh");
+    await writeFile(fake, `#!/bin/sh\nprintf '%s\\n%s' '${json}' '${E5RT_TRAILER}'\n`);
+    await chmod(fake, 0o755);
+    process.env.STUDIO_ASR_BIN = fake;
+    assert.deepEqual(await transcribe(path.join(dir, "quiet.wav")), [{ text: "neon", start: 0.2, end: 0.5 }, { text: "light", start: 0.6, end: 0.9 }]);
+  } finally {
+    if (saved === undefined) delete process.env.STUDIO_ASR_BIN; else process.env.STUDIO_ASR_BIN = saved;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the recogniser's stdout holds only its JSON line, even when several run at once", { skip: settings().asrBin && haveSay ? false : "needs the on-device recogniser (scripts/build-asr.sh) and macOS say", timeout: 300_000 }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "lyrics-"));
+  try {
+    execFileSync("say", ["-o", path.join(dir, "line.aiff"), "dancing in the neon light"]);
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", path.join(dir, "line.aiff"), "-ac", "1", "-ar", "16000", path.join(dir, "line.wav")]);
+    // Concurrent runs race on the compiled-model cache, which is what makes the runtime complain.
+    const outs = await Promise.all(Array.from({ length: 3 }, () => run(settings().asrBin as string, [path.join(dir, "line.wav")])));
+    for (const out of outs) {
+      assert.equal(out.endsWith("\n") && out.indexOf("\n") === out.length - 1, true, `one line on stdout, got: ${JSON.stringify(out.slice(-200))}`);
+      assert.ok(Array.isArray((JSON.parse(out) as { words: unknown[] }).words));
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
