@@ -16,7 +16,7 @@ import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, recastConsented } from "./
 import { extractAudio, nearestAspect, readVideo, shotStills } from "../pipeline/videoread.ts";
 import type { ApiKey } from "./keys.ts";
 import { addMedia, getMedia, resolveMedia } from "./library.ts";
-import { type PlanDeps, sceneBuilder, songFile, storyboard } from "./reelplan.ts";
+import { type PlanDeps, sceneBuilder, singingOn, songFile, storyboard } from "./reelplan.ts";
 import { type CastMember, MAX_RECAST_PEOPLE, MAX_SCENES, RECAST_SECONDS, type SlopPlan, SlopError } from "./slop.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -235,7 +235,7 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
     bpm = recipe.audio?.bpm;
   }
 
-  const build = sceneBuilder(pictures, cast as CastMember[], details);
+  const build = sceneBuilder(pictures, cast as CastMember[], details, singingOn(deps.slop.deps.provider));
   let at = songStart ?? 0;
   const scenes = parts.map((p, i) => {
     const cut = cuts[i];

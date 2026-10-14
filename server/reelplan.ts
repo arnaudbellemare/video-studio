@@ -9,7 +9,7 @@ import { z } from "zod";
 import { analyzeSong, bestWindow, pacedScenes, type ShotRole, type SongProfile, VOCAL_THRESHOLD } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { cachedLyrics, lyricsFor } from "./lyrics.ts";
-import { ASPECTS, type Aspect, prepareStill, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
+import { ASPECTS, type Aspect, prepareStill, DEFAULT_DURATIONS, type VideoProvider } from "../pipeline/generate.ts";
 import type { ApiKey } from "./keys.ts";
 import { getMedia, resolveMedia } from "./library.ts";
 import { type CastMember, MAX_SCENE_REFERENCES, MAX_SCENES, type SlopJobs, type SlopPlan, SlopError } from "./slop.ts";
@@ -80,12 +80,21 @@ function summary(profile: SongProfile, seconds?: number): SongSummary {
 
 export type PlanDeps = { slop: SlopJobs; dataDir: string };
 
+/** Who can sing on this server: a lone picture needs a lip-sync model; a cast needs a reference model that takes audio. */
+export type Singing = { picture: boolean; cast: boolean };
+export function singingOn(provider: VideoProvider | null): Singing {
+  // With no video model a plan is only quoted, and quotes allow both.
+  if (!provider) return { picture: true, cast: true };
+  return { picture: Boolean(provider.lipSync), cast: Boolean(provider.reference) && provider.referenceAudio !== false };
+}
+
 /**
  * Builds plan scenes from pictures and/or a cast: each scene takes the next picture (start frame,
  * or with a cast its setting), the cast that fits in the free reference budget, a singer for
  * singing scenes, and a starter prompt from `direction` with the names in place of "the subject".
+ * Singing is only suggested where `singing` says this server can do it, so the plan always quotes.
  */
-export function sceneBuilder(pictures: string[], cast: CastMember[], vibe: string) {
+export function sceneBuilder(pictures: string[], cast: CastMember[], vibe: string, singing: Singing = { picture: true, cast: true }) {
   // Characters first, styles last, so the people are always in.
   const named = cast.filter((c) => (c.kind ?? "character") !== "style").concat(cast.filter((c) => c.kind === "style"));
   const singer = cast.find((c) => (c.kind ?? "character") === "character")?.name;
@@ -96,7 +105,7 @@ export function sceneBuilder(pictures: string[], cast: CastMember[], vibe: strin
   };
   return (i: number, seconds: number, direction: string, lipSync: boolean, cut?: number) => {
     const names = cast.length ? castFor() : [];
-    const sings = lipSync && (names.length ? Boolean(singer) : pictures.length > 0);
+    const sings = lipSync && (names.length ? Boolean(singer) && singing.cast : pictures.length > 0 && singing.picture);
     const base = sings ? "Close-up of the subject singing straight to the camera." : direction;
     const namedDirection = base.replaceAll("the subject", who(names));
     // Directions that never mention the subject still say who is in frame, so the names bind.
@@ -151,7 +160,7 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
     if (!item || item.kind !== "image") throw new SlopError(400, "invalid_request", `${ref} is not one of your pictures`);
   }
   const durations = deps.slop.deps.provider?.durations ?? DEFAULT_DURATIONS;
-  const build = sceneBuilder(pictures, cast as CastMember[], vibe);
+  const build = sceneBuilder(pictures, cast as CastMember[], vibe, singingOn(deps.slop.deps.provider));
   const sceneFor = (i: number, seconds: number, role: ShotRole | "scene", lipSync: boolean, cut?: number) =>
     build(i, seconds, role === "scene" ? "A lively shot of the subject, the camera moving with the music." : DIRECTION[role], lipSync, cut);
   const profile = song ? await analyzeSong(songFile(deps, key, song)) : null;

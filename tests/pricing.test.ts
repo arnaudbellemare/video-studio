@@ -15,6 +15,7 @@ import { openDb } from "../server/db.ts";
 import { authenticate } from "../server/keys.ts";
 import { addMedia } from "../server/library.ts";
 import { recastCredits, sceneCredits } from "../server/pricing.ts";
+import { sceneBuilder, singingOn } from "../server/reelplan.ts";
 import { Studio, StudioError } from "../server/service.ts";
 
 const config: CreditConfig = { packs: [], perSecond: 25, centsPerCredit: 1, multiplier: 1.5 };
@@ -35,6 +36,20 @@ test("a recast costs the recast model's price at its resolution, plus lip-fix wh
   assert.equal(recastCredits({ seconds: 10, resolution: "1080P" }, fal, config), 675, "10 s at 1080P: $4.50 x 1.5");
   assert.equal(recastCredits({ seconds: 10, resolution: "1080P", lipFix: true }, fal, config), 780, "plus lip-fix: $0.70 x 1.5");
   assert.equal(recastCredits({ seconds: 30, resolution: "768P" }, fal, config), 1350, "the longest recast");
+});
+
+test("plans only suggest singing the server can make, so a vocal part on OpenRouter gets a shot instead", () => {
+  const openrouterOnly = { name: "openrouter", model: "m", durations: [5], clip: async () => {}, reference: async () => {}, referenceAudio: false } as unknown as VideoProvider;
+  const withFal = { ...openrouterOnly, lipSync: async () => {} } as unknown as VideoProvider;
+  assert.deepEqual(singingOn(openrouterOnly), { picture: false, cast: false });
+  assert.deepEqual(singingOn(withFal), { picture: true, cast: false }, "fal lip-sync for pictures; the cast still cannot sing");
+  assert.deepEqual(singingOn(null), { picture: true, cast: true }, "a planning-only server quotes either");
+  const cast = [{ name: "MUSE", image: "media:med_0000000000000001" }];
+  const muse = sceneBuilder([], cast, "at a festival", singingOn(openrouterOnly))(0, 5, "MUSE dances, the camera circling.", true, 4);
+  assert.deepEqual([muse.lipSync, muse.singer, muse.prompt], [undefined, undefined, "MUSE dances, the camera circling. at a festival"], "a vocal part becomes a shot");
+  const picture = sceneBuilder(["media:med_0000000000000002"], [], "", singingOn(openrouterOnly))(0, 5, "The subject jumps.", true);
+  assert.equal(picture.lipSync, undefined);
+  assert.equal(sceneBuilder(["media:med_0000000000000002"], [], "", singingOn(withFal))(0, 5, "The subject jumps.", true).lipSync, true, "with a lip-sync model it still sings");
 });
 
 test("the multiplier never lets customers pay less than the model costs", () => {
