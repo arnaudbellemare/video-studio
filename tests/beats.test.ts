@@ -51,6 +51,43 @@ test("the grid holds over a three-minute song at an awkward tempo", () => {
   assert.ok(late.length > 10 && late.every((t) => nearest(t, loop.beats) < 0.03), "no drift by the end of the song");
 });
 
+/**
+ * Amapiano-style: a shaker and a chord stab on every beat, a long, loud log-drum bass every 1.5
+ * beats (a dotted ostinato), over a busy bed. The bass alone repeats at 2/3 of the tempo. The bed is
+ * set so the onsets stand out about as much as in a loudly mastered remix (spikiness ≈ 4.3).
+ */
+function dottedBass({ bpm, seconds, offset, rate = ANALYSIS_RATE }: { bpm: number; seconds: number; offset: number; rate?: number }): { samples: Float32Array; beats: number[] } {
+  const samples = new Float32Array(Math.round(seconds * rate));
+  let seed = 11;
+  const noise = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) * 2 - 1;
+  for (let i = 0; i < samples.length; i += 1) samples[i] = 0.03 * noise() + 0.05 * Math.sin((2 * Math.PI * 330 * i) / rate);
+  const period = 60 / bpm, beats: number[] = [];
+  let previous = 0;
+  for (let k = 0; offset + k * period < seconds - 0.3; k += 1) {
+    const t = offset + k * period;
+    beats.push(t);
+    const at = Math.round(t * rate);
+    // The shaker is differenced noise (highs only); the stab is a C–E dyad.
+    for (let i = 0; i < rate * 0.04 && at + i < samples.length; i += 1) { const n = noise(); samples[at + i] += 0.06 * Math.exp(-i / (rate * 0.01)) * (n - previous); previous = n; }
+    for (let i = 0; i < rate * 0.12 && at + i < samples.length; i += 1) samples[at + i] += 0.2 * Math.exp(-i / (rate * 0.05)) * (Math.sin((2 * Math.PI * 523 * i) / rate) + Math.sin((2 * Math.PI * 659 * i) / rate));
+  }
+  for (let t = offset; t < seconds - 0.3; t += 1.5 * period) {
+    const at = Math.round(t * rate);
+    for (let i = 0; i < rate * 0.3 && at + i < samples.length; i += 1) samples[at + i] += 2 * Math.exp(-i / (rate * 0.12)) * Math.sin((2 * Math.PI * 50 * i) / rate);
+  }
+  return { samples, beats };
+}
+
+test("a dotted bass line over a straight beat gives the beat's tempo, not the bass's", () => {
+  const track = dottedBass({ bpm: 115, seconds: 40, offset: 0.4 });
+  const grid = beatGrid(track.samples) as BeatGrid;
+  assert.ok(grid, "a busy mix with a clear beat still has a grid");
+  assert.ok(Math.abs(grid.bpm - 115) < 1.5, `bpm ${grid?.bpm} (the bass alone repeats at ${(115 / 1.5).toFixed(1)})`);
+  const inner = grid.beats.filter((t) => t > 2 && t < 38);
+  const worst = Math.max(...inner.map((t) => nearest(t, track.beats)));
+  assert.ok(worst < 0.04, `beats land on the shaker, worst error ${(worst * 1000).toFixed(1)} ms`);
+});
+
 test("a steady tone has no pulse to cut to", () => {
   const tone = Float32Array.from({ length: ANALYSIS_RATE * 20 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 440 * i) / ANALYSIS_RATE));
   assert.equal(beatGrid(tone), null);

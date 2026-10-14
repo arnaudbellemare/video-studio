@@ -14,8 +14,12 @@ const N = 1024;
 const HOP = 128;
 /** Below this, the onset envelope has no steady pulse worth cutting to (a drone, speech, silence). */
 const MIN_CONFIDENCE = 0.15;
-/** The 99th-percentile onset over the median one: below this the "onsets" are ripple, not hits. */
-const MIN_SPIKINESS = 6;
+/**
+ * The 99th-percentile onset over the median one: below this the "onsets" are ripple, not hits.
+ * Measured 2026-10-14: a steady tone 1.3, a tone pulsing in volume 2.7, pink noise 1.2; a dense,
+ * loudly mastered amapiano remix only 3.9–4.4 (its busy bed raises the median).
+ */
+const MIN_SPIKINESS = 3.5;
 
 /** In-place iterative radix-2 FFT. */
 function fft(re: Float64Array, im: Float64Array) {
@@ -118,22 +122,39 @@ function gridFrom(raw: Frames, duration: number): BeatGrid | null {
   const sorted = Array.from(raw.full).sort((a, b) => a - b);
   const spikiness = sorted[Math.floor(sorted.length * 0.99)] / Math.max(1e-9, sorted[Math.floor(sorted.length * 0.5)]);
   if (spikiness < MIN_SPIKINESS) return null;
-  // Kicks and snares sit on the beat and hats often sit off it, so the low band leads.
-  const env = lowEnv.map((v, i) => v + 0.5 * fullEnv[i]);
+  // Kicks and snares sit on the beat and hats often sit off it, so the low band usually leads.
+  let env = lowEnv.map((v, i) => v + 0.5 * fullEnv[i]);
 
   // Tempo: the autocorrelation peak between 70 and 180 BPM, refined between lags.
   const minLag = Math.floor((fps * 60) / 180), maxLag = Math.ceil((fps * 60) / 70);
   let energy = 0;
   for (const v of env) energy += v * v;
-  const ac = (lag: number) => {
+  const acOf = (e: ArrayLike<number>) => (lag: number) => {
     let s = 0;
-    for (let i = 0; i + lag < env.length; i += 1) s += env[i] * env[i + lag];
-    return s / (env.length - lag);
+    for (let i = 0; i + lag < e.length; i += 1) s += e[i] * e[i + lag];
+    return s / (e.length - lag);
   };
-  let bestLag = minLag, bestValue = -Infinity;
-  for (let lag = minLag; lag <= maxLag; lag += 1) {
-    const v = ac(lag);
-    if (v > bestValue) { bestValue = v; bestLag = lag; }
+  const peak = (ac: (lag: number) => number) => {
+    let bestLag = minLag, bestValue = -Infinity;
+    for (let lag = minLag; lag <= maxLag; lag += 1) {
+      const v = ac(lag);
+      if (v > bestValue) { bestValue = v; bestLag = lag; }
+    }
+    return { bestLag, bestValue };
+  };
+  let ac = acOf(env);
+  let { bestLag, bestValue } = peak(ac);
+  // A bass line repeating every 1.5 beats (a dotted or 3-3-2 pattern, as in amapiano) pulls the
+  // low-led envelope to 2/3 of the tempo. An octave error cannot make a 3:2 ratio, so when the full
+  // mix pulses exactly 1.5 times faster, its pulse is the beat and it leads the tracking too.
+  const fullPeak = peak(acOf(fullEnv));
+  if (Math.abs((bestLag / fullPeak.bestLag) / 1.5 - 1) < 0.03) {
+    env = fullEnv.map((v, i) => v + 0.5 * lowEnv[i]);
+    energy = 0;
+    for (const v of env) energy += v * v;
+    ac = acOf(env);
+    bestLag = fullPeak.bestLag;
+    bestValue = ac(bestLag);
   }
   const confidence = bestValue / (energy / env.length);
   if (confidence < MIN_CONFIDENCE) return null;
