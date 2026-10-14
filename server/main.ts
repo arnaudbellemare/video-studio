@@ -1,5 +1,5 @@
 // Starts the API (and the hosted MCP endpoint at /mcp) and the render worker.
-//   STUDIO_PORT (3990) STUDIO_HOST (127.0.0.1) STUDIO_PUBLIC_URL STUDIO_DATA_DIR
+//   STUDIO_PORT (3990) STUDIO_HOST (127.0.0.1) STUDIO_PUBLIC_URL STUDIO_MODEL_LINK_URL STUDIO_DATA_DIR
 import { createServer } from "node:http";
 import { settings } from "../pipeline/env.ts";
 import { createHandler } from "./api.ts";
@@ -13,6 +13,8 @@ const { dataDir } = settings();
 const studio = new Studio(openDb(dataDir), {
   dataDir,
   publicUrl: (process.env.STUDIO_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/$/, ""),
+  // A public address only video models use (a tunnel to a local studio); the page keeps publicUrl.
+  ...(process.env.STUDIO_MODEL_LINK_URL ? { modelLinkUrl: process.env.STUDIO_MODEL_LINK_URL.replace(/\/$/, "") } : {}),
   previewsPerHour: Number(process.env.STUDIO_PREVIEWS_PER_HOUR ?? 60),
   urlTtlSeconds: Number(process.env.STUDIO_URL_TTL_SECONDS ?? 24 * 3600),
   local: process.env.STUDIO_LOCAL === "1",

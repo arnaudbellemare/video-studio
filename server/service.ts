@@ -74,6 +74,11 @@ export type RenderStatus = {
 export type ServiceOptions = {
   dataDir: string;
   publicUrl: string;
+  /**
+   * The public https address video models fetch files from, when the studio's own address is private (e.g. a
+   * Tailscale Funnel in front of a local studio, which the machine itself cannot reach). Default: publicUrl.
+   */
+  modelLinkUrl?: string;
   previewsPerHour: number;
   urlTtlSeconds: number;
   /** The render pipeline; replaceable so tests need no browser or TTS. */
@@ -145,14 +150,16 @@ export class Studio {
     ensureRecastConsent(db);
     this.credits = options.credits ?? creditsFromEnv();
     this.chatConfig = options.chat ?? chatFromEnv(options.publicUrl);
-    const host = new URL(options.publicUrl).hostname;
+    const modelBase = options.modelLinkUrl ?? options.publicUrl;
+    const host = new URL(modelBase).hostname;
     this.slop = new SlopJobs({
       db,
       dataDir: options.dataDir,
       credits: this.credits,
       provider: options.videoProvider === undefined ? providerFromEnv(options.fetcher) : options.videoProvider,
       signedUrl: (kind, id) => this.signedResource(kind, id),
-      publicLinks: options.publicUrl.startsWith("https://") && !/^(localhost|127\.|\[?::1)/.test(host) && !host.endsWith(".localhost"),
+      modelUrl: (kind, id) => this.signedResource(kind, id, modelBase),
+      publicLinks: modelBase.startsWith("https://") && !/^(localhost|127\.|\[?::1)/.test(host) && !host.endsWith(".localhost"),
     });
     if (options.local && options.licencePublicKey) {
       try {
@@ -795,9 +802,9 @@ export class Studio {
   }
 
   /** A signed, expiring link to a library file or a handoff (the link is the capability). */
-  signedResource(kind: "media" | "handoff" | "scene" | "slop" | "recipe", id: string): string {
+  signedResource(kind: "media" | "handoff" | "scene" | "slop" | "recipe", id: string, base = this.options.publicUrl): string {
     const exp = Math.floor(Date.now() / 1000) + this.options.urlTtlSeconds;
-    return `${this.options.publicUrl}/v1/signed/${kind}/${id}?exp=${exp}&sig=${this.sign(`signed/${kind}/${id}/${exp}`)}`;
+    return `${base}/v1/signed/${kind}/${id}?exp=${exp}&sig=${this.sign(`signed/${kind}/${id}/${exp}`)}`;
   }
 
   /** The file behind a signed link, or null when the link is wrong or expired. */

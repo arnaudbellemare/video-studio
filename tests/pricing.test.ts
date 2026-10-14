@@ -189,6 +189,11 @@ test("a recast on an engine that cannot see photos needs a description of the ne
     (provider as { recastNeedsLinks?: boolean }).recastNeedsLinks = true;
     assert.throws(() => studio.slopQuote(key, plan("a fluffy cream plush mascot")), (e: unknown) => e instanceof StudioError && /public https address/.test(e.message));
     assert.equal(studio.studio(key).recast.available, false);
+    // A local studio behind a tunnel: models get links on the tunnel, the page keeps its own address.
+    const tunnelled = new Studio(studio.db, { dataDir, publicUrl: "http://127.0.0.1:1", modelLinkUrl: "https://studio.example:8443", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    assert.equal(tunnelled.studio(key).recast.available, true);
+    assert.equal(tunnelled.slopQuote(key, plan("a fluffy cream plush mascot")).job.credits, 27, "quotes once models can fetch the video");
+    assert.ok(tunnelled.studio(key).media.every((m) => m.url.startsWith("http://127.0.0.1:1/")), "the page's own links stay local");
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

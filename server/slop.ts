@@ -177,8 +177,10 @@ export type SlopDeps = {
   provider: VideoProvider | null;
   /** A signed, expiring link to a library file or a job file (`slp_….video`, `.poster`, `.still-N`). */
   signedUrl: (kind: "media" | "slop", id: string) => string;
-  /** Whether `signedUrl` links are reachable from the internet (the model can then fetch stills by URL). */
+  /** Whether `modelUrl` links are reachable from the internet (the model can then fetch stills by URL). */
   publicLinks: boolean;
+  /** A signed link on the address video models fetch from (default: `signedUrl`). */
+  modelUrl?: (kind: "slop", id: string) => string;
 };
 
 export function ensureSlop(db: Db) {
@@ -702,7 +704,7 @@ export class SlopJobs {
   private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean }): Promise<{ offset: number | null; costUsd: number | null }> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
-    const link = (part: string) => (this.deps.publicLinks ? this.deps.signedUrl("slop", `${id}.${part}`) : null);
+    const link = (part: string) => (this.deps.publicLinks ? (this.deps.modelUrl ?? this.deps.signedUrl)("slop", `${id}.${part}`) : null);
     let still: string | null = null;
     if (scene.image) {
       const source = resolveMedia(this.deps.db, this.deps.dataDir, keyId, scene.image);
