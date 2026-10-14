@@ -4,10 +4,12 @@
 //   STUDIO_CREDIT_PACKS   JSON [{ "id", "credits", "priceCents", "label" }]
 //   STUDIO_CREDITS_PER_SECOND  credit per second of generated video
 //   STUDIO_CENTS_PER_CREDIT    what one credit is worth to the customer
+//   STUDIO_PRICE_MULTIPLIER    what customers pay over the model's own price (default 1.5)
 import { type Db, now } from "./db.ts";
 
 export type CreditPack = { id: string; credits: number; priceCents: number; label: string };
-export type CreditConfig = { packs: CreditPack[]; perSecond: number; centsPerCredit: number };
+/** `perSecond`: the flat rate used only when the video provider publishes no prices. */
+export type CreditConfig = { packs: CreditPack[]; perSecond: number; centsPerCredit: number; multiplier: number };
 export type CreditEvent = { delta: number; reason: "purchase" | "spend" | "refund"; ref: string; at: string };
 
 // Defaults are placeholders for the operator to set: 1 credit = 1 cent, 25 credits per second of video.
@@ -26,7 +28,15 @@ export function creditsFromEnv(): CreditConfig {
     }
     packs = parsed;
   }
-  return { packs, perSecond: Number(process.env.STUDIO_CREDITS_PER_SECOND ?? 25), centsPerCredit: Number(process.env.STUDIO_CENTS_PER_CREDIT ?? 1) };
+  const multiplier = Number(process.env.STUDIO_PRICE_MULTIPLIER ?? 1.5);
+  if (!(multiplier >= 1)) throw new Error("STUDIO_PRICE_MULTIPLIER must be at least 1 (customers never pay less than the model costs)");
+  return { packs, perSecond: Number(process.env.STUDIO_CREDITS_PER_SECOND ?? 25), centsPerCredit: Number(process.env.STUDIO_CENTS_PER_CREDIT ?? 1), multiplier };
+}
+
+/** Credits for a cost in US dollars: the cost times the multiplier, rounded up to a whole credit. */
+export function creditsForUsd(usd: number, config: CreditConfig): number {
+  if (!(usd > 0)) return 0;
+  return Math.ceil((usd * config.multiplier * 100) / config.centsPerCredit - 1e-9);
 }
 
 export class CreditError extends Error {
@@ -76,6 +86,21 @@ export function spend(db: Db, accountId: string, credits: number, ref: string): 
     db.prepare("INSERT INTO credit_events (account_id, delta, reason, ref, created_at) VALUES (?, ?, 'spend', ?, ?)").run(accountId, -credits, ref, now());
     db.exec("COMMIT");
     return have - credits;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Charges up to `credits` for usage already incurred (a director reply), never below a zero balance. Returns what was taken. */
+export function charge(db: Db, accountId: string, credits: number, ref: string): number {
+  if (credits <= 0) return 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const take = Math.min(credits, Math.max(0, balance(db, accountId)));
+    if (take > 0) db.prepare("INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at) VALUES (?, ?, 'spend', ?, ?)").run(accountId, -take, ref, now());
+    db.exec("COMMIT");
+    return take;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;

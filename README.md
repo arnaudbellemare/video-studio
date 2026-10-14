@@ -116,6 +116,23 @@ Input changes when these templates became generic:
 - With a director, it also chats, names a cast and rewrites the prompts.
 - The director can run on **Anthropic** (`ANTHROPIC_API_KEY`) or **OpenRouter** (`OPENROUTER_API_KEY` plus `STUDIO_OPENROUTER_MODEL`, any model that takes tools and images). OpenRouter is one key for many models, the way slop.cc runs its managed director. If both keys are set, `STUDIO_CHAT_PROVIDER` chooses.
 
+**Pricing: the provider's price × 1.5.** Customers pay in prepaid credit (1 credit = 1 cent by default, `STUDIO_CENTS_PER_CREDIT`).
+- **Scenes:** each scene costs the video provider's own price for its kind × `STUDIO_PRICE_MULTIPLIER` (default 1.5, never below 1), rounded up to a credit.
+  - The kinds are plain image-to-video, lip-sync, and cast/reference, the last with any per-reference-picture fee.
+  - fal's prices are built in, by resolution. OpenRouter's come from its live `GET /api/v1/videos/models` listing. `STUDIO_VIDEO_PRICES` overrides both.
+  - Each scene's price is frozen into the quote. A redo costs the scene's current price, and a failed redo is refunded.
+- **Director messages:** each costs the model's cost × the multiplier, capped by `STUDIO_CHAT_MAX_CREDITS` (default 25).
+  - OpenRouter reports its cost. Anthropic is priced from tokens (`STUDIO_CHAT_USD_PER_MTOK`, built-in for claude-opus-5-5).
+  - The cost shows under each reply.
+
+**Video through OpenRouter.** Set `STUDIO_VIDEO_PROVIDER=openrouter` with `OPENROUTER_API_KEY`. The model is `STUDIO_OPENROUTER_VIDEO_MODEL`, default `minimax/hailuo-3` (2K only, $0.13/s listed).
+- OpenRouter documents no audio input for Hailuo 3, so lip-sync comes from fal when `STUDIO_FAL_KEY` is also set.
+- Without fal, singing (including a singing cast) is refused at the quote.
+
+**Costs per scene.**
+- **Customers:** each scene's price shows on the quote card. The scene editor shows each take's cost (take 1 = its share of the quote; redos; refunds) and what the scene has cost in total.
+- **Operator keys:** `GET /v1/slop/:id/costs` returns, per scene and take, the credits charged, their dollar value, what the provider billed (fal does not report it; OpenRouter does), and the margin.
+
 **Music and lip-sync.** The song is never changed; the video follows it.
 - **Lyrics:** sung words and their times come from the on-device speech recogniser (`STUDIO_ASR_BIN`, Parakeet on macOS). It needs no API key, and nothing leaves the machine. A song starts transcribing in the background as soon as it is uploaded, and the result is cached per song.
 - **Uses of lyrics:** cuts avoid the middle of a sung word, scenes count as sung where they hold words, and a cast member who sings gets timed cues in their prompt (`+0.90–+2.50 RICO: <d>never stop tonight</d>`). Without the recogniser, as on a Linux server, these steps are skipped.

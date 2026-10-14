@@ -81,7 +81,7 @@ export function openRouterModel({ key, model, fetcher = fetch, appUrl }: { key: 
     const body = (await response.json().catch(() => null)) as {
       id?: string;
       choices?: { finish_reason?: string | null; message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
       error?: { code?: number; message?: string };
     } | null;
     if (!response.ok || !body || body.error) throw new OpenRouterError(body?.error?.code ?? response.status, body?.error?.message ?? `OpenRouter answered ${response.status}`);
@@ -105,7 +105,8 @@ export function openRouterModel({ key, model, fetcher = fetch, appUrl }: { key: 
       content,
       stop_reason: stop,
       stop_sequence: null,
-      usage: { input_tokens: body.usage?.prompt_tokens ?? 0, output_tokens: body.usage?.completion_tokens ?? 0 },
+      // `cost` (USD) is OpenRouter's own figure; the chat loop bills from it.
+      usage: { input_tokens: body.usage?.prompt_tokens ?? 0, output_tokens: body.usage?.completion_tokens ?? 0, cost: body.usage?.cost ?? null },
     } as unknown as Message;
   };
 }

@@ -120,3 +120,11 @@ The job gains `revision` (bumped on each re-cut; the `video` and `poster` links 
   - `402 insufficient_credits` with `details: { balance, needed }`. `400` for lip-sync with no song.
   - When the take succeeds, it is selected and the reel is cut again (free). If it fails, its credit is refunded and the cut is unchanged.
 - **Choose a take** (free): `POST /v1/slop/:id/scenes/:n/select` `{ "take": 2 }` → `202 { job }`. The reel is cut again.
+
+## Prices and costs
+
+- Each scene in a job has `credits` (its price, frozen in the quote) and `spentCredits` (its quote share plus redos that were not refunded).
+- Each take has `credits`: take 1 is the quote share; later takes are redos, refunded when `failed`.
+- `credits.perSecond` in `/v1/studio` is the starting rate of a plain scene. Singing and cast scenes cost more; the quote is exact.
+- `POST /v1/chat` returns `credits`, what that message cost (the model's cost × the multiplier, capped).
+- `GET /v1/slop/:id/costs` (operator keys only; 403 otherwise) returns per-scene and per-take `credits`, `chargedUsd`, `providerCostUsd` and `marginUsd`, plus `totals`.

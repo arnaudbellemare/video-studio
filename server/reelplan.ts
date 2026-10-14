@@ -185,7 +185,7 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
   }
   return {
     plan,
-    credits: plan.scenes.reduce((sum, s) => sum + s.seconds, 0) * deps.slop.deps.credits.perSecond,
+    credits: deps.slop.price(plan),
     scenes,
     song: profile ? { ...summary(profile, seconds), lyrics: words ? "used" : settings().asrBin ? "transcribing" : "unavailable" } : null,
     storyboardJpegBase64: await storyboard(deps, key, plan),

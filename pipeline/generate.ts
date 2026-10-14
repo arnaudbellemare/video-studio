@@ -13,6 +13,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fetchToFile } from "./fetch.ts";
+import { openRouterVideoProvider } from "./openrouter-video.ts";
 import { run, settings } from "./env.ts";
 
 export type Aspect = "9:16" | "16:9" | "1:1";
@@ -55,21 +56,31 @@ export type ReferenceRequest = {
   aspect: Aspect;
 };
 
+/** What the provider charges, in US dollars per second of video at its configured resolution (`referenceImage`: per reference picture). */
+export type VideoPrices = { clip: number; lipSync?: number; reference?: number; referenceImage?: number };
+
+/** What one generation actually cost, when the provider reports it (kept per take, to check the margin). */
+export type GenerationResult = { costUsd?: number | null };
+
 export type VideoProvider = {
   name: string;
   model: string;
+  /** The provider's own prices; customers pay these times STUDIO_PRICE_MULTIPLIER. */
+  prices?: VideoPrices;
   /** Clip lengths the provider is asked for, in seconds. */
   durations: readonly number[];
   /** Generates one clip and writes it to `outFile`. */
-  clip: (request: ClipRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+  clip: (request: ClipRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
   /** The model behind lipSync, when the provider has one. */
   lipSyncModel?: string;
   /** A clip of the picture performing the audio slice (mouth synced to it), written to `outFile`. */
-  lipSync?: (request: LipSyncRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+  lipSync?: (request: LipSyncRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
   /** The model behind reference, when the provider has one. */
   referenceModel?: string;
   /** A clip that keeps the referenced cast consistent (and can perform a cited audio clip), written to `outFile`. */
-  reference?: (request: ReferenceRequest, outFile: string, signal?: AbortSignal) => Promise<void>;
+  reference?: (request: ReferenceRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
+  /** False when the reference model cannot take a song slice (a cast cannot sing on this provider). */
+  referenceAudio?: boolean;
 };
 
 export class GenerationError extends Error {
@@ -93,6 +104,27 @@ function falMessage(body: unknown, status: number): { message: string; permanent
   }
   if (typeof detail === "string") return { message: detail, permanent: status === 401 || status === 403 || status === 422 };
   return { message: `fal answered ${status}`, permanent: status >= 400 && status < 500 && status !== 429 };
+}
+
+/**
+ * fal's published prices for Hailuo 3, per second (fal model pages, read 2026-10-14):
+ * image-to-video and reference-to-video 480P $0.05, 768P $0.06, 2K $0.13, 4K $0.16 (reference: first
+ * 5 images free; scenes never send more); H3 Max lip-sync 480P $0.05, 768P $0.08, 1080P $0.16, 2K $0.32.
+ * Prices change: set STUDIO_VIDEO_PRICES='{"clip":…,"lipSync":…,"reference":…}' to override.
+ */
+export function falPrices(resolution: string): VideoPrices {
+  const base: Record<string, number> = { "480P": 0.05, "768P": 0.06, "2K": 0.13, "4K": 0.16 };
+  const lip: Record<string, number> = { "480P": 0.05, "768P": 0.08, "1080P": 0.16, "2K": 0.32, "4K": 0.32 };
+  const clip = base[resolution] ?? base["768P"];
+  return { clip, reference: clip, lipSync: lip[resolution] ?? lip["768P"] };
+}
+
+/** STUDIO_VIDEO_PRICES, when the operator sets it. */
+export function pricesFromEnv(fallback: VideoPrices): VideoPrices {
+  if (!process.env.STUDIO_VIDEO_PRICES) return fallback;
+  const parsed = JSON.parse(process.env.STUDIO_VIDEO_PRICES) as Partial<VideoPrices>;
+  if (!(Number(parsed.clip) > 0)) throw new Error("STUDIO_VIDEO_PRICES needs at least a positive clip price in USD per second");
+  return { ...fallback, ...parsed };
 }
 
 const inline = async (file: string, type: string) => `data:${type};base64,${(await readFile(file)).toString("base64")}`;
@@ -131,6 +163,7 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
   return {
     name: "fal",
     model,
+    prices: pricesFromEnv(falPrices(resolution)),
     // Hailuo 3 takes whole seconds from 5 to 15; capped at 10 so a scene never runs long. A scene
     // is generated at the shortest length covering its cut, so little credit goes to trimmed frames.
     durations: DEFAULT_DURATIONS,
@@ -157,10 +190,22 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
   };
 }
 
+/**
+ * The video provider from the operator's environment:
+ *   STUDIO_VIDEO_PROVIDER=fal|openrouter (default: fal when STUDIO_FAL_KEY is set, else OpenRouter when OPENROUTER_API_KEY is)
+ * OpenRouter documents no audio input for Hailuo 3, so lip-sync and singing cast scenes come from fal when
+ * its key is also set, and are refused at the quote otherwise.
+ */
 export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
-  const key = process.env.STUDIO_FAL_KEY;
-  if (!key) return null;
-  return falProvider({ key, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher });
+  const falKey = process.env.STUDIO_FAL_KEY;
+  const orKey = process.env.OPENROUTER_API_KEY;
+  const fal = falKey ? falProvider({ key: falKey, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher }) : null;
+  const choice = process.env.STUDIO_VIDEO_PROVIDER ?? (fal ? "fal" : orKey ? "openrouter" : "none");
+  if (choice === "openrouter" && orKey) {
+    const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, fetcher });
+    return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync } } : or;
+  }
+  return choice === "fal" ? fal : null;
 }
 
 /** A reference picture for the model: whole (never cropped or stretched), at most 1024 px on its longer side, as JPEG. */

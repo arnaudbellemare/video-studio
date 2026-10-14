@@ -1,0 +1,192 @@
+// What customers pay: the provider's own price for each kind of scene times the multiplier, in
+// whole credits; the director billed at its cost times the multiplier, capped; and the OpenRouter
+// video provider (submit, poll, authenticated download, reported cost).
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { run, settings } from "../pipeline/env.ts";
+import { falPrices, GenerationError, providerFromEnv, type VideoProvider } from "../pipeline/generate.ts";
+import { fetchOpenRouterVideoPrices, openRouterVideoProvider } from "../pipeline/openrouter-video.ts";
+import { balance, type CreditConfig, creditsForUsd, grant } from "../server/credits.ts";
+import { openDb } from "../server/db.ts";
+import { authenticate } from "../server/keys.ts";
+import { addMedia } from "../server/library.ts";
+import { sceneCredits } from "../server/pricing.ts";
+import { Studio, StudioError } from "../server/service.ts";
+
+const config: CreditConfig = { packs: [], perSecond: 25, centsPerCredit: 1, multiplier: 1.5 };
+const fal = { prices: falPrices("768P") } as VideoProvider;
+const openrouter = { prices: { clip: 0.13, reference: 0.13, referenceImage: 0.04 } } as VideoProvider;
+
+test("a scene costs the provider's price for its kind, times 1.5, rounded up to a credit", () => {
+  assert.equal(sceneCredits({ seconds: 6 }, fal, config), 54, "plain 6 s on fal at 768P: $0.36 x 1.5");
+  assert.equal(sceneCredits({ seconds: 6, lipSync: true }, fal, config), 72, "lip-synced: $0.48 x 1.5");
+  assert.equal(sceneCredits({ seconds: 6, with: ["MAYA", "RICO"], image: "media:x" }, openrouter, config), 135, "cast on OpenRouter: $0.78 + 3 pictures x $0.04, x 1.5");
+  assert.equal(sceneCredits({ seconds: 6 }, null, config), 150, "no published prices: the flat rate");
+  assert.equal(creditsForUsd(0.0001, config), 1, "any cost is at least one credit");
+  assert.equal(creditsForUsd(0.36, { ...config, multiplier: 2 }), 72);
+});
+
+test("the multiplier never lets customers pay less than the model costs", () => {
+  const saved = process.env.STUDIO_PRICE_MULTIPLIER;
+  process.env.STUDIO_PRICE_MULTIPLIER = "0.9";
+  try {
+    assert.throws(() => new Studio(openDb(path.join(os.tmpdir(), `mult-${Date.now()}`)), { dataDir: path.join(os.tmpdir(), `mult-${Date.now()}`), publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: null }), /at least 1/);
+  } finally {
+    if (saved === undefined) delete process.env.STUDIO_PRICE_MULTIPLIER; else process.env.STUDIO_PRICE_MULTIPLIER = saved;
+  }
+});
+
+/** A fake OpenRouter video API: one job that is pending once, then completes (or fails). */
+function fakeOpenRouter(outcome: "completed" | "failed") {
+  const calls: { url: string; method: string; auth: string | null; body: Record<string, unknown> | null }[] = [];
+  let polls = 0;
+  const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    calls.push({ url, method: init?.method ?? "GET", auth: headers.get("authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url.endsWith("/api/v1/videos") && init?.method === "POST") return Response.json({ id: "gen-vid-1-abc", polling_url: "/api/v1/videos/gen-vid-1-abc", status: "pending" }, { status: 202 });
+    if (url.endsWith("/api/v1/videos/gen-vid-1-abc")) {
+      polls += 1;
+      if (polls === 1) return Response.json({ id: "gen-vid-1-abc", status: "in_progress" });
+      return outcome === "completed"
+        ? Response.json({ id: "gen-vid-1-abc", status: "completed", unsigned_urls: ["https://openrouter.ai/api/v1/videos/gen-vid-1-abc/content?index=0"], usage: { cost: 0.78 } })
+        : Response.json({ id: "gen-vid-1-abc", status: "failed", error: "Content policy violation" });
+    }
+    if (url.includes("/content")) return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), { headers: { "content-type": "video/mp4" } });
+    if (url.endsWith("/api/v1/videos/models")) return Response.json({ data: [{ id: "minimax/hailuo-3", pricing_skus: { duration_seconds: "0.13", reference_images: "0.04" } }] });
+    throw new Error(`unexpected ${url}`);
+  }) as typeof fetch;
+  return { calls, fetcher };
+}
+
+test("the OpenRouter video provider submits, polls the relative URL, downloads with the key, and reports the cost", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "orvideo-"));
+  try {
+    await writeFile(path.join(dir, "still.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    const { calls, fetcher } = fakeOpenRouter("completed");
+    const provider = openRouterVideoProvider({ key: "sk-or", fetcher, pollMs: 1 });
+    const out = path.join(dir, "clip.mp4");
+    const result = await provider.clip({ imageFile: path.join(dir, "still.jpg"), imageUrl: null, prompt: "the cat jumps", seconds: 6 }, out);
+    assert.deepEqual(result, { costUsd: 0.78 });
+    assert.ok(existsSync(out) && readFileSync(out).length === 8, "the video is downloaded before success");
+    const submit = calls.find((c) => c.method === "POST");
+    assert.equal(submit?.body?.model, "minimax/hailuo-3");
+    assert.deepEqual([submit?.body?.resolution, submit?.body?.duration, submit?.body?.generate_audio], ["2K", 6, false]);
+    assert.deepEqual((submit?.body?.frame_images as { frame_type: string; image_url: { url: string } }[]).map((f) => [f.frame_type, f.image_url.url.slice(0, 23)]), [["first_frame", "data:image/jpeg;base64,"]]);
+    assert.ok(calls.every((c) => c.url.endsWith("/models") || c.auth === "Bearer sk-or"), "every job call carries the key, the download too");
+    assert.ok(calls.some((c) => c.url === "https://openrouter.ai/api/v1/videos/gen-vid-1-abc"), "the relative polling URL is resolved against openrouter.ai");
+
+    await assert.rejects(provider.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: "https://studio.example/cast-0" }], audio: { file: "x.wav", url: null }, prompt: "MAYA sings", seconds: 6, aspect: "9:16" }, out), (e: unknown) => e instanceof GenerationError && e.permanent, "a cast cannot sing through OpenRouter");
+    const failing = openRouterVideoProvider({ key: "sk-or", fetcher: fakeOpenRouter("failed").fetcher, pollMs: 1 });
+    await assert.rejects(failing.clip({ imageFile: path.join(dir, "still.jpg"), imageUrl: "https://studio.example/still", prompt: "x", seconds: 5 }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /Content policy/.test(e.message));
+    assert.deepEqual(await fetchOpenRouterVideoPrices("minimax/hailuo-3", fetcher), { clip: 0.13, reference: 0.13, referenceImage: 0.04 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the operator's environment picks the video provider; OpenRouter borrows fal's lip-sync when both keys are set", () => {
+  const saved = { ...process.env };
+  try {
+    for (const k of ["STUDIO_FAL_KEY", "OPENROUTER_API_KEY", "STUDIO_VIDEO_PROVIDER", "STUDIO_VIDEO_PRICES"]) delete process.env[k];
+    const quiet = (async () => Response.json({ data: [] })) as unknown as typeof fetch;
+    assert.equal(providerFromEnv(quiet), null);
+    process.env.OPENROUTER_API_KEY = "sk-or";
+    const only = providerFromEnv(quiet) as VideoProvider;
+    assert.deepEqual([only.name, Boolean(only.lipSync), only.referenceAudio], ["openrouter", false, false], "OpenRouter alone: no lip-sync");
+    process.env.STUDIO_FAL_KEY = "fal-key";
+    assert.equal(providerFromEnv(quiet)?.name, "fal", "with both keys, fal unless the operator chooses");
+    process.env.STUDIO_VIDEO_PROVIDER = "openrouter";
+    const both = providerFromEnv(quiet) as VideoProvider;
+    assert.deepEqual([both.name, Boolean(both.lipSync), both.prices?.lipSync], ["openrouter", true, falPrices("768P").lipSync], "OpenRouter video, fal lip-sync and its price");
+  } finally {
+    process.env = saved;
+  }
+});
+
+test("quotes price each scene by kind, and a cast cannot sing where the model takes no audio", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "pricing-"));
+  try {
+    const provider = { name: "or", model: "m", durations: [5, 6, 7, 8, 9, 10], prices: { clip: 0.13, reference: 0.13, referenceImage: 0.04, lipSync: 0.08 }, referenceAudio: false,
+      clip: async () => {}, reference: async () => {}, lipSync: async () => {} } as unknown as VideoProvider;
+    const studio = new Studio(openDb(dataDir), { dataDir, publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    const { apiKey } = studio.signup("buyer@example.com", "127.0.0.1");
+    const key = authenticate(studio.db, apiKey)!;
+    const pic = path.join(dataDir, "p.jpg"), song = path.join(dataDir, "s.wav");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:size=320x240", "-frames:v", "1", pic]);
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=duration=8", song]);
+    const image = addMedia(studio.db, dataDir, key.id, "upload", pic).ref, audio = addMedia(studio.db, dataDir, key.id, "upload", song).ref;
+    const { job } = studio.slopQuote(key, { title: "t", aspect: "9:16", song: audio, cast: [{ name: "MAYA", image }], scenes: [
+      { image, prompt: "plain", seconds: 6 }, { image, prompt: "sings", seconds: 6, lipSync: true }, { with: ["MAYA"], prompt: "cast", seconds: 6 },
+    ] });
+    // 0.78 x 1.5 = 117; 0.48 x 1.5 = 72; (0.78 + 0.04) x 1.5 = 123.
+    assert.equal(job.credits, 117 + 72 + 123);
+    assert.deepEqual(job.scenes.map((s) => s.redoCredits), [117, 72, 123], "a redo costs the same as the scene");
+    assert.throws(() => studio.slopQuote(key, { title: "t", aspect: "9:16", song: audio, cast: [{ name: "MAYA", image }], scenes: [{ with: ["MAYA"], lipSync: true, prompt: "MAYA sings", seconds: 6 }] }), (e: unknown) => e instanceof StudioError && /cannot sing/.test(e.message));
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("director messages cost the model's price times 1.5: OpenRouter's reported cost, or Anthropic's token rates, capped", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "chatbill-"));
+  try {
+    const reply = (usage: Record<string, unknown>) => ({ id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", stop_sequence: null, usage }) as never;
+    const make = (call: () => unknown, extra: Record<string, unknown>) => {
+      const studio = new Studio(openDb(path.join(dataDir, String(Math.random()))), { dataDir: path.join(dataDir, String(Math.random())), publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: null, credits: config, chat: { model: "x", perHour: 10, call: async () => call() as never, ...extra } });
+      const { apiKey, account } = studio.signup("talker@example.com", "127.0.0.1");
+      grant(studio.db, account.id, 1000, "test-pack");
+      return { studio, key: authenticate(studio.db, apiKey)!, accountId: account.id };
+    };
+    const or = make(() => reply({ input_tokens: 900, output_tokens: 120, cost: 0.0123 }), { usdPerMTok: null, maxCreditsPerMessage: 25 });
+    const a = await or.studio.chat(or.key, { messages: [{ role: "user", text: "hi" }] });
+    assert.equal(a.credits, 2, "$0.0123 x 1.5 = 1.85 -> 2 credits");
+    assert.equal(balance(or.studio.db, or.accountId), 998);
+    const anthropic = make(() => reply({ input_tokens: 10_000, output_tokens: 1_000 }), { usdPerMTok: { input: 4, output: 20 }, maxCreditsPerMessage: 25 });
+    assert.equal((await anthropic.studio.chat(anthropic.key, { messages: [{ role: "user", text: "hi" }] })).credits, 9, "(10k x $4 + 1k x $20) / 1M = $0.06 x 1.5 = 9");
+    const heavy = make(() => reply({ input_tokens: 400_000, output_tokens: 50_000 }), { usdPerMTok: { input: 4, output: 20 }, maxCreditsPerMessage: 25 });
+    assert.equal((await heavy.studio.chat(heavy.key, { messages: [{ role: "user", text: "hi" }] })).credits, 25, "a message never costs more than the cap");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("each scene shows its price and what it has cost; the operator sees the provider's bill and the margin", async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "costs-"));
+  try {
+    // A provider that reports what each clip cost: $0.06 a second, like fal at 768P.
+    const provider = { name: "billing", model: "m", durations: [5, 6, 7, 8, 9, 10], prices: { clip: 0.06 },
+      clip: async (r: { seconds: number }, out: string) => {
+        await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${r.seconds}`, "-pix_fmt", "yuv420p", out]);
+        return { costUsd: 0.06 * r.seconds };
+      } } as unknown as VideoProvider;
+    const studio = new Studio(openDb(dataDir), { dataDir, publicUrl: "http://127.0.0.1:1", previewsPerHour: 1, urlTtlSeconds: 60, videoProvider: provider, credits: config, chat: { model: "none", perHour: 0, call: null } });
+    const { secret } = await import("../server/keys.ts").then((m) => m.createKey(studio.db, "operator", null));
+    const operator = authenticate(studio.db, secret)!;
+    const pic = path.join(dataDir, "p.jpg");
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:size=320x240", "-frames:v", "1", pic]);
+    const image = addMedia(studio.db, dataDir, operator.id, "upload", pic).ref;
+    const { job } = studio.slopQuote(operator, { title: "Costs", aspect: "9:16", scenes: [{ image, prompt: "one", seconds: 6 }, { image, prompt: "two", seconds: 10 }] });
+    assert.deepEqual(job.scenes.map((s) => s.credits), [54, 90], "each scene's price in the quote: $0.36 and $0.60, x 1.5");
+    (await import("../server/rights.ts")).acceptRights(studio.db, operator, (await import("../server/rights.ts")).RIGHTS_VERSION, "127.0.0.1");
+    studio.slopApprove(operator, job.id, job.credits);
+    await studio.whenIdle();
+    studio.slopRedo(operator, job.id, 1, { credits: 54, change: "brighter" });
+    await studio.whenIdle();
+    const after = studio.slopJob(operator, job.id).job;
+    assert.deepEqual(after.scenes.map((s) => s.takes.map((t) => t.credits)), [[54, 54], [90]], "take 1 is the quote share; the redo its own price");
+    assert.deepEqual(after.scenes.map((s) => s.spentCredits), [108, 90], "what each scene has cost so far");
+
+    const report = studio.slopCosts(operator, job.id);
+    assert.deepEqual(report.scenes.map((s) => [s.credits, s.chargedUsd, s.providerCostUsd, s.marginUsd]), [[108, 1.08, 0.72, 0.36], [90, 0.9, 0.6, 0.3]]);
+    assert.deepEqual([report.totals.credits, report.totals.chargedUsd, report.totals.providerCostUsd, report.totals.marginUsd], [198, 1.98, 1.32, 0.66]);
+    const customer = studio.signup("someone@example.com", "127.0.0.1");
+    assert.throws(() => studio.slopCosts(authenticate(studio.db, customer.apiKey)!, job.id), (e: unknown) => e instanceof StudioError && e.status === 403, "customers never see the studio's costs");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

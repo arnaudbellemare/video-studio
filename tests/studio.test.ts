@@ -119,7 +119,7 @@ before(async () => {
     dataDir, publicUrl: base, previewsPerHour: 5, urlTtlSeconds: 600, fetcher,
     plans: { trialRenders: 2, proMonthlyRenders: 50, signupsPerIpPerHour: 100 },
     billing: { secretKey: "sk_test", priceId: "price_test", webhookSecret: WEBHOOK_SECRET, publicUrl: base },
-    credits: { perSecond: 25, centsPerCredit: 1, packs: [{ id: "1000", credits: 1000, priceCents: 1000, label: "$10" }] },
+    credits: { perSecond: 25, centsPerCredit: 1, multiplier: 1.5, packs: [{ id: "1000", credits: 1000, priceCents: 1000, label: "$10" }] },
     videoProvider: provider,
     chat: { model: "fake-model", perHour: 100, call },
     takeframeUrl: "https://takeframe.test/",

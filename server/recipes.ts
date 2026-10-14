@@ -250,7 +250,7 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
   const mediaId = (MEDIA_REF.exec(video) as RegExpExecArray)[1];
   return {
     plan,
-    credits: plan.scenes.reduce((sum, sc) => sum + sc.seconds, 0) * deps.slop.deps.credits.perSecond,
+    credits: deps.slop.price(plan),
     recipe: { ...recipe, shots: recipe.shots.map((s) => ({ ...s, stillUrl: deps.signedUrl("recipe", `${mediaId}.shot-${s.index}`) })) },
     timing,
     storyboardJpegBase64: await storyboard(deps, key, plan),

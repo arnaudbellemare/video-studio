@@ -8,12 +8,13 @@ import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
-import { ASPECTS, assemble, clipName, GenerationError, posterFrame, prepareReference, prepareStill, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
+import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
 import { syncOffset } from "../pipeline/sync.ts";
 import { lyricCues } from "../pipeline/lyrics.ts";
 import { lyricsFor } from "./lyrics.ts";
+import { sceneCredits } from "./pricing.ts";
 import { type CreditConfig, CreditError, refund, spend } from "./credits.ts";
 import { type Db, now } from "./db.ts";
 import type { ApiKey } from "./keys.ts";
@@ -66,7 +67,7 @@ export type SlopTake = {
   /** What the customer asked to change for this take only (added to the scene's prompt). */
   change: string | null;
   lipSync: boolean;
-  /** Credit this take cost on its own (0 for the first take, which the job paid for). */
+  /** Credit this take cost: take 1 is the scene's share of the approved quote; later takes are redos, refunded when they fail. */
   credits: number;
   selected: boolean;
   error: string | null;
@@ -85,7 +86,8 @@ export type SlopJob = {
   credits: number;
   seconds: number;
   aspect: Aspect;
-  scenes: (SlopScene & { imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; redoCredits: number; busy: boolean })[];
+  /** `credits`: the scene's price in the quote. `spentCredits`: everything this scene has cost so far (its quote share plus redos that were not refunded). */
+  scenes: (SlopScene & { imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; credits: number; spentCredits: number; redoCredits: number; busy: boolean })[];
   song: string | null;
   quoteExpiresAt: string | null;
   createdAt: string;
@@ -182,6 +184,8 @@ export function ensureSlop(db: Db) {
   if (!columns.some((c) => c.name === "cut_json")) db.exec("ALTER TABLE slop_jobs ADD COLUMN cut_json TEXT");
   if (!columns.some((c) => c.name === "revision")) db.exec("ALTER TABLE slop_jobs ADD COLUMN revision INTEGER NOT NULL DEFAULT 0");
   if (!columns.some((c) => c.name === "recut")) db.exec("ALTER TABLE slop_jobs ADD COLUMN recut INTEGER NOT NULL DEFAULT 0");
+  // Each scene's price at quote time, so later price changes never rewrite what a customer was charged.
+  if (!columns.some((c) => c.name === "scene_credits_json")) db.exec("ALTER TABLE slop_jobs ADD COLUMN scene_credits_json TEXT");
   // Every generated clip of a scene; the selected one is in the video.
   db.exec(`
     CREATE TABLE IF NOT EXISTS slop_takes (
@@ -205,6 +209,8 @@ export function ensureSlop(db: Db) {
   // Sync repair: how far a sung take's performance ran late (+) or early (-) against its slice.
   const takeColumns = db.prepare("PRAGMA table_info(slop_takes)").all() as { name: string }[];
   if (!takeColumns.some((c) => c.name === "sync_offset")) db.exec("ALTER TABLE slop_takes ADD COLUMN sync_offset REAL");
+  // What the video provider charged for the take, when it says (to compare with what the customer paid).
+  if (!takeColumns.some((c) => c.name === "provider_cost_usd")) db.exec("ALTER TABLE slop_takes ADD COLUMN provider_cost_usd REAL");
 }
 
 const redoSchema = z.object({
@@ -230,9 +236,55 @@ export class SlopJobs {
     return path.join(this.deps.dataDir, "slop", id);
   }
 
-  /** Credit for a plan: seconds of generated video times the per-second rate. */
+  /** Credit for a plan: each scene at its provider price (plain, lip-synced or cast) times the multiplier. */
   price(plan: SlopPlan): number {
-    return plan.scenes.reduce((sum, scene) => sum + scene.seconds, 0) * this.deps.credits.perSecond;
+    return this.scenePrices(plan).reduce((a, b) => a + b, 0);
+  }
+
+  scenePrices(plan: SlopPlan): number[] {
+    return plan.scenes.map((scene) => sceneCredits(scene, this.deps.provider, this.deps.credits));
+  }
+
+  /**
+   * What a reel cost and earned, scene by scene and take by take: credits charged (quote shares and redos;
+   * refunds taken off), their value in dollars, and what the video provider billed where it said.
+   * Operator keys only: customers never see the studio's costs.
+   */
+  costs(key: ApiKey, id: string) {
+    if (key.accountId) throw new SlopError(403, "operator_only", "cost reports are for the studio's operator keys");
+    const job = this.get(key, id);
+    const value = (credits: number) => Math.round(credits * this.deps.credits.centsPerCredit) / 100;
+    const rows = this.deps.db.prepare("SELECT scene, take, credits, status, provider_cost_usd FROM slop_takes WHERE job_id = ? ORDER BY scene, take").all(id) as { scene: number; take: number; credits: number; status: string; provider_cost_usd: number | null }[];
+    const shares = this.quotedShares(id, job.scenes.length);
+    const scenes = job.scenes.map((scene, i) => {
+      const takes = rows.filter((t) => Number(t.scene) === i).map((t) => {
+        // Take 1 is paid by the scene's quote share; a failed redo was refunded.
+        const credits = Number(t.take) === 1 ? shares[i] : t.status === "failed" ? 0 : Number(t.credits);
+        return { take: Number(t.take), status: t.status, credits, chargedUsd: value(credits), providerCostUsd: t.provider_cost_usd };
+      });
+      const credits = takes.reduce((a, t) => a + t.credits, 0);
+      const known = takes.filter((t) => t.providerCostUsd !== null);
+      const providerCostUsd = known.length ? Math.round(known.reduce((a, t) => a + (t.providerCostUsd as number), 0) * 10000) / 10000 : null;
+      return { scene: i + 1, prompt: scene.prompt, seconds: scene.seconds, cut: scene.cut ?? null, kind: scene.with?.length ? "cast" : scene.lipSync ? "lip-sync" : "plain", credits, chargedUsd: value(credits), providerCostUsd, marginUsd: providerCostUsd === null ? null : Math.round((value(credits) - providerCostUsd) * 10000) / 10000, takes };
+    });
+    const credits = scenes.reduce((a, s) => a + s.credits, 0);
+    const reported = scenes.filter((s) => s.providerCostUsd !== null);
+    const providerCostUsd = reported.length ? Math.round(reported.reduce((a, s) => a + (s.providerCostUsd as number), 0) * 10000) / 10000 : null;
+    const refunded = Number((this.deps.db.prepare("SELECT COALESCE(SUM(delta), 0) AS n FROM credit_events WHERE reason = 'refund' AND (ref = ? OR ref LIKE ?)").get(id, `${id}:%`) as { n: number }).n);
+    return {
+      reel: id, title: job.title, status: job.status, multiplier: this.deps.credits.multiplier,
+      scenes,
+      totals: { credits, chargedUsd: value(credits), refundedCredits: refunded, providerCostUsd, marginUsd: providerCostUsd === null ? null : Math.round((value(credits) - providerCostUsd) * 10000) / 10000, providerCostKnownFor: `${reported.length} of ${scenes.length} scenes` },
+    };
+  }
+
+  /** Each scene's share of the approved quote (the frozen per-scene prices, or the total split by seconds for older reels). */
+  private quotedShares(id: string, count: number): number[] {
+    const r = this.deps.db.prepare("SELECT credits, plan_json, scene_credits_json FROM slop_jobs WHERE id = ?").get(id) as { credits: number; plan_json: string; scene_credits_json: string | null };
+    if (r.scene_credits_json) return JSON.parse(r.scene_credits_json) as number[];
+    const plan = JSON.parse(r.plan_json) as SlopPlan;
+    const total = plan.scenes.reduce((a, s) => a + s.seconds, 0);
+    return plan.scenes.slice(0, count).map((s) => Math.round((Number(r.credits) * s.seconds) / total));
   }
 
   /** Checks a plan against the library and the provider and stores it as a quote. Charges nothing. */
@@ -259,6 +311,7 @@ export class SlopJobs {
       if (names.length + (scene.image ? 1 : 0) > MAX_SCENE_REFERENCES) throw new SlopError(400, "invalid_plan", `scenes.${i}: at most ${MAX_SCENE_REFERENCES} references per scene (cast plus the scene's picture)`);
       if (scene.singer && !names.some((n) => n.toLowerCase() === scene.singer?.toLowerCase())) throw new SlopError(400, "invalid_plan", `scenes.${i}.singer: ${scene.singer} is not in this scene`);
       if (names.length && this.deps.provider && !this.deps.provider.reference) throw new SlopError(400, "invalid_plan", "scenes with a cast are not available on this server");
+      if (names.length && scene.lipSync && this.deps.provider?.referenceAudio === false) throw new SlopError(400, "invalid_plan", `scenes.${i}: a cast cannot sing on this server (its video model takes no audio); drop lipSync or the cast`);
     }
     const timed = plan.scenes.filter((s) => s.cut !== undefined).length;
     if (timed || plan.songStart !== undefined) {
@@ -277,8 +330,9 @@ export class SlopJobs {
     }
     const id = `slp_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
     const at = new Date();
-    this.deps.db.prepare("INSERT INTO slop_jobs (id, key_id, account_id, title, aspect, plan_json, credits, status, quote_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?)")
-      .run(id, key.id, key.accountId, plan.title, plan.aspect, JSON.stringify(plan), this.price(plan), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString());
+    const prices = this.scenePrices(plan);
+    this.deps.db.prepare("INSERT INTO slop_jobs (id, key_id, account_id, title, aspect, plan_json, credits, status, quote_expires_at, created_at, scene_credits_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?, ?)")
+      .run(id, key.id, key.accountId, plan.title, plan.aspect, JSON.stringify(plan), prices.reduce((a, b) => a + b, 0), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString(), JSON.stringify(prices));
     return this.get(key, id);
   }
 
@@ -321,9 +375,10 @@ export class SlopJobs {
     if (!this.deps.provider) throw new SlopError(503, "generation_unavailable", "video generation is not configured on this server");
     const lipSync = parsed.data.lipSync ?? Boolean(scene.lipSync);
     if (lipSync && (!plan.song || !this.deps.provider.lipSync)) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
+    if (lipSync && scene.with?.length && this.deps.provider.referenceAudio === false) throw new SlopError(400, "invalid_request", "a cast cannot sing on this server (its video model takes no audio)");
     this.ensureTakes(id, plan);
     if (this.deps.db.prepare("SELECT 1 FROM slop_takes WHERE job_id = ? AND scene = ? AND status IN ('queued', 'running')").get(id, sceneIndex)) throw new SlopError(409, "busy", `scene ${sceneIndex + 1} already has a take on the way`);
-    const price = scene.seconds * this.deps.credits.perSecond;
+    const price = sceneCredits({ ...scene, lipSync }, this.deps.provider, this.deps.credits);
     if (parsed.data.credits !== price) throw new SlopError(409, "quote_changed", `redoing scene ${sceneIndex + 1} costs ${price} credits`, { credits: price });
     const take = Number((this.deps.db.prepare("SELECT COALESCE(MAX(take), 0) + 1 AS n FROM slop_takes WHERE job_id = ? AND scene = ?").get(id, sceneIndex) as { n: number }).n);
     let balance: number | null = null;
@@ -423,13 +478,14 @@ export class SlopJobs {
     const revision = Number(r.revision ?? 0);
     // The revision keeps a browser from showing a cached earlier cut.
     const versioned = (url: string) => `${url}&rev=${revision}`;
+    const shares = this.quotedShares(id, plan.scenes.length);
     const scenes = plan.scenes.map((scene, i) => {
       const own = takes.filter((t) => Number(t.scene) === i).map((t): SlopTake => ({
         take: Number(t.take),
         status: t.status as SlopTakeStatus,
         change: t.change == null ? null : String(t.change),
         lipSync: Boolean(t.lip_sync),
-        credits: Number(t.credits),
+        credits: Number(t.take) === 1 ? shares[i] : Number(t.credits),
         selected: Boolean(t.selected),
         error: t.error == null ? null : String(t.error),
         createdAt: String(t.created_at),
@@ -441,7 +497,9 @@ export class SlopJobs {
         imageUrl: this.sceneImageUrl(plan, scene),
         takes: own,
         selectedTake: own.find((t) => t.selected)?.take ?? null,
-        redoCredits: scene.seconds * this.deps.credits.perSecond,
+        credits: shares[i],
+        spentCredits: (own.length ? 0 : shares[i]) + own.reduce((a, t) => a + (t.status === "failed" ? 0 : t.credits), 0),
+        redoCredits: sceneCredits(scene, this.deps.provider, this.deps.credits),
         busy: own.some((t) => t.status === "queued" || t.status === "running"),
       };
     });
@@ -551,7 +609,7 @@ export class SlopJobs {
    * Generates one take of one scene into `out` (one retry for transient failures) and adds it to
    * the library. For a sung take it returns how far the performance ran off its song slice.
    */
-  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean }): Promise<number | null> {
+  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean }): Promise<{ offset: number | null; costUsd: number | null }> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
     const link = (part: string) => (this.deps.publicLinks ? this.deps.signedUrl("slop", `${id}.${part}`) : null);
@@ -571,7 +629,7 @@ export class SlopJobs {
       if (!existsSync(audioFile)) await sliceSong(song, songAt[i], scene.seconds, audioFile);
       return { file: audioFile, url: link(`audio-${i}`) };
     };
-    let make: () => Promise<void>;
+    let make: () => Promise<GenerationResult | void>;
     if (scene.with?.length) {
       // A scene with a cast keeps each named reference consistent; it can also sing its slice of the song.
       if (!provider.reference) throw new GenerationError(`scene ${i + 1}: this server has no model for scenes with a cast`, true);
@@ -602,17 +660,20 @@ export class SlopJobs {
       const request = { imageFile: still, imageUrl, prompt, seconds: scene.seconds };
       make = () => provider.clip(request, out);
     }
+    let result: GenerationResult | void;
     try {
-      await make();
+      result = await make();
     } catch (error) {
       // One retry for transient failures (timeouts, provider 5xx); refusals and bad input fail at once.
       if (error instanceof GenerationError && error.permanent) throw error;
-      await make();
+      result = await make();
     }
+    const costUsd = result && typeof result.costUsd === "number" ? result.costUsd : null;
     const model = scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
     addMedia(this.deps.db, this.deps.dataDir, keyId, `generated:${provider.name}:${model}`, out, `${plan.title.slice(0, 80)} · scene ${i + 1}.mp4`);
     // Sync repair: a sung clip's own sound shows where its performance sits against the slice.
-    return sungTo ? ((await syncOffset(out, sungTo).catch(() => null))?.offset ?? null) : null;
+    const offset = sungTo ? ((await syncOffset(out, sungTo).catch(() => null))?.offset ?? null) : null;
+    return { offset, costUsd };
   }
 
   /** Cuts the reel from each scene's selected take, over the song, replacing the video only once the new cut is whole. */
@@ -648,7 +709,7 @@ export class SlopJobs {
       this.progress(id, `scene ${done.size} of ${plan.scenes.length}`, done.size / steps);
       const pending = plan.scenes.map((_, i) => i).filter((i) => !done.has(i));
       let stop = false;
-      const offsets = new Map<number, number | null>();
+      const offsets = new Map<number, { offset: number | null; costUsd: number | null }>();
       const worker = async () => {
         for (let i = pending.shift(); i !== undefined && !stop; i = pending.shift()) {
           offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: Boolean(plan.scenes[i].lipSync) }));
@@ -663,8 +724,8 @@ export class SlopJobs {
       // Each scene's first clip is its take 1, selected.
       const at = now();
       for (const [i, scene] of plan.scenes.entries()) {
-        this.deps.db.prepare("INSERT OR IGNORE INTO slop_takes (job_id, scene, take, file, lip_sync, credits, status, selected, created_at, finished_at, sync_offset) VALUES (?, ?, 1, ?, ?, 0, 'succeeded', 1, ?, ?, ?)")
-          .run(id, i, takeFile(i, 1), scene.lipSync ? 1 : 0, at, at, offsets.get(i) ?? null);
+        this.deps.db.prepare("INSERT OR IGNORE INTO slop_takes (job_id, scene, take, file, lip_sync, credits, status, selected, created_at, finished_at, sync_offset, provider_cost_usd) VALUES (?, ?, 1, ?, ?, 0, 'succeeded', 1, ?, ?, ?, ?)")
+          .run(id, i, takeFile(i, 1), scene.lipSync ? 1 : 0, at, at, offsets.get(i)?.offset ?? null, offsets.get(i)?.costUsd ?? null);
       }
       assembling = true;
       const bpm = (this.deps.db.prepare("SELECT bpm FROM slop_jobs WHERE id = ?").get(id) as { bpm: number | null }).bpm;
@@ -694,8 +755,8 @@ export class SlopJobs {
     this.progress(jobId, `redoing scene ${sceneIndex + 1}`, Number(job.progress));
     try {
       const ctx = await this.context(job);
-      const offset = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync) });
-      this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ? WHERE id = ?").run(now(), offset, take.id as number);
+      const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync) });
+      this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ?, provider_cost_usd = ? WHERE id = ?").run(now(), made.offset, made.costUsd, take.id as number);
       this.choose(jobId, sceneIndex, takeNo);
       this.progress(jobId, "cutting again", Number(job.progress));
       await this.cutReel(ctx);

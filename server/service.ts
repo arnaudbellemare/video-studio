@@ -35,6 +35,7 @@ import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from 
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
+import { plainRate } from "./pricing.ts";
 import { planFromVideo, recipeFile, recipeFor, sourceSheet } from "./recipes.ts";
 import { acceptRights, ensureRights, RIGHTS_TEXT, RIGHTS_VERSION, rightsAccepted } from "./rights.ts";
 import { chat as runChat, chatAvailability, chatFromEnv, ensureChat, type ChatConfig, type ChatDeps } from "./chat.ts";
@@ -950,7 +951,9 @@ export class Studio {
       account: { email: account?.email ?? null, plan: this.account(key).plan },
       credits: {
         balance: this.walletBalance(key) ?? 0,
-        perSecond: this.credits.perSecond,
+        // Credits per second of a plain scene (singing and cast scenes cost more); the quote is exact.
+        perSecond: plainRate(this.slop.deps.provider, this.credits),
+        multiplier: this.credits.multiplier,
         centsPerCredit: this.credits.centsPerCredit,
         packs: this.credits.packs,
         activity: activity(this.db, account?.id ?? ""),
@@ -1052,6 +1055,11 @@ export class Studio {
 
   listReels(key: ApiKey) {
     return { reels: this.slop.list(key, 20) };
+  }
+
+  /** Operator keys: what a reel charged and what the video provider billed, scene by scene. */
+  slopCosts(key: ApiKey, id: string) {
+    return asStudioError(() => this.slop.costs(key, id));
   }
 
   slopJob(key: ApiKey, id: string) {

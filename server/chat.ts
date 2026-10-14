@@ -11,11 +11,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
+import { randomUUID } from "node:crypto";
+import { charge, creditsForUsd } from "./credits.ts";
 import { type Db, now } from "./db.ts";
 import type { ApiKey } from "./keys.ts";
 import { getMedia, listMedia, resolveMedia } from "./library.ts";
 import { openRouterModel, OpenRouterError } from "./openrouter.ts";
 import { planReel } from "./reelplan.ts";
+import { plainRate } from "./pricing.ts";
 import { planFromVideo } from "./recipes.ts";
 import { MAX_SCENES, type SlopJob, SlopError, type SlopJobs } from "./slop.ts";
 
@@ -28,7 +31,18 @@ type ToolResult = Anthropic.Beta.Messages.BetaToolResultBlockParam;
 /** The model call; replaceable so tests run without the network. */
 export type ChatModel = (params: Anthropic.Beta.Messages.MessageCreateParamsNonStreaming) => Promise<Message>;
 
-export type ChatConfig = { model: string; perHour: number; call: ChatModel | null };
+/**
+ * `usdPerMTok`: the model's price per million input/output tokens, to bill a reply when the provider does not
+ * report its cost (OpenRouter does). `maxCreditsPerMessage` caps what one director message can cost a customer.
+ */
+export type ChatConfig = { model: string; perHour: number; call: ChatModel | null; usdPerMTok?: { input: number; output: number } | null; maxCreditsPerMessage?: number };
+
+/** STUDIO_CHAT_USD_PER_MTOK="input,output", else Anthropic's list price for the default model (claude-opus-5-5: $4 / $20). */
+function anthropicRates(model: string): { input: number; output: number } | null {
+  const env = process.env.STUDIO_CHAT_USD_PER_MTOK?.split(",").map(Number);
+  if (env && env.length === 2 && env.every((n) => n >= 0)) return { input: env[0], output: env[1] };
+  return model === "claude-opus-5-5" ? { input: 4, output: 20 } : null;
+}
 
 /**
  * The director's model, paid by whoever runs the studio (customers never bring a key):
@@ -42,15 +56,19 @@ export function chatFromEnv(publicUrl?: string): ChatConfig {
   const openrouter = Boolean(process.env.OPENROUTER_API_KEY);
   const provider = process.env.STUDIO_CHAT_PROVIDER ?? (anthropic ? "anthropic" : openrouter ? "openrouter" : "none");
   const perHour = Number(process.env.STUDIO_CHAT_PER_HOUR ?? 60);
+  const maxCreditsPerMessage = Number(process.env.STUDIO_CHAT_MAX_CREDITS ?? 25);
   if (provider === "openrouter" && openrouter) {
     // OpenRouter model ids change often; the operator names one rather than this code guessing.
     const model = process.env.STUDIO_OPENROUTER_MODEL ?? "";
-    return { model: model || "(set STUDIO_OPENROUTER_MODEL)", perHour, call: model ? openRouterModel({ key: process.env.OPENROUTER_API_KEY as string, model, appUrl: publicUrl }) : null };
+    return { model: model || "(set STUDIO_OPENROUTER_MODEL)", perHour, maxCreditsPerMessage, usdPerMTok: null, call: model ? openRouterModel({ key: process.env.OPENROUTER_API_KEY as string, model, appUrl: publicUrl }) : null };
   }
   let client: Anthropic | null = null;
+  const model = process.env.STUDIO_CHAT_MODEL || "claude-opus-5-5";
   return {
-    model: process.env.STUDIO_CHAT_MODEL || "claude-opus-5-5",
+    model,
     perHour,
+    maxCreditsPerMessage,
+    usdPerMTok: anthropicRates(model),
     call: provider === "anthropic" && anthropic ? (params) => (client ??= new Anthropic()).beta.messages.create(params) : null,
   };
 }
@@ -81,6 +99,9 @@ export function ensureChat(db: Db) {
     );
     CREATE INDEX IF NOT EXISTS chat_turns_by_key ON chat_turns (key_id, created_at);
   `);
+  const columns = db.prepare("PRAGMA table_info(chat_turns)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "cost_usd")) db.exec("ALTER TABLE chat_turns ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0");
+  if (!columns.some((c) => c.name === "credits")) db.exec("ALTER TABLE chat_turns ADD COLUMN credits INTEGER NOT NULL DEFAULT 0");
 }
 
 const TOOLS: Tool[] = [
@@ -198,7 +219,7 @@ function systemPrompt(o: { durations: readonly number[]; perSecond: number; bala
 
 How a reel works:
 - Each scene = one picture + one prompt + a length of ${o.durations.join(" or ")} seconds. At most ${MAX_SCENES} scenes. Aspect 9:16 (vertical, the default for Reels/TikTok/Shorts), 16:9 or 1:1.
-- Price: ${o.perSecond} credits per second of video. ${o.balance === null ? "This customer is an operator account." : `The customer's balance is ${o.balance} credits.`}
+- Price: from ${o.perSecond} credits per second of video (singing and cast scenes cost more; quote_reel gives the exact amount). ${o.balance === null ? "This customer is an operator account." : `The customer's balance is ${o.balance} credits.`}
 - With a song, the cut follows its beat: the song starts on its first downbeat and each scene ends on the last bar line inside its clip, so the finished video can run a little shorter than the seconds generated (credit is for seconds generated). With no song the cut is silent.
 ${o.generation ? "" : "- Video generation is not configured on this server right now, so you can plan but a quote cannot be approved yet. Say so if they try.\n"}
 How to work:
@@ -231,7 +252,8 @@ export type ChatDeps = {
   signedUrl: (kind: "recipe", id: string) => string;
 };
 
-export type ChatReply = { reply: string; quote: SlopJob | null };
+/** `credits`: what this message cost the customer (the model's cost times the price multiplier, capped). */
+export type ChatReply = { reply: string; quote: SlopJob | null; credits: number };
 
 export function chatAvailability(deps: ChatDeps, key: ApiKey): { available: boolean; reason: string | null; code: string | null } {
   if (!deps.config.call) return { available: false, reason: "Chat is not configured on this server yet.", code: "chat_unavailable" };
@@ -254,6 +276,8 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
   const work = await mkdtemp(path.join(os.tmpdir(), "chat-"));
   let quote: SlopJob | null = null;
   let usage = { input: 0, output: 0 };
+  let costUsd = 0;
+  let out: ChatReply | null = null;
   let outcome = "ok";
   try {
     // Pictures attached to the latest message are shown to the model; earlier ones are named, and it can look again with view_pictures.
@@ -277,7 +301,7 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
     }
 
     const provider = deps.slop.deps.provider;
-    const system = systemPrompt({ durations: provider?.durations ?? DEFAULT_DURATIONS, perSecond: deps.slop.deps.credits.perSecond, balance: deps.balance(key), generation: Boolean(provider) });
+    const system = systemPrompt({ durations: provider?.durations ?? DEFAULT_DURATIONS, perSecond: plainRate(provider, deps.slop.deps.credits), balance: deps.balance(key), generation: Boolean(provider) });
     const runTool = async (name: string, input: unknown): Promise<ToolResult["content"]> => {
       if (name === "list_library") {
         const items = listMedia(deps.db, key.id, 48).filter((m) => m.kind !== "video");
@@ -345,15 +369,18 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
         fallbacks: "default",
       });
       usage = { input: usage.input + response.usage.input_tokens, output: usage.output + response.usage.output_tokens };
+      // OpenRouter reports what the reply cost; otherwise it is priced from the model's token rates.
+      const reported = (response.usage as { cost?: unknown }).cost;
+      costUsd += typeof reported === "number" ? reported : deps.config.usdPerMTok ? (response.usage.input_tokens * deps.config.usdPerMTok.input + response.usage.output_tokens * deps.config.usdPerMTok.output) / 1e6 : 0;
       if (response.stop_reason === "refusal") {
         outcome = "refusal";
-        return { reply: "I can't help make that one. Want to try a different idea?", quote };
+        return (out = { reply: "I can't help make that one. Want to try a different idea?", quote, credits: 0 });
       }
       const text = response.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n").trim();
       const calls = response.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use");
       if (response.stop_reason !== "tool_use" || !calls.length) {
         outcome = response.stop_reason ?? "ok";
-        return { reply: text || (quote ? "Your quote is ready: check the card and press Approve if it looks right." : "…"), quote };
+        return (out = { reply: text || (quote ? "Your quote is ready: check the card and press Approve if it looks right." : "…"), quote, credits: 0 });
       }
       messages.push({ role: "assistant", content: response.content });
       const results: ToolResult[] = [];
@@ -368,7 +395,7 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
       messages.push({ role: "user", content: results });
     }
     outcome = "tool_rounds_exhausted";
-    return { reply: quote ? "Your quote is ready: check the card and press Approve if it looks right." : "I got stuck working that out. Could you say it another way?", quote };
+    return (out = { reply: quote ? "Your quote is ready: check the card and press Approve if it looks right." : "I got stuck working that out. Could you say it another way?", quote, credits: 0 });
   } catch (error) {
     outcome = "error";
     if (error instanceof SlopError) throw error;
@@ -377,7 +404,10 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
     if (error instanceof Anthropic.APIError) throw new SlopError(502, "chat_failed", `the model call failed (${error.status ?? "network"})`);
     throw error;
   } finally {
-    deps.db.prepare("INSERT INTO chat_turns (key_id, model, input_tokens, output_tokens, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(key.id, deps.config.model, usage.input, usage.output, outcome, now());
+    // The customer pays what the director cost, times the multiplier, capped per message and never below zero.
+    const credits = key.accountId && costUsd > 0 ? charge(deps.db, key.accountId, Math.min(deps.config.maxCreditsPerMessage ?? 25, creditsForUsd(costUsd, deps.slop.deps.credits)), `chat:${randomUUID()}`) : 0;
+    if (out) out.credits = credits;
+    deps.db.prepare("INSERT INTO chat_turns (key_id, model, input_tokens, output_tokens, outcome, created_at, cost_usd, credits) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(key.id, deps.config.model, usage.input, usage.output, outcome, now(), costUsd, credits);
     await rm(work, { recursive: true, force: true });
   }
 }

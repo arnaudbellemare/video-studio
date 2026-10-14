@@ -130,6 +130,7 @@ main { padding: 0 16px 96px; }
 .pchip .rm:hover { background: var(--surface-3); color: var(--text); }
 textarea.input { display: block; width: 100%; resize: none; background: transparent; border: 0; outline: 0; padding: 10px 14px 4px; min-height: 52px; max-height: 160px; line-height: 1.5; font-size: 13px; }
 textarea.input::placeholder { color: var(--faint); }
+.msg-cost { font-size: 11px; margin-top: 4px; }
 textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 10px 10px; }
 .chipbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px solid transparent; color: var(--muted); border-radius: 7px; padding: 4px 8px; font-size: 12px; }
@@ -998,6 +999,7 @@ function renderNotices() {
   if (ui.noticeSig !== sig) {
     ui.noticeSig = sig;
     const kids = [];
+    if (chat.available) kids.push(el('div', { class: 'gate muted', role: 'note' }, 'Messages to the director use a little credit (shown under each reply). Quotes are free; approving spends.'));
     // Without the director the composer plans on its own; only missing credit needs saying.
     if (c.balance <= 0 && c.canBuy && d.account && d.account.plan !== 'operator') {
       kids.push(el('div', { class: 'gate', role: 'status' },
@@ -1118,6 +1120,7 @@ function appendMessage(m) {
     renderText(b, m.text);
     if (b.childNodes.length) n.append(b);
     if (m.quote) n.append(quoteCard(m.quote));
+    if (m.credits) n.append(el('div', { class: 'msg-cost muted', title: 'What this message to the director cost' }, m.credits + ' credit' + (m.credits === 1 ? '' : 's')));
   }
   m.node = n;
   ui.thread.append(n);
@@ -1165,7 +1168,7 @@ async function send() {
     });
     typing.remove();
     if (ui !== U) return;
-    const reply = { role: 'assistant', text: (r && r.reply) || '', quote: (r && r.quote) || null };
+    const reply = { role: 'assistant', text: (r && r.reply) || '', quote: (r && r.quote) || null, credits: (r && r.credits) || 0 };
     S.thread.push(reply);
     if (reply.quote) mergeJob(reply.quote);
     appendMessage(reply);
@@ -1251,7 +1254,7 @@ function quoteCard(job) {
     el('li', { class: 'scene' },
       s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
       el('p', { title: s.prompt }, s.prompt),
-      el('span', null, s.seconds + ' s' + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '')))));
+      el('span', null, s.seconds + ' s' + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '')))));
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
@@ -1611,7 +1614,8 @@ function sceneEditor(job0, leave) {
     while (tiles.length > sc.length) tiles.pop().li.remove();
     sc.forEach((s, i) => {
       const t = tiles[i], take = s.selectedTake != null ? s.selectedTake : 1;
-      t.mt.textContent = (s.seconds != null ? s.seconds + ' s · ' : '') + 'take ' + take;
+      t.mt.textContent = (s.seconds != null ? s.seconds + ' s · ' : '') + 'take ' + take + (s.spentCredits ? ' · ' + s.spentCredits + ' cr' : '');
+      t.mt.title = s.spentCredits ? 'This scene has cost ' + s.spentCredits + ' credits so far' : '';
       t.sb.hidden = !s.busy;
       t.btn.setAttribute('aria-pressed', String(i === sel));
       t.btn.setAttribute('aria-label', 'Scene ' + (i + 1) + (s.seconds != null ? ', ' + s.seconds + ' seconds' : '') + ', take ' + take + (s.busy ? ', being redone' : ''));
@@ -1655,6 +1659,7 @@ function sceneEditor(job0, leave) {
       el('strong', null, 'Take ' + t.take),
       el('span', { class: 'schip' }, el('i', { class: 'dot ' + (TAKE_DOT[t.status] || '') }), TAKE_WORD[t.status] || String(t.status)),
       t.lipSync ? el('span', { class: 'tag' }, 'sings') : null,
+      t.credits ? el('span', { class: 'muted', title: t.take === 1 ? 'Part of the approved quote' : t.status === 'failed' ? 'Refunded' : 'Redo' }, t.status === 'failed' ? t.credits + ' cr · refunded' : t.credits + ' cr' + (t.take === 1 ? ' · in quote' : '')) : null,
       t.selected ? el('span', { class: 'cur-tag' }, 'In the video') : null)];
     if (t.status === 'failed' && t.error) kids.push(el('p', { class: 'err-text' }, t.error));
     if (t.change) kids.push(el('p', { class: 'take-note' }, 'Change: ' + t.change));

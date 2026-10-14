@@ -374,6 +374,7 @@ export function createHandler(studio: Studio) {
       if (method === "POST" && parts[1] === "slop" && parts[2] === "plan-from-video" && parts.length === 3) return send(res, 200, await studio.planFromVideo(key, await readJson(req)));
       if (method === "GET" && parts[1] === "slop" && parts.length === 2) return send(res, 200, studio.listReels(key));
       if (method === "GET" && parts[1] === "slop" && parts.length === 3) return send(res, 200, studio.slopJob(key, parts[2]));
+      if (method === "GET" && parts[1] === "slop" && parts[3] === "costs" && parts.length === 4) return send(res, 200, studio.slopCosts(key, parts[2]));
       if (method === "POST" && parts[1] === "slop" && parts[3] === "scenes" && /^\d{1,2}$/.test(parts[4] ?? "") && parts.length === 6) {
         const scene = Number(parts[4]);
         if (parts[5] === "redo") return send(res, 202, studio.slopRedo(key, parts[2], scene, await readJson(req)));
