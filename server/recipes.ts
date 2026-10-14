@@ -237,7 +237,7 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
     bpm = recipe.audio?.bpm;
   }
 
-  const build = sceneBuilder(pictures, cast as CastMember[], details, singingOn(deps.slop.deps.provider));
+  const build = sceneBuilder(pictures, cast as CastMember[], details, singingOn(deps.slop.deps.provider, deps.slop.deps.publicLinks));
   // The words sung over each scene (when the song is transcribed; otherwise transcription starts for next time).
   const songId = song ? (MEDIA_REF.exec(song) as RegExpExecArray)[1] : null;
   const words = songId ? cachedLyrics(deps.dataDir, songId) : null;

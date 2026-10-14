@@ -106,6 +106,8 @@ export type VideoProvider = {
   reference?: (request: ReferenceRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
   /** False when the reference model cannot take a song slice (a cast cannot sing on this provider). */
   referenceAudio?: boolean;
+  /** True when the song slice must reach the model as a public https link (the studio needs a public address to sing). */
+  referenceAudioNeedsLinks?: boolean;
   /** The model behind recast, when the provider has one. */
   recastModel?: string;
   /** The same video with new people (same motion, camera and sound), optionally lip-fixed, written to `outFile`. */
@@ -268,7 +270,7 @@ export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
   const fal = falKey ? falProvider({ key: falKey, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, recastModel: process.env.STUDIO_FAL_RECAST_MODEL || undefined, lipFixModel: process.env.STUDIO_FAL_LIPFIX_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher }) : null;
   const choice = process.env.STUDIO_VIDEO_PROVIDER ?? (fal ? "fal" : orKey ? "openrouter" : "none");
   if (choice === "openrouter" && orKey) {
-    const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, recastModel: process.env.STUDIO_OPENROUTER_RECAST_MODEL || undefined, fetcher });
+    const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, recastModel: process.env.STUDIO_OPENROUTER_RECAST_MODEL || undefined, audioReferences: process.env.STUDIO_OPENROUTER_AUDIO_REFS === "1", fetcher });
     // With a fal key, recasting uses fal's model made for it (it sees the photos and can lip-fix); otherwise OpenRouter's video edit.
     return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, recast: fal.recast, recastModel: fal.recastModel, recastPictures: true, recastLipFix: true, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync, recast: fal.prices?.recast, lipFix: fal.prices?.lipFix } } : or;
   }

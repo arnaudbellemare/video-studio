@@ -390,6 +390,7 @@ export class SlopJobs {
       if (scene.singer && !names.some((n) => n.toLowerCase() === scene.singer?.toLowerCase())) throw new SlopError(400, "invalid_plan", `scenes.${i}.singer: ${scene.singer} is not in this scene`);
       if (names.length && this.deps.provider && !this.deps.provider.reference) throw new SlopError(400, "invalid_plan", "scenes with a cast are not available on this server");
       if (names.length && scene.lipSync && this.deps.provider?.referenceAudio === false) throw new SlopError(400, "invalid_plan", `scenes.${i}: a cast cannot sing on this server (its video model takes no audio); drop lipSync or the cast`);
+      if (names.length && scene.lipSync && this.deps.provider?.referenceAudioNeedsLinks && !this.deps.publicLinks) throw new SlopError(400, "invalid_plan", `scenes.${i}: a cast sings here only when the studio has a public https address the model can fetch the song from`);
     }
     const timed = plan.scenes.filter((s) => s.cut !== undefined).length;
     if (timed || plan.songStart !== undefined) {
@@ -448,6 +449,7 @@ export class SlopJobs {
     } else {
       if (lipSync && (!plan.song || !this.deps.provider.lipSync)) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
       if (lipSync && scene.with?.length && this.deps.provider.referenceAudio === false) throw new SlopError(400, "invalid_request", "a cast cannot sing on this server (its video model takes no audio)");
+      if (lipSync && scene.with?.length && this.deps.provider.referenceAudioNeedsLinks && !this.deps.publicLinks) throw new SlopError(400, "invalid_request", "a cast sings here only when the studio has a public https address");
     }
     this.ensureTakes(id, plan);
     if (this.deps.db.prepare("SELECT 1 FROM slop_takes WHERE job_id = ? AND scene = ? AND status IN ('queued', 'running')").get(id, sceneIndex)) throw new SlopError(409, "busy", `scene ${sceneIndex + 1} already has a take on the way`);

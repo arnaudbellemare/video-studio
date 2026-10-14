@@ -44,6 +44,8 @@ test("plans only suggest singing the server can make, so a vocal part on OpenRou
   assert.deepEqual(singingOn(openrouterOnly), { picture: false, cast: false });
   assert.deepEqual(singingOn(withFal), { picture: true, cast: false }, "fal lip-sync for pictures; the cast still cannot sing");
   assert.deepEqual(singingOn(null), { picture: true, cast: true }, "a planning-only server quotes either");
+  const singsByLink = { ...openrouterOnly, referenceAudio: true, referenceAudioNeedsLinks: true } as unknown as VideoProvider;
+  assert.deepEqual([singingOn(singsByLink, true).cast, singingOn(singsByLink, false).cast], [true, false], "a cast sings on OpenRouter only when the slice can be fetched by link");
   const cast = [{ name: "MUSE", image: "media:med_0000000000000001" }];
   const muse = sceneBuilder([], cast, "at a festival", singingOn(openrouterOnly))(0, 5, "MUSE dances, the camera circling.", true, 4);
   assert.deepEqual([muse.lipSync, muse.singer, muse.prompt], [undefined, undefined, "MUSE dances, the camera circling. at a festival"], "a vocal part becomes a shot");
@@ -103,6 +105,14 @@ test("the OpenRouter video provider submits, polls the relative URL, downloads w
     assert.ok(calls.some((c) => c.url === "https://openrouter.ai/api/v1/videos/gen-vid-1-abc"), "the relative polling URL is resolved against openrouter.ai");
 
     await assert.rejects(provider.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: "https://studio.example/cast-0" }], audio: { file: "x.wav", url: null }, prompt: "MAYA sings", seconds: 6, aspect: "9:16" }, out), (e: unknown) => e instanceof GenerationError && e.permanent, "a cast cannot sing through OpenRouter");
+    // With audio references on, a singing cast scene sends its song slice as an https audio_url after the pictures.
+    const singing = fakeOpenRouter("completed");
+    const singer = openRouterVideoProvider({ key: "sk-or", fetcher: singing.fetcher, pollMs: 1, audioReferences: true });
+    assert.deepEqual([singer.referenceAudio, singer.referenceAudioNeedsLinks], [true, true]);
+    await singer.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: "https://studio.example/cast-0" }], audio: { file: "x.wav", url: "https://studio.example/audio-0" }, prompt: "Image 1 is MUSE.\nMUSE sings Audio 1", seconds: 6, aspect: "9:16" }, out);
+    const sung = singing.calls.find((c) => c.method === "POST")?.body?.input_references as { type: string; image_url?: { url: string }; audio_url?: { url: string } }[];
+    assert.deepEqual(sung.map((r) => [r.type, r.image_url?.url ?? r.audio_url?.url]), [["image_url", "https://studio.example/cast-0"], ["audio_url", "https://studio.example/audio-0"]]);
+    await assert.rejects(singer.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: null }], audio: { file: "x.wav", url: null }, prompt: "MUSE sings", seconds: 6, aspect: "9:16" }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /https/.test(e.message), "no public link for the slice, no submit");
     const failing = openRouterVideoProvider({ key: "sk-or", fetcher: fakeOpenRouter("failed").fetcher, pollMs: 1 });
     await assert.rejects(failing.clip({ imageFile: path.join(dir, "still.jpg"), imageUrl: "https://studio.example/still", prompt: "x", seconds: 5 }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /Content policy/.test(e.message));
     assert.deepEqual(await fetchOpenRouterVideoPrices("minimax/hailuo-3", fetcher), { clip: 0.13, reference: 0.13, referenceImage: 0.04 });

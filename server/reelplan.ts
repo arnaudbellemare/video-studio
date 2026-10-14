@@ -83,10 +83,11 @@ export type PlanDeps = { slop: SlopJobs; dataDir: string };
 
 /** Who can sing on this server: a lone picture needs a lip-sync model; a cast needs a reference model that takes audio. */
 export type Singing = { picture: boolean; cast: boolean };
-export function singingOn(provider: VideoProvider | null): Singing {
+export function singingOn(provider: VideoProvider | null, publicLinks = true): Singing {
   // With no video model a plan is only quoted, and quotes allow both.
   if (!provider) return { picture: true, cast: true };
-  return { picture: Boolean(provider.lipSync), cast: Boolean(provider.reference) && provider.referenceAudio !== false };
+  const audioReachesModel = !provider.referenceAudioNeedsLinks || publicLinks;
+  return { picture: Boolean(provider.lipSync), cast: Boolean(provider.reference) && provider.referenceAudio !== false && audioReachesModel };
 }
 
 /**
@@ -161,7 +162,7 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
     if (!item || item.kind !== "image") throw new SlopError(400, "invalid_request", `${ref} is not one of your pictures`);
   }
   const durations = deps.slop.deps.provider?.durations ?? DEFAULT_DURATIONS;
-  const build = sceneBuilder(pictures, cast as CastMember[], vibe, singingOn(deps.slop.deps.provider));
+  const build = sceneBuilder(pictures, cast as CastMember[], vibe, singingOn(deps.slop.deps.provider, deps.slop.deps.publicLinks));
   const sceneFor = (i: number, seconds: number, role: ShotRole | "scene", lipSync: boolean, cut?: number) =>
     build(i, seconds, role === "scene" ? "A lively shot of the subject, the camera moving with the music." : DIRECTION[role], lipSync, cut);
   const profile = song ? await analyzeSong(songFile(deps, key, song)) : null;
