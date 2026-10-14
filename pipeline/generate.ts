@@ -7,6 +7,9 @@
 //     up to 9 reference images cited in the prompt as "Image 1", "Image 2"…, and audio clips as "Audio 1")
 //   STUDIO_FAL_LIPSYNC_MODEL  fal endpoint for singing scenes (default minimax/h3-max/lip-sync/image-to-video:
 //     a picture plus at least 5 s of audio, mouth synced to it, output as long as the audio; no text prompt)
+//   STUDIO_FAL_RECAST_MODEL  fal endpoint for recasting a video (default minimax/h3-max/recast: a 5–30 s
+//     video plus one photo per new person, left to right; same motion, camera and sound, new people)
+//   STUDIO_FAL_LIPFIX_MODEL  fal endpoint that re-syncs mouths to an audio track (default veed/lipsync/v2)
 // fal's queue API (https://fal.ai/docs/documentation/model-apis/inference/queue): POST the
 // input to queue.fal.run/<id>, poll the returned status_url, then GET the returned
 // response_url. The returned URLs are used as given, never rebuilt from the id.
@@ -56,8 +59,25 @@ export type ReferenceRequest = {
   aspect: Aspect;
 };
 
-/** What the provider charges, in US dollars per second of video at its configured resolution (`referenceImage`: per reference picture). */
-export type VideoPrices = { clip: number; lipSync?: number; reference?: number; referenceImage?: number };
+export type RecastResolution = "768P" | "1080P";
+export const RECAST_RESOLUTIONS: readonly RecastResolution[] = ["768P", "1080P"];
+
+export type RecastRequest = {
+  /** The source video, already trimmed to the part being recast (5–30 s, no single shot over 15 s). */
+  video: { file: string; url: string | null };
+  /** One photo per new person, in the order they appear in the source from left to right. */
+  people: { file: string; url: string | null }[];
+  prompt: string | null;
+  resolution: RecastResolution;
+  /** When set, mouths are re-synced to this audio after recasting (the source's sound, or a new song's slice). */
+  lipFix: { file: string; url: string | null } | null;
+};
+
+/**
+ * What the provider charges, in US dollars per second of video at its configured resolution (`referenceImage`:
+ * per reference picture; `recast`: per second of recast video at each resolution; `lipFix`: per second re-synced).
+ */
+export type VideoPrices = { clip: number; lipSync?: number; reference?: number; referenceImage?: number; recast?: Record<RecastResolution, number>; lipFix?: number };
 
 /** What one generation actually cost, when the provider reports it (kept per take, to check the margin). */
 export type GenerationResult = { costUsd?: number | null };
@@ -81,6 +101,10 @@ export type VideoProvider = {
   reference?: (request: ReferenceRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
   /** False when the reference model cannot take a song slice (a cast cannot sing on this provider). */
   referenceAudio?: boolean;
+  /** The model behind recast, when the provider has one. */
+  recastModel?: string;
+  /** The same video with new people (same motion, camera and sound), optionally lip-fixed, written to `outFile`. */
+  recast?: (request: RecastRequest, outFile: string, signal?: AbortSignal) => Promise<GenerationResult | void>;
 };
 
 export class GenerationError extends Error {
@@ -109,14 +133,15 @@ function falMessage(body: unknown, status: number): { message: string; permanent
 /**
  * fal's published prices for Hailuo 3, per second (fal model pages, read 2026-10-14):
  * image-to-video and reference-to-video 480P $0.05, 768P $0.06, 2K $0.13, 4K $0.16 (reference: first
- * 5 images free; scenes never send more); H3 Max lip-sync 480P $0.05, 768P $0.08, 1080P $0.16, 2K $0.32.
- * Prices change: set STUDIO_VIDEO_PRICES='{"clip":…,"lipSync":…,"reference":…}' to override.
+ * 5 images free; scenes never send more); H3 Max lip-sync 480P $0.05, 768P $0.08, 1080P $0.16, 2K $0.32;
+ * H3 Max recast 768P $0.30, 1080P $0.45 (reference photos included); VEED Lipsync v2 $0.07.
+ * Prices change: set STUDIO_VIDEO_PRICES='{"clip":…,"lipSync":…,"reference":…,"recast":{"768P":…,"1080P":…},"lipFix":…}' to override.
  */
 export function falPrices(resolution: string): VideoPrices {
   const base: Record<string, number> = { "480P": 0.05, "768P": 0.06, "2K": 0.13, "4K": 0.16 };
   const lip: Record<string, number> = { "480P": 0.05, "768P": 0.08, "1080P": 0.16, "2K": 0.32, "4K": 0.32 };
   const clip = base[resolution] ?? base["768P"];
-  return { clip, reference: clip, lipSync: lip[resolution] ?? lip["768P"] };
+  return { clip, reference: clip, lipSync: lip[resolution] ?? lip["768P"], recast: { "768P": 0.3, "1080P": 0.45 }, lipFix: 0.07 };
 }
 
 /** STUDIO_VIDEO_PRICES, when the operator sets it. */
@@ -129,7 +154,7 @@ export function pricesFromEnv(fallback: VideoPrices): VideoPrices {
 
 const inline = async (file: string, type: string) => `data:${type};base64,${(await readFile(file)).toString("base64")}`;
 
-export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncModel = "minimax/h3-max/lip-sync/image-to-video", referenceModel = "minimax/h3/reference-to-video", resolution = "768P", fetcher = fetch, pollMs = 3000, timeoutMs = 15 * 60_000 }: { key: string; model?: string; lipSyncModel?: string; referenceModel?: string; resolution?: string; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
+export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncModel = "minimax/h3-max/lip-sync/image-to-video", referenceModel = "minimax/h3/reference-to-video", recastModel = "minimax/h3-max/recast", lipFixModel = "veed/lipsync/v2", resolution = "768P", fetcher = fetch, pollMs = 3000, timeoutMs = 15 * 60_000 }: { key: string; model?: string; lipSyncModel?: string; referenceModel?: string; recastModel?: string; lipFixModel?: string; resolution?: string; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
   const headers = { authorization: `Key ${key}`, "content-type": "application/json" };
   const call = async <T>(url: string, init: RequestInit): Promise<T> => {
     const response = await fetcher(url, { ...init, headers });
@@ -140,8 +165,18 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
     }
     return body as T;
   };
-  /** Submits to fal's queue, waits for the result, and downloads the clip before reporting success. */
-  const generate = async (endpoint: string, input: Record<string, unknown>, outFile: string, signal?: AbortSignal) => {
+  /**
+   * Puts a local file on fal's CDN and returns its URL, for files too big to send inline (a source video).
+   * The flow is the one @fal-ai/client 1.10.1 uses: POST rest.fal.ai/storage/upload/initiate, then PUT the bytes.
+   */
+  const upload = async (file: string, type: string, signal?: AbortSignal): Promise<string> => {
+    const target = await call<{ upload_url: string; file_url: string }>("https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3", { method: "POST", body: JSON.stringify({ content_type: type, file_name: path.basename(file) }), signal });
+    const put = await fetcher(target.upload_url, { method: "PUT", body: await readFile(file), headers: { "content-type": type }, signal });
+    if (!put.ok) throw new GenerationError(`fal storage answered ${put.status} to the upload`);
+    return target.file_url;
+  };
+  /** Submits to fal's queue, waits for the result, and returns the output video's URL (fal's links expire: download it soon). */
+  const submit = async (endpoint: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<string> => {
     const submitted = await call<FalSubmit>(`https://queue.fal.run/${endpoint}`, { method: "POST", body: JSON.stringify(input), signal });
     const deadline = Date.now() + timeoutMs;
     for (;;) {
@@ -157,8 +192,11 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
     const result = await call<{ video?: { url?: string } }>(submitted.response_url, { method: "GET", signal });
     const url = result.video?.url;
     if (!url) throw new GenerationError("the model returned no video", true);
-    // fal's output links expire, so the clip is downloaded before the job reports success.
-    await fetchToFile(url, outFile, { maxBytes: 300 * 1024 * 1024, timeoutMs: 120_000 });
+    return url;
+  };
+  /** Submits, waits, and downloads the clip before reporting success. */
+  const generate = async (endpoint: string, input: Record<string, unknown>, outFile: string, signal?: AbortSignal) => {
+    await fetchToFile(await submit(endpoint, input, signal), outFile, { maxBytes: 300 * 1024 * 1024, timeoutMs: 120_000 });
   };
   return {
     name: "fal",
@@ -187,23 +225,39 @@ export function falProvider({ key, model = "minimax/h3/image-to-video", lipSyncM
       // Transcription guides the mouth through sung words; the output runs as long as the audio.
       await generate(lipSyncModel, { image_url: imageUrl, audio_url: audioUrl, resolution: resolution === "4K" ? "2K" : resolution, enable_transcription: true, enable_safety_checker: true }, outFile, signal);
     },
+    recastModel,
+    recast: async (request, outFile, signal) => {
+      const videoUrl = request.video.url ?? (await upload(request.video.file, "video/mp4", signal));
+      const people = await Promise.all(request.people.map((image) => image.url ?? inline(image.file, "image/jpeg")));
+      const recast = await submit(recastModel, {
+        video_url: videoUrl, reference_image_urls: people, resolution: request.resolution, enable_safety_checker: true,
+        ...(request.prompt ? { prompt: request.prompt } : {}),
+      }, signal);
+      if (!request.lipFix) {
+        await fetchToFile(recast, outFile, { maxBytes: 300 * 1024 * 1024, timeoutMs: 120_000 });
+        return;
+      }
+      // The recast video goes straight from fal's CDN to the lip-sync model, with the audio mouths should follow.
+      const audioUrl = request.lipFix.url ?? (await upload(request.lipFix.file, "audio/wav", signal));
+      await generate(lipFixModel, { video_url: recast, audio_url: audioUrl }, outFile, signal);
+    },
   };
 }
 
 /**
  * The video provider from the operator's environment:
  *   STUDIO_VIDEO_PROVIDER=fal|openrouter (default: fal when STUDIO_FAL_KEY is set, else OpenRouter when OPENROUTER_API_KEY is)
- * OpenRouter documents no audio input for Hailuo 3, so lip-sync and singing cast scenes come from fal when
- * its key is also set, and are refused at the quote otherwise.
+ * OpenRouter documents no audio input for Hailuo 3 and has no recast model, so lip-sync, singing cast scenes
+ * and recasting come from fal when its key is also set, and are refused at the quote otherwise.
  */
 export function providerFromEnv(fetcher?: typeof fetch): VideoProvider | null {
   const falKey = process.env.STUDIO_FAL_KEY;
   const orKey = process.env.OPENROUTER_API_KEY;
-  const fal = falKey ? falProvider({ key: falKey, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher }) : null;
+  const fal = falKey ? falProvider({ key: falKey, model: process.env.STUDIO_FAL_MODEL || undefined, lipSyncModel: process.env.STUDIO_FAL_LIPSYNC_MODEL || undefined, referenceModel: process.env.STUDIO_FAL_REFERENCE_MODEL || undefined, recastModel: process.env.STUDIO_FAL_RECAST_MODEL || undefined, lipFixModel: process.env.STUDIO_FAL_LIPFIX_MODEL || undefined, resolution: process.env.STUDIO_FAL_RESOLUTION || undefined, fetcher }) : null;
   const choice = process.env.STUDIO_VIDEO_PROVIDER ?? (fal ? "fal" : orKey ? "openrouter" : "none");
   if (choice === "openrouter" && orKey) {
     const or = openRouterVideoProvider({ key: orKey, model: process.env.STUDIO_OPENROUTER_VIDEO_MODEL || undefined, fetcher });
-    return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync } } : or;
+    return fal ? { ...or, lipSync: fal.lipSync, lipSyncModel: fal.lipSyncModel, recast: fal.recast, recastModel: fal.recastModel, prices: { ...(or.prices as VideoPrices), lipSync: fal.prices?.lipSync, recast: fal.prices?.recast, lipFix: fal.prices?.lipFix } } : or;
   }
   return choice === "fal" ? fal : null;
 }

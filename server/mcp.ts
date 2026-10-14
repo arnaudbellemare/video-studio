@@ -30,6 +30,7 @@ export type Backend = {
   planReel(request: unknown): Promise<unknown>;
   analyzeVideo(request: unknown): Promise<unknown>;
   planFromVideo(request: unknown): Promise<unknown>;
+  planRecast(request: unknown): Promise<unknown>;
   quoteReel(plan: unknown): Promise<unknown>;
   approveReel(id: string, credits: number): Promise<unknown>;
   getReel(id: string): Promise<unknown>;
@@ -223,6 +224,30 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
       { type: "image" as const, data: sourceSheetJpegBase64, mimeType: "image/jpeg" },
       { type: "text" as const, text: "The new reel's scenes:" },
       { type: "image" as const, data: storyboardJpegBase64, mimeType: "image/jpeg" },
+      { type: "text" as const, text: JSON.stringify(result, null, 2) },
+    ] };
+  }));
+
+  server.registerTool("plan_recast", {
+    title: "Plan a recast of a video",
+    description: "Free. The same video with new people: the user's video keeps its motion, camera, timing, setting and sound, and the people in it become the people in the user's photos (one photo per person, in the order they appear from left to right, up to 4). Recasts 5–30 s from `start`; no single shot may run over 15 s. The person must first tick the recast consent for this video on the /studio page (this video is theirs or they have permission, and everyone shown agreed to be replaced): 428 recast_consent_required otherwise, so send them there; you cannot give it for them. Refuse when the source or a photo is a public figure, a celebrity or anyone the user has no permission from. With `song`, the reel plays that song from its best window, but mouths still follow the original sound unless lip_fix is on (it costs more; the result says how much). Returns the source's contact sheet and the plan; show the user `tradeoff` and the credits, then quote_reel.",
+    inputSchema: {
+      video: z.string().describe("A media:<id> video the user owns or has permission to use."),
+      people: z.array(z.union([z.string(), z.object({ name: z.string().max(40).optional(), image: z.string() })])).min(1).max(4).describe("One media:<id> photo per new person, left to right as they appear in the video."),
+      start: z.number().min(0).optional().describe("Where to start in the video, in seconds (default 0)."),
+      seconds: z.number().int().min(5).max(30).optional().describe("How much to recast (default: up to 30 s)."),
+      resolution: z.enum(["768P", "1080P"]).optional().describe("Default 1080P; 768P costs less."),
+      lip_fix: z.boolean().optional().describe("Re-sync mouths to the reel's sound after recasting (costs more)."),
+      song: z.string().optional().describe("A media:<id> song to play instead of the video's own sound."),
+      details: z.string().max(300).optional().describe("What else to change, in a sentence (outfits, setting); the motion stays the source's."),
+      title: z.string().max(80).optional(),
+    },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ lip_fix, ...rest }: Record<string, unknown>) => {
+    const { sourceSheetJpegBase64, ...result } = (await backend.planRecast({ ...rest, ...(lip_fix === undefined ? {} : { lipFix: lip_fix }) })) as { sourceSheetJpegBase64: string } & Record<string, unknown>;
+    return { content: [
+      { type: "text" as const, text: "The source video's shots:" },
+      { type: "image" as const, data: sourceSheetJpegBase64, mimeType: "image/jpeg" },
       { type: "text" as const, text: JSON.stringify(result, null, 2) },
     ] };
   }));

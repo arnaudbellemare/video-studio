@@ -52,7 +52,15 @@ const WEBHOOK_SECRET = "whsec_test";
 const generated: { prompt: string; seconds: number }[] = [];
 const sung: { audioFile: string; seconds: number }[] = [];
 const referenced: { images: string[]; audio: string | null; prompt: string; aspect: string; seconds: number }[] = [];
+const recasts: { video: string; people: string[]; prompt: string | null; resolution: string; lipFix: string | null }[] = [];
 const provider: VideoProvider = {
+  recastModel: "fake/recast",
+  async recast(request, outFile) {
+    recasts.push({ video: request.video.file, people: request.people.map((p) => p.file), prompt: request.prompt, resolution: request.resolution, lipFix: request.lipFix?.file ?? null });
+    // The same picture back, with the source's own sound, or with lip-fix the given audio 150 ms late (a drifting model).
+    const sound = request.lipFix ? ["-i", request.lipFix.file, "-filter_complex", "[1:a]adelay=150[a]", "-map", "0:v", "-map", "[a]", "-shortest"] : ["-map", "0:v", "-map", "0:a"];
+    await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", request.video.file, ...sound, "-pix_fmt", "yuv420p", "-c:a", "aac", outFile]);
+  },
   name: "fake",
   model: "fake/i2v",
   durations: [5, 6, 7, 8, 9, 10],
@@ -110,6 +118,8 @@ before(async () => {
   await writeDrumLoop(path.join(fixtures, "src-sound.wav"), 100, 10, 0);
   await ff(["-f", "lavfi", "-i", "color=c=red:size=540x960:rate=30:duration=2.4", "-f", "lavfi", "-i", "testsrc2=size=540x960:rate=30:duration=4.8", "-f", "lavfi", "-i", "color=c=navy:size=540x960:rate=30:duration=2.4",
     "-i", path.join(fixtures, "src-sound.wav"), "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0,format=yuv420p[v]", "-map", "[v]", "-map", "3:a", "-t", "9.6", "-c:a", "aac", "-shortest", path.join(fixtures, "source.mp4")]);
+  // One unbroken 16 s take with no sound: longer than the recast model's 15 s shot limit.
+  await ff(["-f", "lavfi", "-i", "testsrc2=size=360x640:rate=24:duration=16", "-pix_fmt", "yuv420p", path.join(fixtures, "long-take.mp4")]);
   const db = openDb(dataDir);
   server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -710,6 +720,156 @@ test("a re-made video can follow the user's song bars, or reuse its own sound on
   assert.equal(sounds.length, 1, "planning again reuses the extracted sound");
 });
 
+type RecastPlanView = { plan: { song: string | null; songStart?: number; scenes: { seconds: number; cut: number }[]; recast: { sound: string; lipFix: boolean; resolution: string; start: number; consent: string } } & Record<string, unknown>; credits: number; lipFixCredits: number; tradeoff: string | null; window: { start: number; seconds: number } };
+const recastConsent = async (key: string, video: string) => {
+  const { recast } = (await snapshot(key)) as unknown as { recast: { consent: { version: string } } };
+  const res = await api(key, "POST", "/v1/recast/consent", { video, version: recast.consent.version });
+  assert.equal(res.status, 200, await res.clone().text());
+};
+const planRecast = async (key: string, body: Record<string, unknown>) => {
+  const res = await api(key, "POST", "/v1/slop/plan-recast", body);
+  assert.equal(res.status, 200, await res.clone().text());
+  return (await res.json()) as RecastPlanView;
+};
+
+test("recasting a video needs the person's own consent for that video, ticked on the page", async () => {
+  const { key } = await newAccount();
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const state = (await snapshot(key)) as unknown as { recast: { available: boolean; consent: { version: string; text: string } } };
+  assert.equal(state.recast.available, true);
+  assert.match(state.recast.consent.text, /everyone shown in it agreed to be replaced/);
+
+  const refused = await api(key, "POST", "/v1/slop/plan-recast", { video: source.ref, people: [cat.ref] });
+  assert.equal(refused.status, 428);
+  assert.equal(((await refused.json()) as { error: { code: string } }).error.code, "recast_consent_required");
+  const handmade = { title: "Mine", aspect: "9:16", song: null, scenes: [{ prompt: "same video, new people", seconds: 6, cut: 6 }], recast: { video: source.ref, start: 0, people: [{ name: "A", image: cat.ref }], resolution: "768P", lipFix: false, sound: "none", prompt: null, consent: state.recast.consent.version } };
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan: handmade })).status, 428, "a quote cannot skip the consent either");
+  const mcp = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "plan_recast", arguments: { video: source.ref, people: [cat.ref] } } }) });
+  const tool = ((await mcp.json()) as { result: { isError?: boolean; content: { text?: string }[] } }).result;
+  assert.equal(tool.isError, true, "an agent cannot recast without the person's tick");
+  assert.match(tool.content.map((c) => c.text).join(" "), /recast consent/);
+
+  assert.equal((await api(key, "POST", "/v1/recast/consent", { video: source.ref, version: "recast-old" })).status, 409, "only the current wording counts");
+  assert.equal((await api(key, "POST", "/v1/recast/consent", { video: cat.ref, version: state.recast.consent.version })).status, 400, "consent is for a video");
+  await recastConsent(key, source.ref);
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan: handmade })).status, 201);
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan: { ...handmade, scenes: [...handmade.scenes, handmade.scenes[0]] } })).status, 400, "a recast is one scene");
+
+  const other = await newAccount();
+  const theirs = await upload(other.key, path.join(fixtures, "source.mp4"));
+  const theirCat = await upload(other.key, path.join(fixtures, "cat.jpg"));
+  assert.equal((await api(other.key, "POST", "/v1/slop/plan-recast", { video: theirs.ref, people: [theirCat.ref] })).status, 428, "one person's consent never covers another's");
+});
+
+test("a recast sends the trimmed part and the photos left to right, keeps the video's own sound, and spends only the quote", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const dog = await upload(key, path.join(fixtures, "dog.png"));
+  await recastConsent(key, source.ref);
+  const planned = await planRecast(key, { video: source.ref, people: [{ name: "MAYA", image: cat.ref }, dog.ref], start: 0.5, details: "both wear red" });
+  assert.deepEqual([planned.plan.recast.sound, planned.plan.recast.resolution, planned.plan.recast.lipFix, planned.tradeoff], ["source", "1080P", false, null]);
+  assert.deepEqual(planned.window, { start: 0.5, seconds: 9 }, "as many whole seconds as fit from the start");
+  assert.deepEqual([planned.plan.scenes[0].seconds, planned.plan.scenes[0].cut, planned.plan.songStart], [9, 9, 0.5], "the video's sound plays from where the recast starts");
+  assert.match(String(planned.plan.song), /^media:med_/);
+  assert.equal(planned.credits, 225, "9 s at this test server's flat 25 credits a second");
+
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: planned.plan })).json()) as { job: { id: string; credits: number } };
+  assert.equal(job.credits, planned.credits);
+  const before = recasts.length;
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits })).status, 202);
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.equal(recasts.length, before + 1, "one recast");
+  const sent = recasts.at(-1)!;
+  assert.deepEqual(sent.people.map((f) => path.basename(f)), ["person-0.jpg", "person-1.jpg"], "photos in the order given, left to right");
+  assert.deepEqual([sent.prompt, sent.resolution, sent.lipFix], ["both wear red", "1080P", null]);
+  assert.ok(Math.abs((await pcm(sent.video, 0, 30)).length / 24000 - 9) < 0.1, "the model gets just the 9 s being recast");
+  const view = (await reel(key, job.id)) as unknown as { videoSeconds: number; recast: { people: { name: string }[] }; scenes: { takes: { syncOffset: number | null }[] }[] };
+  assert.ok(Math.abs(view.videoSeconds - 9) < 0.1, `the reel is the recast part (${view.videoSeconds} s)`);
+  assert.deepEqual(view.recast.people.map((p) => p.name), ["MAYA", "Person 2"]);
+  const offset = view.scenes[0].takes[0].syncOffset;
+  assert.ok(offset !== null && Math.abs(offset) < 0.05, `the recast's sound lines up with the source's (${offset})`);
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 225);
+});
+
+test("with a new song the plan says mouths follow the original sound; lip-fix re-syncs them to the song's slice", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 2000);
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  await recastConsent(key, source.ref);
+  const plain = await planRecast(key, { video: source.ref, people: [cat.ref], song: beat.ref, resolution: "768P" });
+  assert.equal(plain.plan.song, beat.ref);
+  assert.equal(plain.plan.recast.sound, "song");
+  assert.match(plain.tradeoff ?? "", /original sound/);
+  assert.equal(plain.lipFixCredits, 225, "the tradeoff carries its price");
+  const fixed = await planRecast(key, { video: source.ref, people: [cat.ref], song: beat.ref, resolution: "768P", lipFix: true });
+  assert.equal(fixed.credits, plain.credits + plain.lipFixCredits);
+
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: fixed.plan })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.match(path.basename(recasts.at(-1)?.lipFix ?? ""), /^audio-0\.wav$/, "lip-fix gets the song's slice");
+  const view = (await reel(key, job.id)) as unknown as { scenes: { redoCredits: number; takes: { syncOffset: number | null }[] }[] };
+  const offset = view.scenes[0].takes[0].syncOffset;
+  assert.ok(offset !== null && Math.abs(offset - 0.15) < 0.03, `sync repair finds the lip-fixed take 150 ms late (${offset})`);
+
+  // A take without lip-fix costs the plain recast.
+  assert.equal(view.scenes[0].redoCredits, fixed.credits);
+  const redo = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: plain.credits, lipSync: false });
+  assert.equal(redo.status, 202, await redo.clone().text());
+  await studio.whenIdle();
+  assert.equal(recasts.at(-1)?.lipFix, null);
+  assert.equal((await snapshot(key)).credits.balance, 2000 - fixed.credits - plain.credits);
+});
+
+test("a single shot over 15 s cannot be recast whole, and a silent video has no lip-fix", async () => {
+  const { key } = await newAccount();
+  const long = await upload(key, path.join(fixtures, "long-take.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  await recastConsent(key, long.ref);
+  const res = await api(key, "POST", "/v1/slop/plan-recast", { video: long.ref, people: [cat.ref] });
+  assert.equal(res.status, 400);
+  assert.match(((await res.json()) as { error: { message: string } }).error.message, /longer than 15 s/);
+  const part = await planRecast(key, { video: long.ref, people: [cat.ref], seconds: 15, lipFix: true });
+  assert.deepEqual([part.plan.recast.sound, part.plan.song, part.plan.recast.lipFix], ["none", null, false]);
+  assert.match(part.tradeoff ?? "", /no sound/);
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan: part.plan })).status, 201);
+});
+
+test("the chat director recasts the customer's video into a quote card, and cannot tick the consent", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const source = await upload(key, path.join(fixtures, "source.mp4"));
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const recastCall = () => reply([{ type: "tool_use", id: "tu_r", name: "recast_video", input: { video: source.ref, people: [{ name: "ME", image: cat.ref }], start: null, seconds: 6, resolution: "768P", lipFix: false, song: null, details: "" } }], "tool_use");
+  let toolText = "";
+  script = [recastCall, (params) => {
+    const result = (params.messages.at(-1)?.content as { content: { type: string; text?: string }[] | string }[])[0];
+    toolText = typeof result.content === "string" ? result.content : result.content.map((c) => c.text ?? "").join(" ");
+    return reply([{ type: "text", text: "Tick the recast box on the page first." }], "end_turn");
+  }];
+  const first = (await (await api(key, "POST", "/v1/chat", { messages: [{ role: "user", text: "put me in this video", attachments: [source.ref, cat.ref] }] })).json()) as { quote: unknown };
+  assert.equal(first.quote, null);
+  assert.match(toolText, /recast consent/, "the director is told the person must tick it");
+
+  await recastConsent(key, source.ref);
+  script = [recastCall, () => reply([{ type: "text", text: "Here is your quote." }], "end_turn")];
+  const res = await api(key, "POST", "/v1/chat", { messages: [{ role: "user", text: "ticked, go", attachments: [source.ref, cat.ref] }] });
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = (await res.json()) as { quote: { id: string; credits: number; status: string; recast: { seconds: number } | null } | null };
+  assert.equal(body.quote?.status, "quoted");
+  assert.equal(body.quote?.recast?.seconds, 6);
+  const events = ((await snapshot(key)).credits.events as unknown as { ref: string }[]);
+  assert.ok(!events.some((e) => e.ref === body.quote?.id), "the director never spends the quote");
+  assert.ok(chatRequests.at(-1)?.system?.toString().includes("public figure"), "the director is told to refuse public figures");
+});
+
 test("a failed job refunds the scenes it did not deliver", async () => {
   const { key, accountId } = await newAccount();
   await payForCredit(accountId, 1000);
@@ -760,7 +920,7 @@ test("chat waits for credit, then the director can quote but never spend", async
   assert.equal((await snapshot(key)).credits.balance, 1000, "the director's quote spends nothing");
 
   const first = chatRequests[0];
-  assert.deepEqual(first.tools?.map((t) => (t as { name: string }).name).sort(), ["list_library", "plan_from_video", "plan_reel", "quote_reel", "view_pictures"], "no tool can approve or spend");
+  assert.deepEqual(first.tools?.map((t) => (t as { name: string }).name).sort(), ["list_library", "plan_from_video", "plan_reel", "quote_reel", "recast_video", "view_pictures"], "no tool can approve or spend");
   const content = first.messages[0].content as { type: string }[];
   assert.ok(content.some((b) => b.type === "image"), "the attached picture is shown to the model");
   const second = chatRequests[1].messages.at(-1)?.content as { type: string; is_error?: boolean }[];

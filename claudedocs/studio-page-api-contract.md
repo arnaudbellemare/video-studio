@@ -128,3 +128,23 @@ The job gains `revision` (bumped on each re-cut; the `video` and `poster` links 
 - `credits.perSecond` in `/v1/studio` is the starting rate of a plain scene. Singing and cast scenes cost more; the quote is exact.
 - `POST /v1/chat` returns `credits`, what that message cost (the model's cost × the multiplier, capped).
 - `GET /v1/slop/:id/costs` (operator keys only; 403 otherwise) returns per-scene and per-take `credits`, `chargedUsd`, `providerCostUsd` and `marginUsd`, plus `totals`.
+
+## Recasting a video (same video, new people)
+
+`GET /v1/studio` includes:
+
+```json
+"recast": { "available": true, "reason": null, "consent": { "version": "recast-2026-10-14-v1", "text": "…" },
+            "perSecond": { "768P": 45, "1080P": 67.5 }, "lipFixPerSecond": 10.5, "seconds": { "min": 5, "max": 30 }, "maxPeople": 4 }
+```
+
+1. **Consent, per video** (a person's tick on the page, never pre-ticked): `POST /v1/recast/consent` `{ "video": "media:…", "version": "<recast.consent.version>" }` → `200 { video, version, consented: true }`.
+   - `409 consent_changed` when the version is not current; `428 rights_required` before the rights statement.
+2. **Plan** (free): `POST /v1/slop/plan-recast` `{ video, people: ["media:…" | { name?, image }], start?, seconds? (5–30), resolution?: "768P" | "1080P", lipFix?: boolean, song?: "media:…", details?, title? }`
+   → `200 { plan, credits, lipFixCredits, window: { start, seconds }, tradeoff: string | null, recipe, sourceSheetJpegBase64 }`.
+   - `428 recast_consent_required` with `details: { version, text, video }` until step 1.
+   - `400` when a shot in the window runs over 15 s, when there is less than 5 s from `start`, or when the server cannot recast.
+   - `people` are in the order they appear in the video from left to right.
+   - `tradeoff` is a sentence to show, e.g. that with a new song mouths follow the original sound unless lip-fix is on.
+3. Quote and approve the `plan` as usual. A recast job has one scene and `job.recast = { video, start, seconds, people: [{ name, image, imageUrl }], resolution, lipFix, sound: "source" | "song" | "none" }` (null for other reels).
+4. **Redo** works as for any scene; for a recast, `lipSync` in the redo body means lip-fix.

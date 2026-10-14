@@ -51,3 +51,46 @@ test("a singing scene goes to the lip-sync model with the picture and its slice 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a recast uploads the source video to fal's CDN, sends the photos left to right, then lip-fixes the recast with the audio", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "fal-"));
+  try {
+    await writeFile(path.join(dir, "source.mp4"), Buffer.from("not really an mp4"));
+    await writeFile(path.join(dir, "p0.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    await writeFile(path.join(dir, "audio.wav"), Buffer.from("RIFF....WAVE"));
+    const calls: { method: string; url: string; body: unknown }[] = [];
+    let uploads = 0;
+    const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      calls.push({ method, url: u, body: method === "PUT" ? Buffer.from(init?.body as Uint8Array).toString() : init?.body ? JSON.parse(String(init.body)) : null });
+      if (u.startsWith("https://rest.fal.ai/storage/upload/initiate")) { uploads += 1; return Response.json({ upload_url: `https://upload.fal.test/put-${uploads}`, file_url: `https://v3.fal.media/files/up-${uploads}` }); }
+      if (method === "PUT") return new Response(null, { status: 200 });
+      if (method === "POST") return Response.json({ request_id: "r", status_url: `${u}/requests/r/status`, response_url: `${u}/requests/r` });
+      // The recast finishes; the lip-fix is refused, so nothing is downloaded in this test.
+      if (u.endsWith("/status")) return Response.json(u.includes("veed") ? { status: "COMPLETED", error: "refused for the test", error_type: "content_policy_violation" } : { status: "COMPLETED" });
+      if (u.endsWith("/requests/r")) return Response.json({ video: { url: "https://v3.fal.media/files/recast-out.mp4" } });
+      throw new Error(`unexpected ${method} ${u}`);
+    }) as typeof fetch;
+    const provider = falProvider({ key: "test", fetcher, pollMs: 1 });
+    assert.equal(provider.recastModel, "minimax/h3-max/recast");
+    await assert.rejects(provider.recast!({
+      video: { file: path.join(dir, "source.mp4"), url: null },
+      people: [{ file: path.join(dir, "p0.jpg"), url: null }, { file: path.join(dir, "p0.jpg"), url: "https://studio.example/person-1" }],
+      prompt: "both wear red", resolution: "768P", lipFix: { file: path.join(dir, "audio.wav"), url: null },
+    }, path.join(dir, "out.mp4")), (error: unknown) => error instanceof GenerationError && error.permanent);
+
+    const initiate = calls.filter((c) => c.url.startsWith("https://rest.fal.ai/"));
+    assert.deepEqual(initiate.map((c) => (c.body as { content_type: string }).content_type), ["video/mp4", "audio/wav"], "the video and the audio go up to fal's CDN");
+    assert.equal(calls.find((c) => c.url === "https://upload.fal.test/put-1")?.body, "not really an mp4", "the video's bytes are PUT to the upload URL");
+    const recast = calls.find((c) => c.method === "POST" && c.url === "https://queue.fal.run/minimax/h3-max/recast")?.body as Record<string, unknown>;
+    assert.equal(recast.video_url, "https://v3.fal.media/files/up-1");
+    assert.match((recast.reference_image_urls as string[])[0], /^data:image\/jpeg;base64,/);
+    assert.equal((recast.reference_image_urls as string[])[1], "https://studio.example/person-1", "photos keep their left-to-right order");
+    assert.deepEqual([recast.resolution, recast.prompt, recast.enable_safety_checker], ["768P", "both wear red", true]);
+    const lip = calls.find((c) => c.method === "POST" && c.url === "https://queue.fal.run/veed/lipsync/v2")?.body as Record<string, unknown>;
+    assert.deepEqual(lip, { video_url: "https://v3.fal.media/files/recast-out.mp4", audio_url: "https://v3.fal.media/files/up-2" }, "the recast output goes straight to lip-fix with the audio");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

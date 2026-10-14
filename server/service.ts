@@ -35,9 +35,9 @@ import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from 
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
-import { plainRate } from "./pricing.ts";
-import { planFromVideo, recipeFile, recipeFor, sourceSheet } from "./recipes.ts";
-import { acceptRights, ensureRights, RIGHTS_TEXT, RIGHTS_VERSION, rightsAccepted } from "./rights.ts";
+import { plainRate, recastCredits } from "./pricing.ts";
+import { planFromVideo, planRecast, recipeFile, recipeFor, sourceSheet } from "./recipes.ts";
+import { acceptRights, consentToRecast, ensureRecastConsent, ensureRights, RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, recastConsented, RIGHTS_TEXT, RIGHTS_VERSION, rightsAccepted } from "./rights.ts";
 import { chat as runChat, chatAvailability, chatFromEnv, ensureChat, type ChatConfig, type ChatDeps } from "./chat.ts";
 import type { ApiKey } from "./keys.ts";
 
@@ -142,6 +142,7 @@ export class Studio {
     ensureCredits(db);
     ensureChat(db);
     ensureRights(db);
+    ensureRecastConsent(db);
     this.credits = options.credits ?? creditsFromEnv();
     this.chatConfig = options.chat ?? chatFromEnv(options.publicUrl);
     const host = new URL(options.publicUrl).hostname;
@@ -937,6 +938,26 @@ export class Studio {
     return this.rights(key);
   }
 
+  /**
+   * The person's consent to recast one of their videos (the studio page's separate tick box). Recorded per
+   * video with the statement's version and hash; plan_recast and the quote refuse a video without it.
+   */
+  consentToRecast(key: ApiKey, body: unknown, ip: string) {
+    this.requireRights(key);
+    const parsed = z.object({ video: z.string().regex(/^media:med_[0-9a-f]{16}$/), version: z.string() }).strict().safeParse(body);
+    if (!parsed.success) throw new StudioError(400, "invalid_request", "body must be { video: media:…, version }");
+    if (parsed.data.version !== RECAST_CONSENT_VERSION) throw new StudioError(409, "consent_changed", "the recast consent changed; read the current one and tick it again", { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT });
+    const mediaId = parsed.data.video.slice(6);
+    if (getMedia(this.db, key.id, mediaId)?.kind !== "video") throw new StudioError(400, "invalid_request", `${parsed.data.video} is not one of your videos`);
+    consentToRecast(this.db, key, mediaId, ip);
+    return { video: parsed.data.video, version: RECAST_CONSENT_VERSION, consented: recastConsented(this.db, key, mediaId) };
+  }
+
+  /** One of the user's videos with new people (same motion, camera, timing and sound): a plan ready to quote. Free. */
+  planRecast(key: ApiKey, body: unknown) {
+    return asStudioErrorAsync(() => planRecast({ slop: this.slop, dataDir: this.options.dataDir, signedUrl: (kind, id) => this.signedResource(kind, id) }, key, body));
+  }
+
   /** Uploads and generation wait until the key has accepted the current rights statement. */
   private requireRights(key: ApiKey) {
     if (!rightsAccepted(this.db, key)) throw new StudioError(428, "rights_required", "accept the rights statement before adding pictures or songs, or making a video", { version: RIGHTS_VERSION });
@@ -971,6 +992,16 @@ export class Studio {
       },
       chat: { available: talk.available, reason: talk.reason, model: this.chatConfig.model },
       takeframe: { available: Boolean(this.options.takeframeUrl) },
+      recast: {
+        available: Boolean(provider?.recast),
+        reason: provider?.recast ? null : "Recasting needs the fal video model on this server.",
+        consent: { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT },
+        // Credits per second at each resolution, and what lip-fix adds per second (the quote is exact).
+        perSecond: Object.fromEntries((["768P", "1080P"] as const).map((r) => [r, recastCredits({ seconds: 10, resolution: r }, provider, this.credits) / 10])),
+        lipFixPerSecond: (recastCredits({ seconds: 10, resolution: "768P", lipFix: true }, provider, this.credits) - recastCredits({ seconds: 10, resolution: "768P" }, provider, this.credits)) / 10,
+        seconds: { min: 5, max: 30 },
+        maxPeople: 4,
+      },
       rights: this.rights(key),
       jobs: this.slop.list(key, 20),
       media: listMedia(this.db, key.id, 48).map((m) => ({ id: m.id, ref: m.ref, name: m.name, kind: m.kind, source: m.source.startsWith("generated:") ? "generated" : m.source === "upload" ? "upload" : "other", url: this.signedResource("media", m.id), createdAt: m.createdAt })),

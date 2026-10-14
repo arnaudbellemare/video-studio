@@ -174,6 +174,17 @@ Input changes when these templates became generic:
 
 MCP tools: `analyze_video` and `plan_from_video`. Routes: `POST /v1/slop/analyze-video` and `/v1/slop/plan-from-video`.
 
+**Recast this video.** The same video with new people: the motion, camera, timing, setting and sound stay, and the people become the ones in the user's photos (one photo per person, left to right as they appear, up to 4). It uses fal's `minimax/h3-max/recast` (`STUDIO_FAL_RECAST_MODEL`).
+- **Length:** 5–30 whole seconds from `start`. No single shot may run over 15 s; the plan refuses one that does.
+- **Price:** the recast model's price per second at 768P ($0.30) or 1080P ($0.45, the default), reference photos included, × the multiplier. Override with `STUDIO_VIDEO_PRICES` (`"recast": {"768P": …, "1080P": …}`, `"lipFix": …`).
+- **Sound:** the reel plays the video's own sound. With a new song, it plays that song from its best window, but mouths still follow the original sound. The plan says so and gives the lip-fix price.
+- **Lip-fix** (off by default) re-syncs mouths to the reel's sound after recasting, with `veed/lipsync/v2` ($0.07 a second; `STUDIO_FAL_LIPFIX_MODEL`). Sync repair then measures the result against the sound, like a sung take.
+- **Consent:** recasting needs its own tick per video on the /studio page: "This video is mine or I have permission, and everyone shown in it agreed to be replaced…". It is recorded with its version and hash (`POST /v1/recast/consent`). `plan_recast`, the quote and the director's `recast_video` all refuse without it (`428 recast_consent_required`). No agent or model can give it. The director and the MCP tool are told to refuse public figures; nothing detects them automatically.
+- **Uploads:** without public links, the trimmed source video and the lip-fix audio are uploaded to fal's CDN (`rest.fal.ai/storage/upload/initiate`, then a PUT, the flow `@fal-ai/client` 1.10.1 uses). Photos are sent inline.
+- **Provider:** recasting comes from fal. With `STUDIO_VIDEO_PROVIDER=openrouter`, it still comes from fal when `STUDIO_FAL_KEY` is set, and is unavailable otherwise.
+
+MCP tool: `plan_recast`. Routes: `POST /v1/slop/plan-recast` and `POST /v1/recast/consent`. On the page, attach a video and switch "Re-create its style" to "Recast: same video, new people".
+
 Code:
 - `pipeline/videoread.ts` and `server/recipes.ts`: the video recipe.
 - `pipeline/beats.ts`: beat grid, song profile, best window, pacing.

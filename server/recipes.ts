@@ -10,12 +10,14 @@ import path from "node:path";
 import { z } from "zod";
 import { analyzeSong, bestWindow, type SongProfile, VOCAL_THRESHOLD } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
-import { ASPECTS, type Aspect, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
+import { ASPECTS, type Aspect, DEFAULT_DURATIONS, RECAST_RESOLUTIONS, type RecastResolution } from "../pipeline/generate.ts";
+import { recastCredits } from "./pricing.ts";
+import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
 import { extractAudio, nearestAspect, readVideo, shotStills } from "../pipeline/videoread.ts";
 import type { ApiKey } from "./keys.ts";
 import { addMedia, getMedia, resolveMedia } from "./library.ts";
 import { type PlanDeps, sceneBuilder, songFile, storyboard } from "./reelplan.ts";
-import { type CastMember, MAX_SCENES, type SlopPlan, SlopError } from "./slop.ts";
+import { type CastMember, MAX_RECAST_PEOPLE, MAX_SCENES, RECAST_SECONDS, type SlopPlan, SlopError } from "./slop.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
 /** Shorter shots are merged into a neighbour: every generated clip is at least 5 s, so very fast cutting costs a lot for little. */
@@ -171,6 +173,17 @@ export type VideoPlan = {
   sourceSheetJpegBase64: string;
 };
 
+/** The video's own sound as a library song (added once per video; planning again reuses it), or null when it has none. */
+function sourceSound(deps: PlanDeps, key: ApiKey, video: string): string | null {
+  const mediaId = (MEDIA_REF.exec(video) as RegExpExecArray)[1];
+  const wav = path.join(recipeDir(deps, mediaId), "sound.wav");
+  if (!existsSync(wav)) return null;
+  const existing = deps.slop.deps.db.prepare("SELECT id FROM media WHERE key_id = ? AND source = ? ORDER BY created_at LIMIT 1").get(key.id, `recipe-sound:${video}`) as { id: string } | undefined;
+  if (existing) return `media:${existing.id}`;
+  const name = getMedia(deps.slop.deps.db, key.id, mediaId)?.name ?? "video";
+  return addMedia(deps.slop.deps.db, deps.dataDir, key.id, `recipe-sound:${video}`, wav, `${name.replace(/\.[^.]+$/, "")} (sound).wav`).ref;
+}
+
 /** Recipe + the user's pictures/cast/song/details -> a timed plan that re-creates the video's type. */
 export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe", id: string) => string }, key: ApiKey, input: unknown): Promise<VideoPlan> {
   const parsed = fromVideoInput.safeParse(input);
@@ -215,13 +228,9 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
       });
     }
   } else if (useSourceAudio) {
-    if (!recipe.audio && !existsSync(path.join(recipeDir(deps, (MEDIA_REF.exec(video) as RegExpExecArray)[1]), "sound.wav"))) throw new SlopError(400, "invalid_request", "this video has no sound to reuse");
     // The user says they own the source; its sound becomes the reel's song, in sync with the source's cuts.
-    const wav = path.join(recipeDir(deps, (MEDIA_REF.exec(video) as RegExpExecArray)[1]), "sound.wav");
-    const name = getMedia(deps.slop.deps.db, key.id, (MEDIA_REF.exec(video) as RegExpExecArray)[1])?.name ?? "video";
-    // Added to the library once per video; planning again reuses it.
-    const existing = deps.slop.deps.db.prepare("SELECT id FROM media WHERE key_id = ? AND source = ? ORDER BY created_at LIMIT 1").get(key.id, `recipe-sound:${video}`) as { id: string } | undefined;
-    song = existing ? `media:${existing.id}` : addMedia(deps.slop.deps.db, deps.dataDir, key.id, `recipe-sound:${video}`, wav, `${name.replace(/\.[^.]+$/, "")} (sound).wav`).ref;
+    song = sourceSound(deps, key, video);
+    if (!song) throw new SlopError(400, "invalid_request", "this video has no sound to reuse");
     songStart = round(parts[0].start);
     bpm = recipe.audio?.bpm;
   }
@@ -254,6 +263,98 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
     recipe: { ...recipe, shots: recipe.shots.map((s) => ({ ...s, stillUrl: deps.signedUrl("recipe", `${mediaId}.shot-${s.index}`) })) },
     timing,
     storyboardJpegBase64: await storyboard(deps, key, plan),
+    sourceSheetJpegBase64: await sourceSheet(deps, recipe),
+  };
+}
+
+const recastInput = z.object({
+  video: z.string().regex(MEDIA_REF),
+  people: z.array(z.union([z.string().regex(MEDIA_REF), z.object({ name: z.string().trim().min(1).max(40).optional(), image: z.string().regex(MEDIA_REF) }).strict()])).min(1).max(MAX_RECAST_PEOPLE),
+  start: z.number().min(0).optional(),
+  seconds: z.number().int().min(RECAST_SECONDS.min).max(RECAST_SECONDS.max).optional(),
+  resolution: z.enum(RECAST_RESOLUTIONS as [RecastResolution, ...RecastResolution[]]).optional(),
+  lipFix: z.boolean().optional(),
+  song: z.string().regex(MEDIA_REF).nullable().optional(),
+  details: z.string().trim().max(300).optional(),
+  title: z.string().trim().min(1).max(80).optional(),
+}).strict();
+
+export type RecastPlan = {
+  plan: SlopPlan;
+  credits: number;
+  /** What lip-fix would add (or saves when on), so the choice is shown with its price. */
+  lipFixCredits: number;
+  /** The part of the source that is recast. */
+  window: { start: number; seconds: number };
+  /** What the chosen sound means for mouths, when it is worth saying. */
+  tradeoff: string | null;
+  recipe: Omit<Recipe, "shots"> & { shots: (RecipeShot & { stillUrl: string })[] };
+  sourceSheetJpegBase64: string;
+};
+
+/**
+ * Recast one of the user's videos: the same motion, camera and timing with the people in their photos
+ * (one each, left to right as they appear). Free; the quote needs the person's recast consent for this video.
+ * The reel plays the video's own sound, or a new song from its best window (mouths then follow the original
+ * sound unless lip-fix re-syncs them to the song).
+ */
+export async function planRecast(deps: PlanDeps & { signedUrl: (kind: "recipe", id: string) => string }, key: ApiKey, input: unknown): Promise<RecastPlan> {
+  const parsed = recastInput.safeParse(input);
+  if (!parsed.success) throw new SlopError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "plan"}: ${i.message}`).join("; "));
+  const { video, details = "" } = parsed.data;
+  const people = parsed.data.people.map((p, k) => (typeof p === "string" ? { name: `Person ${k + 1}`, image: p } : { name: p.name ?? `Person ${k + 1}`, image: p.image }));
+  for (const person of people) {
+    if (getMedia(deps.slop.deps.db, key.id, (MEDIA_REF.exec(person.image) as RegExpExecArray)[1])?.kind !== "image") throw new SlopError(400, "invalid_request", `${person.image} is not one of your pictures`);
+  }
+  const provider = deps.slop.deps.provider;
+  if (provider && !provider.recast) throw new SlopError(400, "invalid_request", "recasting is not available on this server");
+  const recipe = await recipeFor(deps, key, video);
+  const start = round(parsed.data.start ?? 0);
+  const room = Math.floor(recipe.duration - start + 1e-6);
+  if (room < RECAST_SECONDS.min) throw new SlopError(400, "invalid_request", `a recast needs at least ${RECAST_SECONDS.min} s of video from ${start} s; this video is ${round(recipe.duration)} s long`);
+  const seconds = Math.min(parsed.data.seconds ?? RECAST_SECONDS.max, room, RECAST_SECONDS.max);
+  // The recast model refuses a shot longer than 15 s; scene detection finds where the source cuts.
+  const long = recipe.shots.find((s) => Math.min(s.end, start + seconds) - Math.max(s.start, start) > 15);
+  if (long) throw new SlopError(400, "invalid_request", `the shot from ${long.start} s to ${long.end} s runs longer than 15 s in one take; recast a part with a cut at least every 15 s (choose start and seconds)`);
+  const mediaId = (MEDIA_REF.exec(video) as RegExpExecArray)[1];
+  if (!recastConsented(deps.slop.deps.db, key, mediaId)) throw new SlopError(428, "recast_consent_required", "the person must tick the recast consent for this video on the studio page first", { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT, video });
+
+  let song: string | null = null, songStart: number | undefined, bpm: number | undefined, sound: "source" | "song" | "none" = "none";
+  if (parsed.data.song) {
+    song = parsed.data.song;
+    sound = "song";
+    const profile = await analyzeSong(songFile(deps, key, song));
+    songStart = profile ? round(bestWindow(profile, seconds).start) : 0;
+    bpm = profile?.grid.bpm;
+  } else {
+    song = sourceSound(deps, key, video);
+    if (song) { sound = "source"; songStart = start; bpm = recipe.audio?.bpm; }
+  }
+  const lipFix = sound !== "none" && (parsed.data.lipFix ?? false);
+  const resolution = parsed.data.resolution ?? "1080P";
+  const name = getMedia(deps.slop.deps.db, key.id, mediaId)?.name ?? "video";
+  const plan: SlopPlan = {
+    title: parsed.data.title ?? `${name.replace(/\.[^.]+$/, "")} recast`.slice(0, 80),
+    aspect: recipe.aspect,
+    song,
+    scenes: [{ prompt: details || "The same video with new people: same motion, camera, timing and setting.", seconds, cut: seconds }],
+    ...(song ? { songStart: songStart ?? 0 } : {}),
+    ...(bpm ? { bpm } : {}),
+    recast: { video, start, people, resolution, lipFix, sound, prompt: details || null, consent: RECAST_CONSENT_VERSION },
+  };
+  const credits = deps.slop.price(plan);
+  const other = recastCredits({ seconds, resolution, lipFix: !lipFix }, provider, deps.slop.deps.credits);
+  const tradeoff = sound === "song" && !lipFix
+    ? `The new people's mouths still move to the video's original sound, not your song. Lip-fix re-syncs them to the song for ${other - credits} more credits.`
+    : sound === "song" ? "Lip-fix re-syncs mouths to your song; expressions and timing still follow the original performance."
+    : sound === "none" ? "This video has no sound, so the reel is silent unless you add a song." : null;
+  return {
+    plan,
+    credits,
+    lipFixCredits: Math.abs(other - credits),
+    window: { start, seconds },
+    tradeoff,
+    recipe: { ...recipe, shots: recipe.shots.map((s) => ({ ...s, stillUrl: deps.signedUrl("recipe", `${mediaId}.shot-${s.index}`) })) },
     sourceSheetJpegBase64: await sourceSheet(deps, recipe),
   };
 }

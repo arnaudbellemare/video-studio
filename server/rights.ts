@@ -35,3 +35,32 @@ export function rightsAccepted(db: Db, key: ApiKey): boolean {
 export function acceptRights(db: Db, key: ApiKey, version: string, ip: string): void {
   db.prepare("INSERT OR IGNORE INTO rights_acceptances (key_id, version, statement_sha256, ip, accepted_at) VALUES (?, ?, ?, ?, ?)").run(key.id, version, RIGHTS_SHA256, ip, now());
 }
+
+// Recasting puts new people in place of the people in a real video, so it asks for its own consent,
+// per video: a person ticks it on the studio page (no agent, model or API-only client can give it).
+export const RECAST_CONSENT_VERSION = "recast-2026-10-14-v1";
+export const RECAST_CONSENT_TEXT = "This video is mine or I have permission to use it, and everyone shown in it agreed to be replaced. Everyone in my new photos agreed to appear in it, and none of them is a public figure I do not have permission from.";
+export const RECAST_CONSENT_SHA256 = createHash("sha256").update(`${RECAST_CONSENT_VERSION}\n${RECAST_CONSENT_TEXT}`).digest("hex");
+
+export function ensureRecastConsent(db: Db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS recast_consents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key_id TEXT NOT NULL REFERENCES api_keys(id),
+      media_id TEXT NOT NULL,
+      version TEXT NOT NULL,
+      statement_sha256 TEXT NOT NULL,
+      ip TEXT,
+      accepted_at TEXT NOT NULL,
+      UNIQUE (key_id, media_id, version)
+    );
+  `);
+}
+
+export function recastConsented(db: Db, key: ApiKey, mediaId: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM recast_consents WHERE key_id = ? AND media_id = ? AND version = ? AND statement_sha256 = ?").get(key.id, mediaId, RECAST_CONSENT_VERSION, RECAST_CONSENT_SHA256));
+}
+
+export function consentToRecast(db: Db, key: ApiKey, mediaId: string, ip: string): void {
+  db.prepare("INSERT OR IGNORE INTO recast_consents (key_id, media_id, version, statement_sha256, ip, accepted_at) VALUES (?, ?, ?, ?, ?, ?)").run(key.id, mediaId, RECAST_CONSENT_VERSION, RECAST_CONSENT_SHA256, ip, now());
+}

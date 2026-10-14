@@ -135,6 +135,7 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     planReel: async (request) => studio.planReel(key, request),
     analyzeVideo: async (request) => studio.analyzeVideo(key, request),
     planFromVideo: async (request) => studio.planFromVideo(key, request),
+    planRecast: async (request) => studio.planRecast(key, request),
     quoteReel: async (plan) => studio.slopQuote(key, plan),
     approveReel: async (id, credits) => studio.slopApprove(key, id, credits),
     getReel: async (id) => studio.slopJob(key, id),
@@ -356,6 +357,7 @@ export function createHandler(studio: Studio) {
         const body = (await readJson(req)) as { version?: unknown };
         return send(res, 200, studio.acceptRights(key, body.version, clientIp(req)));
       }
+      if (method === "POST" && parts[1] === "recast" && parts[2] === "consent" && parts.length === 3) return send(res, 200, studio.consentToRecast(key, await readJson(req), clientIp(req)));
       if (method === "POST" && parts[1] === "credits" && parts[2] === "checkout" && parts.length === 3) {
         const body = (await readJson(req)) as { pack?: unknown };
         return send(res, 200, await studio.creditCheckout(key, body.pack));
@@ -372,6 +374,7 @@ export function createHandler(studio: Studio) {
       if (method === "POST" && parts[1] === "slop" && parts[2] === "plan" && parts.length === 3) return send(res, 200, await studio.planReel(key, await readJson(req)));
       if (method === "POST" && parts[1] === "slop" && parts[2] === "analyze-video" && parts.length === 3) return send(res, 200, await studio.analyzeVideo(key, await readJson(req)));
       if (method === "POST" && parts[1] === "slop" && parts[2] === "plan-from-video" && parts.length === 3) return send(res, 200, await studio.planFromVideo(key, await readJson(req)));
+      if (method === "POST" && parts[1] === "slop" && parts[2] === "plan-recast" && parts.length === 3) return send(res, 200, await studio.planRecast(key, await readJson(req)));
       if (method === "GET" && parts[1] === "slop" && parts.length === 2) return send(res, 200, studio.listReels(key));
       if (method === "GET" && parts[1] === "slop" && parts.length === 3) return send(res, 200, studio.slopJob(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "costs" && parts.length === 4) return send(res, 200, studio.slopCosts(key, parts[2]));

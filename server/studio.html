@@ -407,7 +407,7 @@ function safeUrl(u) {
   return /^(https?:|blob:|data:image\/|\/(?!\/))/i.test(u) ? u : '';
 }
 function setSrc(node, u) { const s = safeUrl(u); if (s) node.setAttribute('src', s); return node; }
-const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const plural = (n, w, many) => n + ' ' + (n === 1 ? w : many || w + 's');
 
 function toast(msg, kind) {
   const host = $('#toasts');
@@ -427,7 +427,9 @@ const S = {
   sending: false, tab: 'chat',
   approving: new Set(), notes: new Map(), prevStatus: new Map(),
   fastUntil: 0, inflight: false, again: false, timer: 0, pollFailed: false,
-  wantRights: false, rightsBusy: false, takeStatus: new Map()
+  wantRights: false, rightsBusy: false, takeStatus: new Map(),
+  // With a video attached: re-create its type with new pictures, or recast it (same video, new people).
+  videoMode: 'remake', recastRes: '1080P', lipFix: false, recastOk: new Set(), consentBusy: false
 };
 const RIGHTS_HINT = 'Agree to the rights statement first';
 let ui = null;           // refs to the app view, null when signed out
@@ -826,6 +828,10 @@ function buildComposer() {
   ui.paceBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cyclePace });
   ui.soundBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.useSound = !S.useSound; updateSoundChip(); } });
   ui.lengthBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cycleLength });
+  ui.modeBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: () => { S.videoMode = S.videoMode === 'recast' ? 'remake' : 'recast'; updateSoundChip(); } });
+  ui.resBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, title: '1080P looks sharper; 768P costs less', onclick: () => { S.recastRes = S.recastRes === '1080P' ? '768P' : '1080P'; updateSoundChip(); } });
+  ui.lipBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.lipFix = !S.lipFix; updateSoundChip(); } });
+  ui.consentHost = el('div', { class: 'rights-host' });
   ui.modelChip = el('span', { class: 'chipbtn static', hidden: true });
   ui.send = el('button', { class: 'send', type: 'button', 'aria-label': 'Send', onclick: send }, icon('send', 16));
   ui.picBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, onclick: () => picImg.click() }, icon('clip'), 'Pictures');
@@ -833,12 +839,12 @@ function buildComposer() {
   const picVideo = el('input', { type: 'file', accept: 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
   picVideo.addEventListener('change', () => { addFiles(picVideo.files); picVideo.value = ''; });
   ui.videoBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, title: 'A video to make one like it', onclick: () => picVideo.click() }, '▶', 'Video');
-  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modelChip, ui.send, picImg, picSong, picVideo);
+  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.modelChip, ui.send, picImg, picSong, picVideo);
   updatePaceBtns();
 
   ui.rightsHost = el('div', { class: 'rights-host' });
   ui.rightsOk = el('div', { class: 'rights-ok', hidden: true }, 'Rights statement accepted');
-  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.pending, ui.input, tools);
+  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.input, tools);
   ui.makingPane = el('div', { class: 'making-pane', id: 'pane-making', role: 'tabpanel', 'aria-labelledby': 'tab-making', hidden: true });
   ui.panes = { chat: chatPane, making: ui.makingPane };
   const root = el('section', { class: 'composer', 'aria-label': 'Director chat' }, tabs, chatPane, ui.makingPane, el('div', { class: 'drop-hint' }, 'Drop pictures or a song'), ui.rightsOk);
@@ -972,11 +978,32 @@ function toggleMedia(m) {
   renderChips(); refreshMedia(); setTab('chat');
 }
 
-/* With a video to copy attached (and no song), the user can choose to reuse its own sound. */
+/*
+ * With a video attached: choose re-create (its type, with your pictures; optionally its own sound) or recast
+ * (the same video with the people in your photos). Recast shows its resolution, lip-fix and consent.
+ */
+function recastMode() {
+  return S.videoMode === 'recast' && Boolean(S.data && S.data.recast && S.data.recast.available) && S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
+}
 function updateSoundChip() {
   if (!ui) return;
   const video = S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
   const song = S.chips.some((c) => c.kind === 'audio' && c.status !== 'error');
+  const rc = S.data && S.data.recast, recast = Boolean(video && rc && rc.available && S.videoMode === 'recast');
+  ui.modeBtn.hidden = !video || !rc || !rc.available;
+  ui.modeBtn.replaceChildren(recast ? 'Recast: same video, new people' : 'Re-create its style');
+  ui.modeBtn.title = recast ? 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)' : 'Makes a new video like it with your pictures';
+  ui.resBtn.hidden = ui.lipBtn.hidden = !recast;
+  // A recast keeps the source's shape and length window; pace, length and aspect do not apply.
+  ui.paceBtn.hidden = ui.lengthBtn.hidden = ui.aspectBtn.hidden = recast;
+  if (rc && rc.perSecond) {
+    ui.resBtn.replaceChildren(S.recastRes + ' · ' + rc.perSecond[S.recastRes] + ' cr/s');
+    ui.lipBtn.replaceChildren(S.lipFix ? 'Lip-fix: on' : 'Lip-fix: off');
+    ui.lipBtn.setAttribute('aria-pressed', String(S.lipFix));
+    ui.lipBtn.title = 'Re-sync mouths to the sound after recasting (+' + rc.lipFixPerSecond + ' cr/s). Turn it on with a new song: otherwise mouths follow the original sound.';
+  }
+  renderConsent();
+  if (recast) { ui.soundBtn.hidden = true; return; }
   ui.soundBtn.hidden = !video || song;
   ui.soundBtn.setAttribute('aria-pressed', String(Boolean(S.useSound)));
   ui.soundBtn.replaceChildren(S.useSound ? 'Its sound: on' : 'Its sound: off');
@@ -1014,6 +1041,47 @@ function renderNotices() {
   if (gen.model) { ui.modelChip.textContent = gen.model; ui.modelChip.title = 'Video model' + (gen.provider ? ' (' + gen.provider + ')' : ''); }
   const aspList = aspects();
   if (!aspList.includes(S.aspect)) { S.aspect = aspList[0]; updateAspectBtn(); }
+  updateSoundChip();   // the recast chips and consent follow the server's recast settings
+}
+
+/* ----------------------------------------------------------- recast consent */
+/* Recasting asks its own consent per video: a separate tick, never pre-ticked, recorded on the server. */
+function renderConsent() {
+  if (!ui) return;
+  const rc = S.data && S.data.recast;
+  const video = (S.chips.find((c) => c.kind === 'video' && c.status === 'ready') || {}).ref || null;
+  const show = Boolean(rc && rc.available && video && S.videoMode === 'recast' && !S.recastOk.has(video));
+  const sig = show ? video + rc.consent.version : '';
+  if (ui.consentSig === sig) return;
+  ui.consentSig = sig;
+  if (!show) { ui.consentHost.replaceChildren(); return; }
+  const tick = el('input', { type: 'checkbox', id: 'recast-tick' });
+  tick.addEventListener('change', async () => {
+    if (!tick.checked || S.consentBusy) return;
+    S.consentBusy = true; tick.disabled = true;
+    try {
+      await api('/v1/recast/consent', { method: 'POST', body: { video, version: rc.consent.version } });
+      S.recastOk.add(video); ui.consentSig = null; renderConsent();
+      toast('Consent recorded for this video');
+    } catch (e) {
+      tick.checked = false; tick.disabled = false;
+      if (e.code === 'consent_changed') refresh();
+      if (e.code === 'rights_required') onRightsRequired(); else toast(e.message, 'err');
+    } finally { S.consentBusy = false; }
+  });
+  ui.consentHost.replaceChildren(el('div', { class: 'rights', id: 'recast-box', role: 'group', 'aria-labelledby': 'recast-h', tabindex: '-1' },
+    el('h3', { id: 'recast-h' }, 'Before you recast this video'),
+    el('div', { class: 'rights-text' }, el('p', null, rc.consent.text)),
+    el('div', { class: 'rights-act' }, el('label', { class: 'check', for: 'recast-tick' }, tick, 'I confirm, for this video'))));
+}
+function focusConsent() {
+  ui.consentSig = null; renderConsent();
+  const b = $('#recast-box');
+  if (!b) return;
+  setTab('chat');
+  b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  b.focus({ preventScroll: true });
+  b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
 }
 
 /* ------------------------------------------------------------------- rights */
@@ -1137,7 +1205,8 @@ function directorOn() { const chat = S.data && S.data.chat; return Boolean(chat 
 
 async function send() {
   if (S.sending || !S.data) return;
-  if (!directorOn()) return planDirect();
+  // Recasting is planned directly (no director needed): the photos are the new people, left to right.
+  if (!directorOn() || recastMode()) return planDirect();
   if (S.chips.some((c) => c.status === 'uploading')) return toast('Wait for uploads to finish.');
   const raw = ui.input.value.trim();
   const ready = S.chips.filter((c) => c.status === 'ready');
@@ -1203,7 +1272,10 @@ async function planDirect() {
   const pictures = ready.filter((c) => c.kind === 'image').map((c) => c.ref);
   const song = (ready.find((c) => c.kind === 'audio') || {}).ref || null;
   const source = (ready.find((c) => c.kind === 'video') || {}).ref || null;
-  if (!pictures.length) return toast(source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
+  const recasting = Boolean(source) && recastMode();
+  if (!pictures.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
+  if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + ((S.data.recast && S.data.recast.maxPeople) || 4) + ' people.');
+  if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
   const m = { role: 'user', shown: raw, text: raw || 'Plan a video from what I attached.', attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };
   const savedChips = S.chips.slice();
   S.thread.push(m); appendMessage(m);
@@ -1213,7 +1285,9 @@ async function planDirect() {
   const U = ui;
   try {
     const title = (raw.split(/[.!?\n]/)[0] || 'My video').trim().slice(0, 60) || 'My video';
-    const planned = source
+    const planned = recasting
+      ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
+      : source
       ? await api('/v1/slop/plan-from-video', { method: 'POST', body: { video: source, pictures, ...(song ? { song } : {}), useSourceAudio: !song && Boolean(S.useSound), details: raw.slice(0, 300), ...(S.aspectTouched ? { aspect: S.aspect } : {}) } })
       : await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect: S.aspect || aspects()[0], vibe: raw.slice(0, 300), pace: S.pace, title } });
     const quoted = await api('/v1/slop/quotes', { method: 'POST', body: { plan: planned.plan } });
@@ -1221,7 +1295,12 @@ async function planDirect() {
     if (ui !== U) return;
     const n = planned.plan.scenes.length, sg = planned.song;
     let text;
-    if (source) {
+    if (recasting) {
+      const w = planned.window, people = planned.plan.recast.people.length;
+      text = 'I’ll recast ' + w.seconds + ' s of your video' + (w.start ? ' from ' + w.start + ' s' : '') + ' with ' + plural(people, 'new person', 'new people') + ' at ' + planned.plan.recast.resolution
+        + (planned.plan.recast.sound === 'source' ? ', keeping its own sound' : planned.plan.recast.sound === 'song' ? ', over your song' : '') + (planned.plan.recast.lipFix ? ', with lip-fix' : '') + '.'
+        + (planned.tradeoff ? ' ' + planned.tradeoff : '') + ' Approve when it looks right.';
+    } else if (source) {
       const r = planned.recipe, shots = r.shots.length;
       const how = planned.timing === 'source' ? (planned.plan.song ? ', in sync with its own sound' : ', on its own timing') : ' and moved the cuts onto your song’s ' + (planned.timing === 'song-bars' ? 'bars' : 'beats');
       text = 'I read ' + plural(shots, 'shot') + ' in your video' + (r.audio ? ' (cut on its ' + (r.audio.rhythm === 'free' ? 'own rhythm' : r.audio.rhythm + 's') + ' at ' + Math.round(r.audio.bpm) + ' BPM)' : '') + ' and re-made it as ' + plural(n, 'scene') + ' with your pictures' + how + '. Check the scenes, then approve when it looks right.';
@@ -1238,7 +1317,8 @@ async function planDirect() {
     S.thread.pop(); m.node.remove();
     for (const c of savedChips) { if (c.status !== 'error') S.chips.push(c); }
     ui.input.value = raw; autosize(); renderChips(); refreshMedia();
-    if (e.code === 'rights_required') onRightsRequired(); else if (e.status !== 401) toast(e.message, 'err');
+    if (e.code === 'recast_consent_required') { if (source) S.recastOk.delete(source); focusConsent(); toast('Tick the recast consent for this video first.'); }
+    else if (e.code === 'rights_required') onRightsRequired(); else if (e.status !== 401) toast(e.message, 'err');
   } finally {
     if (ui !== U) return;
     S.sending = false; updateSend(); ui.input.focus();
@@ -1254,7 +1334,7 @@ function quoteCard(job) {
     el('li', { class: 'scene' },
       s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
       el('p', { title: s.prompt }, s.prompt),
-      el('span', null, s.seconds + ' s' + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '')))));
+      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '')))));
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';

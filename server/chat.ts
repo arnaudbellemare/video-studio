@@ -19,7 +19,7 @@ import { getMedia, listMedia, resolveMedia } from "./library.ts";
 import { openRouterModel, OpenRouterError } from "./openrouter.ts";
 import { planReel } from "./reelplan.ts";
 import { plainRate } from "./pricing.ts";
-import { planFromVideo } from "./recipes.ts";
+import { planFromVideo, planRecast } from "./recipes.ts";
 import { MAX_SCENES, type SlopJob, SlopError, type SlopJobs } from "./slop.ts";
 
 type MessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -128,6 +128,26 @@ const TOOLS: Tool[] = [
     strict: true,
   },
   {
+    name: "recast_video",
+    description: "Free; makes a quote card. When the customer wants THEIR video redone with different people (same motion, camera, timing and sound): recasts 5–30 s of it with one photo per new person, in the order they appear from left to right (up to 4). Needs the customer's recast consent for that video, which only they can give by ticking the box on the page; if it is missing, tell them to tick it and try again. With a song, mouths still follow the original sound unless lipFix is true (costs more); tell them the tradeoff the result gives.",
+    input_schema: {
+      type: "object",
+      properties: {
+        video: { type: "string", description: "media ref of the customer's video." },
+        people: { type: "array", items: { type: "object", properties: { name: { type: "string" }, image: { type: "string" } }, additionalProperties: false, required: ["name", "image"] }, description: "One photo per new person, left to right as they appear in the video." },
+        start: { type: ["number", "null"], description: "Where to start in the video, seconds; null for 0." },
+        seconds: { type: ["integer", "null"], description: "How much to recast, 5–30; null for as much as fits up to 30." },
+        resolution: { type: "string", enum: ["768P", "1080P"], description: "1080P unless they want it cheaper." },
+        lipFix: { type: "boolean", description: "Re-sync mouths to the sound after recasting." },
+        song: { type: ["string", "null"], description: "media ref of a song to play instead of the video's own sound, or null." },
+        details: { type: "string", description: "Anything else to change (outfits, setting), or empty." },
+      },
+      additionalProperties: false,
+      required: ["video", "people", "start", "seconds", "resolution", "lipFix", "song", "details"],
+    },
+    strict: true,
+  },
+  {
     name: "plan_reel",
     description: "Free. Plans a reel from the customer's pictures and song: finds the song's best window (opening on the drop), cuts scenes on its bar lines paced by energy, gives each scene a shot role and a starter prompt, and suggests lip-sync only where a voice is. Returns the timed plan (pass it to quote_reel, keeping songStart, bpm and each scene's cut) and a storyboard of the stills. Use it whenever there is a song.",
     input_schema: {
@@ -227,6 +247,7 @@ How to work:
 - Lip-sync: a scene with lipSync true makes the person in its picture sing that scene's part of the song, mouth synced to the vocals. It needs a song, works best on a clear, front-facing face, and ignores the prompt (the singing drives the motion), so still write a one-line prompt describing the shot. Use it for the vocal moments (a chorus, a hook), not for instrumental parts, and offer it when the customer wants their pictures to sing.
 - With a song, call plan_reel first: it finds the best part of the song and cuts on its bars, which makes the reel feel right. Then rewrite its starter prompts with the customer's idea and pass the plan to quote_reel unchanged otherwise (keep songStart, bpm and each cut).
 - A video to copy: when the customer attaches a video and wants one like it, call plan_from_video with their pictures (or a cast). Look at the source's shots and rewrite each scene's prompt so it does what that shot does (action, camera move, framing, energy) with the customer's people and their details. Re-create the type of video; never copy logos, text, watermarks or recognisable people from the source. Only reuse its sound (useSourceAudio) when they say the video is theirs.
+- Recast: when the customer wants their own video redone with other people in it (same moves, same sound), call recast_video with one photo per person, left to right as they appear. Never recast a video of, or put in the face of, a public figure, celebrity or politician, or anyone the customer does not say agreed; refuse instead. The customer must tick the recast consent on the page themselves; you cannot. With a new song, tell them mouths follow the original sound unless lip-fix is on.
 - Consistent people: when the customer's pictures show the same people across scenes, or they name someone ("this is Maya"), make a cast: one clear front-facing picture per person, with a short name in capitals (MAYA). Pass it to plan_reel; scenes then list who is in them and keep their faces the same. Use the names in prompts ("MAYA spins, RICO laughs"). A singing scene with a cast names its singer.
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
@@ -330,6 +351,18 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: out.sourceSheetJpegBase64 } },
           { type: "text", text: "The new reel's scenes so far:" },
           { type: "image", source: { type: "base64", media_type: "image/jpeg", data: out.storyboardJpegBase64 } },
+        ] as ToolResult["content"];
+      }
+      if (name === "recast_video") {
+        const raw = input as Record<string, unknown>;
+        const request = Object.fromEntries(Object.entries(raw).filter(([k, v]) => v !== null && !(k === "details" && v === "")));
+        const out = await planRecast({ slop: deps.slop, dataDir: deps.dataDir, signedUrl: deps.signedUrl }, key, request);
+        quote = deps.slop.quote(key, out.plan);
+        return [
+          { type: "text", text: JSON.stringify({ quote: quote.id, credits: quote.credits, window: out.window, lipFixCredits: out.lipFixCredits, tradeoff: out.tradeoff }) },
+          { type: "text", text: "The source video's shots, in order (check nobody in it or in the photos is a public figure):" },
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: out.sourceSheetJpegBase64 } },
+          { type: "text", text: "The customer now sees the quote card with an Approve button; the quote expires in 30 minutes." },
         ] as ToolResult["content"];
       }
       if (name === "plan_reel") {

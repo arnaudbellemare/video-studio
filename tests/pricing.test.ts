@@ -14,7 +14,7 @@ import { balance, type CreditConfig, creditsForUsd, grant } from "../server/cred
 import { openDb } from "../server/db.ts";
 import { authenticate } from "../server/keys.ts";
 import { addMedia } from "../server/library.ts";
-import { sceneCredits } from "../server/pricing.ts";
+import { recastCredits, sceneCredits } from "../server/pricing.ts";
 import { Studio, StudioError } from "../server/service.ts";
 
 const config: CreditConfig = { packs: [], perSecond: 25, centsPerCredit: 1, multiplier: 1.5 };
@@ -28,6 +28,13 @@ test("a scene costs the provider's price for its kind, times 1.5, rounded up to 
   assert.equal(sceneCredits({ seconds: 6 }, null, config), 150, "no published prices: the flat rate");
   assert.equal(creditsForUsd(0.0001, config), 1, "any cost is at least one credit");
   assert.equal(creditsForUsd(0.36, { ...config, multiplier: 2 }), 72);
+});
+
+test("a recast costs the recast model's price at its resolution, plus lip-fix when mouths are re-synced, times 1.5", () => {
+  assert.equal(recastCredits({ seconds: 10, resolution: "768P" }, fal, config), 450, "10 s at 768P: $3.00 x 1.5");
+  assert.equal(recastCredits({ seconds: 10, resolution: "1080P" }, fal, config), 675, "10 s at 1080P: $4.50 x 1.5");
+  assert.equal(recastCredits({ seconds: 10, resolution: "1080P", lipFix: true }, fal, config), 780, "plus lip-fix: $0.70 x 1.5");
+  assert.equal(recastCredits({ seconds: 30, resolution: "768P" }, fal, config), 1350, "the longest recast");
 });
 
 test("the multiplier never lets customers pay less than the model costs", () => {
@@ -103,6 +110,7 @@ test("the operator's environment picks the video provider; OpenRouter borrows fa
     process.env.STUDIO_VIDEO_PROVIDER = "openrouter";
     const both = providerFromEnv(quiet) as VideoProvider;
     assert.deepEqual([both.name, Boolean(both.lipSync), both.prices?.lipSync], ["openrouter", true, falPrices("768P").lipSync], "OpenRouter video, fal lip-sync and its price");
+    assert.deepEqual([Boolean(only.recast), Boolean(both.recast), both.prices?.recast, both.prices?.lipFix], [false, true, falPrices("768P").recast, 0.07], "recasting only through fal, at fal's prices");
   } finally {
     process.env = saved;
   }

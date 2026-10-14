@@ -8,13 +8,14 @@ import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
-import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
+import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
 import { syncOffset } from "../pipeline/sync.ts";
 import { lyricCues } from "../pipeline/lyrics.ts";
 import { lyricsFor } from "./lyrics.ts";
-import { sceneCredits } from "./pricing.ts";
+import { recastCredits, sceneCredits } from "./pricing.ts";
+import { RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
 import { type CreditConfig, CreditError, refund, spend } from "./credits.ts";
 import { type Db, now } from "./db.ts";
 import type { ApiKey } from "./keys.ts";
@@ -37,8 +38,18 @@ export type SlopScene = { image?: string; with?: string[]; singer?: string; prom
 export type CastKind = "character" | "place" | "prop" | "style";
 /** A named reference: the same person, place, object or look across every scene it is in. */
 export type CastMember = { name: string; image: string; kind?: CastKind };
+/**
+ * Recasting one of the customer's videos: the same motion, camera and timing with new people (`people`, one
+ * photo each, in the order they appear from left to right). `start`: where the recast part starts in the video;
+ * its length is the plan's one scene's `seconds` (5–30). `sound`: the reel plays the video's own sound, or a new
+ * song (mouths follow the original sound unless `lipFix` re-syncs them). `consent`: the consent version the
+ * person ticked for this video on the studio page.
+ */
+export type RecastSpec = { video: string; start: number; people: { name: string; image: string }[]; resolution: RecastResolution; lipFix: boolean; sound: "source" | "song" | "none"; prompt: string | null; consent: string };
+export const RECAST_SECONDS = { min: 5, max: 30 } as const;
+export const MAX_RECAST_PEOPLE = 4;
 /** `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`. */
-export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number };
+export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec };
 
 /** References a scene may send: the first five are free on the reference model, so a scene never pays for more. */
 export const MAX_SCENE_REFERENCES = 5;
@@ -105,6 +116,8 @@ export type SlopJob = {
   revision: number;
   /** A take is being made or the video is being re-cut. */
   busy: boolean;
+  /** For a recast reel: the source video, the part recast, and how. */
+  recast: { video: string; start: number; seconds: number; people: { name: string; image: string; imageUrl: string }[]; resolution: RecastResolution; lipFix: boolean; sound: RecastSpec["sound"] } | null;
 };
 
 export class SlopError extends Error {
@@ -130,7 +143,7 @@ const planSchema = z.object({
     prompt: z.string().trim().min(3).max(600),
     seconds: z.number().int(),
     lipSync: z.boolean().optional(),
-    cut: z.number().min(1).max(15).optional(),
+    cut: z.number().min(1).max(RECAST_SECONDS.max).optional(),
   }).strict()).min(1).max(MAX_SCENES),
   cast: z.array(z.object({
     name: z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -"),
@@ -139,6 +152,16 @@ const planSchema = z.object({
   }).strict()).max(6).optional(),
   songStart: z.number().min(0).optional(),
   bpm: z.number().min(40).max(250).optional(),
+  recast: z.object({
+    video: z.string().regex(MEDIA_REF, "video must be a media:med_… reference"),
+    start: z.number().min(0),
+    people: z.array(z.object({ name: z.string().trim().min(1).max(40), image: z.string().regex(MEDIA_REF, "image must be a media:med_… reference") }).strict()).min(1).max(MAX_RECAST_PEOPLE),
+    resolution: z.enum(RECAST_RESOLUTIONS as [RecastResolution, ...RecastResolution[]]),
+    lipFix: z.boolean(),
+    sound: z.enum(["source", "song", "none"]),
+    prompt: z.string().trim().max(600).nullable(),
+    consent: z.string(),
+  }).strict().optional(),
 }).strict();
 
 export type SlopDeps = {
@@ -242,7 +265,13 @@ export class SlopJobs {
   }
 
   scenePrices(plan: SlopPlan): number[] {
-    return plan.scenes.map((scene) => sceneCredits(scene, this.deps.provider, this.deps.credits));
+    return plan.scenes.map((scene) => this.scenePrice(plan, scene, Boolean(plan.recast ? plan.recast.lipFix : scene.lipSync)));
+  }
+
+  /** One scene's price; for a recast reel `lipSync` means re-syncing mouths (lip-fix). */
+  private scenePrice(plan: SlopPlan, scene: SlopScene, lipSync: boolean): number {
+    if (plan.recast) return recastCredits({ seconds: scene.seconds, resolution: plan.recast.resolution, lipFix: lipSync }, this.deps.provider, this.deps.credits);
+    return sceneCredits({ ...scene, lipSync }, this.deps.provider, this.deps.credits);
   }
 
   /**
@@ -265,7 +294,7 @@ export class SlopJobs {
       const credits = takes.reduce((a, t) => a + t.credits, 0);
       const known = takes.filter((t) => t.providerCostUsd !== null);
       const providerCostUsd = known.length ? Math.round(known.reduce((a, t) => a + (t.providerCostUsd as number), 0) * 10000) / 10000 : null;
-      return { scene: i + 1, prompt: scene.prompt, seconds: scene.seconds, cut: scene.cut ?? null, kind: scene.with?.length ? "cast" : scene.lipSync ? "lip-sync" : "plain", credits, chargedUsd: value(credits), providerCostUsd, marginUsd: providerCostUsd === null ? null : Math.round((value(credits) - providerCostUsd) * 10000) / 10000, takes };
+      return { scene: i + 1, prompt: scene.prompt, seconds: scene.seconds, cut: scene.cut ?? null, kind: job.recast ? "recast" : scene.with?.length ? "cast" : scene.lipSync ? "lip-sync" : "plain", credits, chargedUsd: value(credits), providerCostUsd, marginUsd: providerCostUsd === null ? null : Math.round((value(credits) - providerCostUsd) * 10000) / 10000, takes };
     });
     const credits = scenes.reduce((a, s) => a + s.credits, 0);
     const reported = scenes.filter((s) => s.providerCostUsd !== null);
@@ -294,6 +323,44 @@ export class SlopJobs {
     const plan: SlopPlan = { ...parsed.data, song: parsed.data.song ?? null };
     const durations = this.deps.provider?.durations ?? DEFAULT_DURATIONS;
     const isPicture = (ref: string) => getMedia(this.deps.db, key.id, (MEDIA_REF.exec(ref) as RegExpExecArray)[1])?.kind === "image";
+    if (plan.recast) this.checkRecast(key, plan, plan.recast, isPicture);
+    else this.checkScenes(plan, durations, isPicture);
+    if (plan.song) {
+      const item = getMedia(this.deps.db, key.id, (MEDIA_REF.exec(plan.song) as RegExpExecArray)[1]);
+      if (!item || item.kind !== "audio") throw new SlopError(400, "invalid_plan", `song: ${plan.song} is not one of your songs`);
+    }
+    const id = `slp_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+    const at = new Date();
+    const prices = this.scenePrices(plan);
+    this.deps.db.prepare("INSERT INTO slop_jobs (id, key_id, account_id, title, aspect, plan_json, credits, status, quote_expires_at, created_at, scene_credits_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?, ?)")
+      .run(id, key.id, key.accountId, plan.title, plan.aspect, JSON.stringify(plan), prices.reduce((a, b) => a + b, 0), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString(), JSON.stringify(prices));
+    return this.get(key, id);
+  }
+
+  /**
+   * A recast reel is one scene: the recast part of the video, played whole. Its consent must be on record for
+   * this video (ticked by a person on the studio page) and match the version the plan carries.
+   */
+  private checkRecast(key: ApiKey, plan: SlopPlan, recast: RecastSpec, isPicture: (ref: string) => boolean) {
+    const fail = (message: string) => { throw new SlopError(400, "invalid_plan", message); };
+    if (plan.scenes.length !== 1 || plan.cast?.length) fail("a recast reel has exactly one scene and no cast");
+    const [scene] = plan.scenes;
+    if (scene.image || scene.with?.length || scene.lipSync || scene.singer) fail("scenes.0: a recast scene takes no picture, cast or lipSync (use recast.people and recast.lipFix)");
+    if (!Number.isInteger(scene.seconds) || scene.seconds < RECAST_SECONDS.min || scene.seconds > RECAST_SECONDS.max) fail(`scenes.0.seconds: a recast is ${RECAST_SECONDS.min}–${RECAST_SECONDS.max} whole seconds`);
+    if (scene.cut !== scene.seconds) fail("scenes.0.cut: a recast plays whole (cut = seconds)");
+    const video = getMedia(this.deps.db, key.id, (MEDIA_REF.exec(recast.video) as RegExpExecArray)[1]);
+    if (!video || video.kind !== "video") fail(`recast.video: ${recast.video} is not one of your videos`);
+    for (const [k, person] of recast.people.entries()) if (!isPicture(person.image)) fail(`recast.people.${k}.image: ${person.image} is not one of your pictures`);
+    if (this.deps.provider && !this.deps.provider.recast) fail("recasting is not available on this server");
+    if (recast.sound === "none" ? plan.song !== null : !plan.song) fail("recast.sound: \"source\" and \"song\" need the plan's song (the video's own sound, or the new song); \"none\" has no song");
+    if (recast.lipFix && recast.sound === "none") fail("recast.lipFix: mouths need a sound to follow");
+    if (plan.songStart === undefined ? plan.song !== null : plan.song === null) fail("songStart: give it exactly when the plan has a song");
+    if (recast.consent !== RECAST_CONSENT_VERSION || !recastConsented(this.deps.db, key, (video as { id: string }).id)) {
+      throw new SlopError(428, "recast_consent_required", "the person must tick the recast consent for this video on the studio page first", { version: RECAST_CONSENT_VERSION, video: recast.video });
+    }
+  }
+
+  private checkScenes(plan: SlopPlan, durations: readonly number[], isPicture: (ref: string) => boolean) {
     const castNames = new Map<string, CastMember>();
     for (const [k, member] of (plan.cast ?? []).entries()) {
       if (castNames.has(member.name.toLowerCase())) throw new SlopError(400, "invalid_plan", `cast.${k}.name: ${member.name} is listed twice`);
@@ -324,16 +391,6 @@ export class SlopJobs {
       if (!plan.song) throw new SlopError(400, "invalid_plan", "lip-synced scenes need a song to sing");
       if (this.deps.provider && !this.deps.provider.lipSync) throw new SlopError(400, "invalid_plan", "lip-sync is not available on this server");
     }
-    if (plan.song) {
-      const item = getMedia(this.deps.db, key.id, (MEDIA_REF.exec(plan.song) as RegExpExecArray)[1]);
-      if (!item || item.kind !== "audio") throw new SlopError(400, "invalid_plan", `song: ${plan.song} is not one of your songs`);
-    }
-    const id = `slp_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
-    const at = new Date();
-    const prices = this.scenePrices(plan);
-    this.deps.db.prepare("INSERT INTO slop_jobs (id, key_id, account_id, title, aspect, plan_json, credits, status, quote_expires_at, created_at, scene_credits_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?, ?)")
-      .run(id, key.id, key.accountId, plan.title, plan.aspect, JSON.stringify(plan), prices.reduce((a, b) => a + b, 0), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString(), JSON.stringify(prices));
-    return this.get(key, id);
   }
 
   /** A person's approval of the exact quoted credit: the only path that spends. */
@@ -373,12 +430,17 @@ export class SlopJobs {
     const parsed = redoSchema.safeParse(input ?? {});
     if (!parsed.success) throw new SlopError(400, "invalid_request", "body must be { credits, change?, lipSync? }");
     if (!this.deps.provider) throw new SlopError(503, "generation_unavailable", "video generation is not configured on this server");
-    const lipSync = parsed.data.lipSync ?? Boolean(scene.lipSync);
-    if (lipSync && (!plan.song || !this.deps.provider.lipSync)) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
-    if (lipSync && scene.with?.length && this.deps.provider.referenceAudio === false) throw new SlopError(400, "invalid_request", "a cast cannot sing on this server (its video model takes no audio)");
+    const lipSync = parsed.data.lipSync ?? Boolean(plan.recast ? plan.recast.lipFix : scene.lipSync);
+    if (plan.recast) {
+      if (!this.deps.provider.recast) throw new SlopError(400, "invalid_request", "recasting is not available on this server");
+      if (lipSync && !plan.song) throw new SlopError(400, "invalid_request", "lip-fix needs a sound for mouths to follow");
+    } else {
+      if (lipSync && (!plan.song || !this.deps.provider.lipSync)) throw new SlopError(400, "invalid_request", plan.song ? "lip-sync is not available on this server" : "lip-sync needs the reel to have a song");
+      if (lipSync && scene.with?.length && this.deps.provider.referenceAudio === false) throw new SlopError(400, "invalid_request", "a cast cannot sing on this server (its video model takes no audio)");
+    }
     this.ensureTakes(id, plan);
     if (this.deps.db.prepare("SELECT 1 FROM slop_takes WHERE job_id = ? AND scene = ? AND status IN ('queued', 'running')").get(id, sceneIndex)) throw new SlopError(409, "busy", `scene ${sceneIndex + 1} already has a take on the way`);
-    const price = sceneCredits({ ...scene, lipSync }, this.deps.provider, this.deps.credits);
+    const price = this.scenePrice(plan, scene, lipSync);
     if (parsed.data.credits !== price) throw new SlopError(409, "quote_changed", `redoing scene ${sceneIndex + 1} costs ${price} credits`, { credits: price });
     const take = Number((this.deps.db.prepare("SELECT COALESCE(MAX(take), 0) + 1 AS n FROM slop_takes WHERE job_id = ? AND scene = ?").get(id, sceneIndex) as { n: number }).n);
     let balance: number | null = null;
@@ -445,11 +507,11 @@ export class SlopJobs {
       const file = path.join(this.jobDir(t[1]), takeFile(Number(t[2]), Number(t[3])));
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d)$/.exec(id);
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d)$/.exec(id);
     if (!m) return null;
     const [, job, part] = m;
     const audio = part.startsWith("audio-");
-    const movie = part === "video" || part === "cut";
+    const movie = part === "video" || part === "cut" || part === "source";
     const file = path.join(this.jobDir(job), movie ? `${part}.mp4` : part === "poster" ? "poster.jpg" : audio ? `${part}.wav` : `${part}.jpg`);
     if (!existsSync(file)) return null;
     return { file, type: movie ? "video/mp4" : audio ? "audio/wav" : "image/jpeg", name: `${job}${part === "video" ? "" : `-${part}`}.${movie ? "mp4" : audio ? "wav" : "jpg"}` };
@@ -499,7 +561,7 @@ export class SlopJobs {
         selectedTake: own.find((t) => t.selected)?.take ?? null,
         credits: shares[i],
         spentCredits: (own.length ? 0 : shares[i]) + own.reduce((a, t) => a + (t.status === "failed" ? 0 : t.credits), 0),
-        redoCredits: sceneCredits(scene, this.deps.provider, this.deps.credits),
+        redoCredits: this.scenePrice(plan, scene, Boolean(plan.recast ? plan.recast.lipFix : scene.lipSync)),
         busy: own.some((t) => t.status === "queued" || t.status === "running"),
       };
     });
@@ -525,12 +587,16 @@ export class SlopJobs {
       videoSeconds: done && r.seconds != null ? Number(r.seconds) : null,
       revision,
       busy: Boolean(Number(r.recut)) || scenes.some((s) => s.busy),
+      recast: plan.recast ? {
+        video: plan.recast.video, start: plan.recast.start, seconds: plan.scenes[0].seconds, resolution: plan.recast.resolution, lipFix: plan.recast.lipFix, sound: plan.recast.sound,
+        people: plan.recast.people.map((p) => ({ ...p, imageUrl: this.deps.signedUrl("media", (MEDIA_REF.exec(p.image) as RegExpExecArray)[1]) })),
+      } : null,
     };
   }
 
-  /** The picture that stands for a scene: its own, else its first cast member's. */
+  /** The picture that stands for a scene: its own, else its first cast member's (or a recast's first new person). */
   private sceneImageUrl(plan: SlopPlan, scene: SlopScene): string | null {
-    const ref = scene.image ?? (plan.cast ?? []).find((c) => c.name.toLowerCase() === scene.with?.[0]?.toLowerCase())?.image;
+    const ref = scene.image ?? (plan.cast ?? []).find((c) => c.name.toLowerCase() === scene.with?.[0]?.toLowerCase())?.image ?? plan.recast?.people[0]?.image;
     return ref ? this.deps.signedUrl("media", (MEDIA_REF.exec(ref) as RegExpExecArray)[1]) : null;
   }
 
@@ -630,7 +696,29 @@ export class SlopJobs {
       return { file: audioFile, url: link(`audio-${i}`) };
     };
     let make: () => Promise<GenerationResult | void>;
-    if (scene.with?.length) {
+    const recast = plan.recast;
+    if (recast) {
+      // The same video with new people; its own sound comes back with it, and lip-fix re-syncs mouths to the reel's sound.
+      if (!provider.recast) throw new GenerationError("this server has no model for recasting", true);
+      const source = resolveMedia(this.deps.db, this.deps.dataDir, keyId, recast.video);
+      if (!source) throw new GenerationError(`the video ${recast.video} is no longer in the library`, true);
+      const part = path.join(dir, "source.mp4");
+      if (!existsSync(part)) await trimVideo(source, recast.start, scene.seconds, part);
+      const people: { file: string; url: string | null }[] = [];
+      for (const [k, person] of recast.people.entries()) {
+        const photo = resolveMedia(this.deps.db, this.deps.dataDir, keyId, person.image);
+        if (!photo) throw new GenerationError(`${person.name}'s photo is no longer in the library`, true);
+        const file = path.join(dir, `person-${k}.jpg`);
+        if (!existsSync(file)) await prepareReference(photo, file);
+        people.push({ file, url: link(`person-${k}`) });
+      }
+      const prompt = [recast.prompt, extra.change ? `Change for this take: ${extra.change}` : null].filter(Boolean).join("\n") || null;
+      const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null };
+      const recastRun = provider.recast;
+      // The reel's sound is the video's own (or the lip-fixed song): sync repair measures the recast clip against it.
+      if (recast.sound === "source" && !extra.lipSync) await slice();
+      make = () => recastRun(request, out);
+    } else if (scene.with?.length) {
       // A scene with a cast keeps each named reference consistent; it can also sing its slice of the song.
       if (!provider.reference) throw new GenerationError(`scene ${i + 1}: this server has no model for scenes with a cast`, true);
       const images: { file: string; url: string | null }[] = [];
@@ -669,7 +757,7 @@ export class SlopJobs {
       result = await make();
     }
     const costUsd = result && typeof result.costUsd === "number" ? result.costUsd : null;
-    const model = scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
+    const model = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
     addMedia(this.deps.db, this.deps.dataDir, keyId, `generated:${provider.name}:${model}`, out, `${plan.title.slice(0, 80)} · scene ${i + 1}.mp4`);
     // Sync repair: a sung clip's own sound shows where its performance sits against the slice.
     const offset = sungTo ? ((await syncOffset(out, sungTo).catch(() => null))?.offset ?? null) : null;
@@ -709,10 +797,12 @@ export class SlopJobs {
       this.progress(id, `scene ${done.size} of ${plan.scenes.length}`, done.size / steps);
       const pending = plan.scenes.map((_, i) => i).filter((i) => !done.has(i));
       let stop = false;
+      // A recast's first take is lip-fixed when its plan says so; other scenes sing when theirs does.
+      const sings = (i: number) => (plan.recast ? plan.recast.lipFix : Boolean(plan.scenes[i].lipSync));
       const offsets = new Map<number, { offset: number | null; costUsd: number | null }>();
       const worker = async () => {
         for (let i = pending.shift(); i !== undefined && !stop; i = pending.shift()) {
-          offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: Boolean(plan.scenes[i].lipSync) }));
+          offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: sings(i) }));
           done.add(i);
           this.progress(id, `scene ${done.size} of ${plan.scenes.length}`, done.size / steps);
         }
@@ -723,9 +813,9 @@ export class SlopJobs {
       if (failed) throw failed.reason;
       // Each scene's first clip is its take 1, selected.
       const at = now();
-      for (const [i, scene] of plan.scenes.entries()) {
+      for (const [i] of plan.scenes.entries()) {
         this.deps.db.prepare("INSERT OR IGNORE INTO slop_takes (job_id, scene, take, file, lip_sync, credits, status, selected, created_at, finished_at, sync_offset, provider_cost_usd) VALUES (?, ?, 1, ?, ?, 0, 'succeeded', 1, ?, ?, ?, ?)")
-          .run(id, i, takeFile(i, 1), scene.lipSync ? 1 : 0, at, at, offsets.get(i)?.offset ?? null, offsets.get(i)?.costUsd ?? null);
+          .run(id, i, takeFile(i, 1), sings(i) ? 1 : 0, at, at, offsets.get(i)?.offset ?? null, offsets.get(i)?.costUsd ?? null);
       }
       assembling = true;
       const bpm = (this.deps.db.prepare("SELECT bpm FROM slop_jobs WHERE id = ?").get(id) as { bpm: number | null }).bpm;
@@ -787,6 +877,11 @@ export class SlopJobs {
       this.deps.db.prepare("UPDATE slop_jobs SET recut = 0, stage = ? WHERE id = ?").run(`could not cut again: ${message.slice(0, 200)}`, id);
     }
   }
+}
+
+/** The part of a video being recast, re-encoded so it starts on a frame and lasts exactly `seconds`, sound kept. */
+async function trimVideo(input: string, start: number, seconds: number, output: string): Promise<void> {
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", start.toFixed(3), "-i", input, "-t", String(seconds), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output]);
 }
 
 /** Take 1 keeps the clip name the reel was first made with; later takes are numbered. */

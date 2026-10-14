@@ -64,6 +64,7 @@ const backend: Backend = {
   planReel: async (request) => (await call("POST", "/v1/slop/plan", request)).json(),
   analyzeVideo: async (request) => (await call("POST", "/v1/slop/analyze-video", request)).json(),
   planFromVideo: async (request) => (await call("POST", "/v1/slop/plan-from-video", request)).json(),
+  planRecast: async (request) => (await call("POST", "/v1/slop/plan-recast", request)).json(),
   quoteReel: async (plan) => (await call("POST", "/v1/slop/quotes", { plan })).json(),
   approveReel: async (id, credits) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/approve`, { credits })).json(),
   getReel: (id) => get(`/v1/slop/${encodeURIComponent(id)}`),
