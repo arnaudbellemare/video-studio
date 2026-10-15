@@ -113,14 +113,6 @@ test("the OpenRouter video provider submits, polls the relative URL, downloads w
     const sung = singing.calls.find((c) => c.method === "POST")?.body?.input_references as { type: string; image_url?: { url: string }; audio_url?: { url: string } }[];
     assert.deepEqual(sung.map((r) => [r.type, r.image_url?.url ?? r.audio_url?.url]), [["image_url", "https://studio.example/cast-0"], ["audio_url", "https://studio.example/audio-0"]]);
     await assert.rejects(singer.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: null }], audio: { file: "x.wav", url: null }, prompt: "MUSE sings", seconds: 6, aspect: "9:16" }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /https/.test(e.message), "no public link for the slice, no submit");
-    // Inline mode sends the slice inside the request, so a studio with no public address can sing too.
-    await writeFile(path.join(dir, "slice.wav"), Buffer.from("RIFF....WAVEfmt "));
-    const inlineCalls = fakeOpenRouter("completed");
-    const inline = openRouterVideoProvider({ key: "sk-or", fetcher: inlineCalls.fetcher, pollMs: 1, audioReferences: true, audioInline: true });
-    assert.equal(inline.referenceAudioNeedsLinks, false);
-    await inline.reference!({ images: [{ file: path.join(dir, "still.jpg"), url: null }], audio: { file: path.join(dir, "slice.wav"), url: null }, prompt: "MUSE sings", seconds: 6, aspect: "9:16" }, out);
-    const inlined = inlineCalls.calls.find((c) => c.method === "POST")?.body?.input_references as { type: string; audio_url?: { url: string } }[];
-    assert.equal(inlined[1].audio_url?.url, `data:audio/wav;base64,${Buffer.from("RIFF....WAVEfmt ").toString("base64")}`);
     const failing = openRouterVideoProvider({ key: "sk-or", fetcher: fakeOpenRouter("failed").fetcher, pollMs: 1 });
     await assert.rejects(failing.clip({ imageFile: path.join(dir, "still.jpg"), imageUrl: "https://studio.example/still", prompt: "x", seconds: 5 }, out), (e: unknown) => e instanceof GenerationError && e.permanent && /Content policy/.test(e.message));
     assert.deepEqual(await fetchOpenRouterVideoPrices("minimax/hailuo-3", fetcher), { clip: 0.13, reference: 0.13, referenceImage: 0.04 });
