@@ -4,7 +4,7 @@ export type Env = {
   DB: D1Database;
   MEDIA: R2Bucket;
   ASSETS: Fetcher;
-  /** OpenRouter key for video generation; never sent to the browser. */
+  /** OpenRouter key for video generation and the director chat; never sent to the browser. */
   OPENROUTER_API_KEY?: string;
   OPENROUTER_BASE: string;
   /** Signs file links handed to the page and to video models. */
@@ -26,6 +26,14 @@ export type Env = {
   STRIPE_BASE: string;
   PRICE_MULTIPLIER: string;
   CENTS_PER_CREDIT: string;
+  /** The director chat's OpenRouter model id (default anthropic/claude-sonnet-5.5). */
+  DIRECTOR_MODEL?: string;
+  /** Director messages a key may send an hour (default 60). */
+  DIRECTOR_PER_HOUR?: string;
+  /** The most one director message can cost, in credits; it is held before the model is called (default 25). */
+  DIRECTOR_MAX_CREDITS?: string;
+  /** "input,output" US dollars per million tokens, to price a reply OpenRouter reports no cost for. */
+  DIRECTOR_USD_PER_MTOK?: string;
 };
 
 export class HttpError extends Error {
@@ -61,10 +69,10 @@ export async function sha256Hex(text: string): Promise<string> {
 /** Request bodies the API reads as JSON are small; anything bigger is refused before it is read. */
 const JSON_BYTES = 64 * 1024;
 
-export async function readJson(request: Request): Promise<unknown> {
-  if (Number(request.headers.get("content-length") ?? 0) > JSON_BYTES) throw new HttpError(413, "too_large", "the body is too large");
+export async function readJson(request: Request, limit = JSON_BYTES): Promise<unknown> {
+  if (Number(request.headers.get("content-length") ?? 0) > limit) throw new HttpError(413, "too_large", "the body is too large");
   const text = await request.text();
-  if (text.length > JSON_BYTES) throw new HttpError(413, "too_large", "the body is too large");
+  if (text.length > limit) throw new HttpError(413, "too_large", "the body is too large");
   try {
     return JSON.parse(text);
   } catch {

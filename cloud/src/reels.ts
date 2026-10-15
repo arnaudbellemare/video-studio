@@ -20,7 +20,7 @@ const CLAIM_MINUTES = 10;
 /** Scenes of an approved reel not started this long after approval are refunded and closed. */
 const ABANDONED_HOURS = 24;
 const ref = z.string().regex(MEDIA_REF, "must be a media:med_… reference");
-const castName = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -");
+export const castName = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -");
 
 const planSchema = z.object({
   title: z.string().trim().min(1).max(80),
@@ -51,6 +51,11 @@ export function sceneCredits(env: Env, scene: SlopScene, model: VideoModel): num
   const rate = cast ? model.prices.reference ?? model.prices.clip : model.prices.clip;
   const pictures = cast ? cast + (scene.image ? 1 : 0) : 0;
   return creditsForUsd(env, rate * scene.seconds + pictures * (model.prices.referenceImage ?? 0));
+}
+
+/** Credits per second of a plain scene (cast scenes add a small per-picture fee), to one decimal. */
+export function plainPerSecond(env: Env, model: VideoModel): number {
+  return Math.round(((model.prices.clip * Number(env.PRICE_MULTIPLIER) * 100) / Number(env.CENTS_PER_CREDIT)) * 10) / 10;
 }
 
 /** Checks a plan against the key's files and the model, and stores it as a quote. Charges nothing. */

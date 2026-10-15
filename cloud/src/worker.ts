@@ -3,27 +3,49 @@
 import { acceptRights, authenticate, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
 import { billingReady, packList, purchases, startCheckout, stripeWebhook } from "./billing.ts";
 import { usage } from "./budget.ts";
-import { balance, grant } from "./credits.ts";
+import { activity, balance, grant, recentEvents } from "./credits.ts";
+import { CHAT_BODY_BYTES, chat, chatAvailability, directorConfig, settleStaleChats } from "./director.ts";
 import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
 import { completeUpload, listMedia, removeStaleUploads, serveFile, startUpload, uploadPart } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
-import { approve, finish, listReels, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
+import { DURATIONS, planReel } from "./reelplan.ts";
+import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
+import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
   const model = await videoModel(env);
   const multiplier = Number(env.PRICE_MULTIPLIER);
+  const account = key.accountId ? await env.DB.prepare("SELECT email FROM accounts WHERE id = ?").bind(key.accountId).first<{ email: string }>() : null;
+  const have = key.accountId ? await balance(env, key.accountId) : null;
+  const talk = chatAvailability(env, key, have);
+  const generation = Boolean(env.OPENROUTER_API_KEY);
   return {
-    account: { id: key.accountId },
+    account: { id: key.accountId, email: account?.email ?? null },
     credits: {
-      balance: key.accountId ? await balance(env, key.accountId) : 0,
+      balance: have ?? 0,
       // Credits per second of a plain scene; cast scenes add a small per-picture fee. The quote is exact.
-      perSecond: Math.round(((model.prices.clip * multiplier * 100) / Number(env.CENTS_PER_CREDIT)) * 10) / 10,
+      perSecond: plainPerSecond(env, model),
       multiplier,
       centsPerCredit: Number(env.CENTS_PER_CREDIT),
+      // Added and spent per day for the last 14 days, and the latest ledger events, for the credits panel.
+      activity: await activity(env, key.accountId ?? ""),
+      events: key.accountId ? await recentEvents(env, key.accountId) : [],
     },
     billing: { available: billingReady(env), packs: packList(env) },
-    generation: { available: Boolean(env.OPENROUTER_API_KEY), durations: [5, 6, 7, 8, 9, 10], aspects: ["9:16", "16:9", "1:1"], maxScenes: 12 },
+    generation: {
+      available: generation,
+      reason: generation ? null : "Video generation is not configured on this server yet.",
+      provider: generation ? "openrouter" : null,
+      model: generation ? model.id : null,
+      durations: [...DURATIONS],
+      aspects: ["9:16", "16:9", "1:1"],
+      maxScenes: 12,
+    },
+    chat: { available: talk.available, reason: talk.reason, model: directorConfig(env).model },
+    // The editor is served by this site; recasting needs a video model and file handling the Worker lacks.
+    takeframe: { available: true },
+    recast: { available: false, reason: "Recasting a video is not available on slopacc.com yet." },
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
     reels: await listReels(env, key, origin),
@@ -43,7 +65,8 @@ async function isOperator(env: Env, request: Request): Promise<boolean> {
 export async function sweep(env: Env) {
   const reels = await sweepReels(env);
   const uploads = await removeStaleUploads(env);
-  return { ...reels, staleUploads: uploads };
+  const chats = await settleStaleChats(env);
+  return { ...reels, staleUploads: uploads, settledChats: chats };
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -99,6 +122,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (method === "PUT" && parts[4] === "parts" && parts.length === 6) return json(200, await uploadPart(env, key, parts[3], Number(parts[5]), request));
     if (method === "POST" && parts[4] === "complete" && parts.length === 5) return json(201, await completeUpload(env, key, parts[3], await readJson(request), origin));
   }
+  if (parts[1] === "media" && parts[3] === "analysis" && parts.length === 4) {
+    if (method === "GET") return json(200, await getAnalysis(env, key, parts[2]));
+    if (method === "POST") return json(201, await saveAnalysis(env, key, parts[2], await readJson(request, ANALYSIS_BODY_BYTES)));
+  }
+  if (method === "POST" && url.pathname === "/v1/slop/plan") return json(200, await planReel(env, key, await readJson(request)));
+  if (method === "POST" && url.pathname === "/v1/chat") return json(200, await chat(env, key, await readJson(request, CHAT_BODY_BYTES), origin));
   if (method === "POST" && url.pathname === "/v1/reels/quote") return json(201, { reel: await quote(env, key, ((await readJson(request)) as { plan?: unknown }).plan, origin) });
   if (method === "GET" && url.pathname === "/v1/reels") return json(200, { reels: await listReels(env, key, origin) });
   if (parts[1] === "reels" && parts.length >= 3) {

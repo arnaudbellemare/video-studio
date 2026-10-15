@@ -39,3 +39,27 @@ export function creditsForUsd(env: Env, usd: number): number {
   if (!(usd > 0)) return 0;
   return Math.ceil((usd * Number(env.PRICE_MULTIPLIER) * 100) / Number(env.CENTS_PER_CREDIT) - 1e-9);
 }
+
+export type CreditEvent = { delta: number; reason: string; ref: string; at: string };
+
+/** The account's latest ledger events, newest first (the studio's "recent credit activity"). */
+export async function recentEvents(env: Env, accountId: string, limit = 10): Promise<CreditEvent[]> {
+  const rows = (await env.DB.prepare("SELECT delta, reason, ref, created_at FROM credit_events WHERE account_id = ? ORDER BY id DESC LIMIT ?").bind(accountId, limit).all<{ delta: number; reason: string; ref: string; created_at: string }>()).results;
+  return rows.map((r) => ({ delta: Number(r.delta), reason: r.reason, ref: r.ref, at: r.created_at }));
+}
+
+/**
+ * Credit added and spent per UTC day over the last `days` days, oldest first. Added is purchases and grants
+ * less clawbacks; spent is spends less refunds (a director message that held more than it cost counts only
+ * what it cost).
+ */
+export async function activity(env: Env, accountId: string, days = 14, at = new Date()): Promise<{ day: string; added: number; spent: number }[]> {
+  const start = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() - (days - 1)));
+  const rows = (await env.DB.prepare("SELECT substr(created_at, 1, 10) AS day, reason, SUM(delta) AS n FROM credit_events WHERE account_id = ? AND created_at >= ? GROUP BY day, reason")
+    .bind(accountId, start.toISOString()).all<{ day: string; reason: string; n: number }>()).results;
+  return Array.from({ length: days }, (_, i) => {
+    const day = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
+    const of = (reason: string) => Number(rows.find((r) => r.day === day && r.reason === reason)?.n ?? 0);
+    return { day, added: Math.max(0, of("purchase") + of("grant") + of("clawback")), spent: Math.max(0, -of("spend") - of("refund")) };
+  });
+}
