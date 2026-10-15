@@ -143,8 +143,38 @@ const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
     stripeBodies.push(new URLSearchParams(String(init?.body)));
     return new Response(JSON.stringify({ id: "cs_test", url: "https://checkout.stripe.com/c/pay/cs_test" }), { status: 200 });
   }
+  // Are.na: a public channel, a private one (only with the right key), images on its own hosts, and two that must be refused.
+  const u = new URL(String(url));
+  if (u.hostname === "api.are.na") {
+    arenaCalls.push({ url: u.href, auth: new Headers(init?.headers).get("authorization") });
+    const slug = /^\/v3\/channels\/([^/]+)\/contents$/.exec(u.pathname)?.[1];
+    if (slug === "secret-board" && new Headers(init?.headers).get("authorization") !== "Bearer arena-test-token-123") return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    const blocks = slug === "secret-board"
+      ? [{ id: 9, type: "Image", title: "private leaf", image: { src: "https://d2w9rnfcy7mm78.cloudfront.net/9/original_leaf.png", medium: { src: "https://images.are.na/leaf-medium" } } }]
+      : [
+        { id: 1, type: "Image", title: "orange", image: { src: "https://d2w9rnfcy7mm78.cloudfront.net/1/original.jpg", medium: { src: "https://images.are.na/cat-medium" } } },
+        { id: 2, type: "Text", title: "a note", content: "words" },
+        { id: 3, type: "Image", title: "elsewhere", image: { src: "https://evil.example/steal.png" } },
+        { id: 4, type: "Image", title: "bounce", image: { src: "https://images.are.na/redirect" } },
+        { id: 5, type: "Channel", title: "a sub-channel" },
+      ];
+    if (!slug) return new Response("{}", { status: 404 });
+    return Response.json({ data: blocks, meta: { current_page: 1, next_page: null, total_count: blocks.length } });
+  }
+  if (u.hostname === "images.are.na" || u.hostname === "d2w9rnfcy7mm78.cloudfront.net") {
+    if (u.pathname === "/redirect") return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } });
+    const file = u.pathname.includes("leaf") ? "leaf.png" : "cat.jpg";
+    return new Response(await readFile(path.join(fixtures, file)), { headers: { "content-type": file.endsWith(".png") ? "image/png" : "image/jpeg" } });
+  }
+  if (u.hostname === "evil.example" || u.hostname === "169.254.169.254") {
+    forbidden.push(u.href);
+    return new Response(await readFile(path.join(fixtures, "cat.jpg")), { headers: { "content-type": "image/jpeg" } });
+  }
   throw new Error(`unexpected fetch ${String(url)}`);
 }) as typeof fetch;
+const arenaCalls: { url: string; auth: string | null }[] = [];
+/** Fetches the studio must never make (off-site images, private addresses behind a redirect). */
+const forbidden: string[] = [];
 
 before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), "studio-page-test-"));
@@ -1522,6 +1552,45 @@ test("the studio serves no script or archive to run: no route hands out .sh, .ps
       assert.notEqual(res.headers.get("content-type"), "application/x-sh");
     }
   });
+});
+
+test("taste: a channel from Are.na, public or with the person's own key, only from Are.na's image hosts", async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=green:size=320x320", "-frames:v", "1", path.join(fixtures, "leaf.png")]);
+  process.env.STUDIO_TASTE = "on";
+  try {
+    const imported = await api(a.key, "POST", "/v1/taste/arena/import", { channel: "https://www.are.na/someone/orange-things" });
+    assert.equal(imported.status, 201, await imported.clone().text());
+    const result = (await imported.json()) as { channel: string; found: number; added: number; skipped: number; pool: number };
+    assert.deepEqual([result.channel, result.found, result.added, result.skipped, result.pool], ["orange-things", 3, 1, 2, 1], "three image blocks: one kept, the foreign host and the off-site redirect skipped");
+    assert.equal(arenaCalls.at(-1)?.auth, null, "a public channel is read with no key");
+    assert.deepEqual(forbidden, [], "nothing was fetched from outside Are.na's image hosts");
+    const media = ((await (await api(a.key, "GET", "/v1/media")).json()) as { media: { source: string; kind: string }[] }).media;
+    assert.ok(media.some((m) => m.source === "arena:orange-things" && m.kind === "image"), "the picture is in A's library");
+
+    const locked = await api(a.key, "POST", "/v1/taste/arena/import", { channel: "secret-board" });
+    assert.deepEqual([locked.status, ((await locked.json()) as { error: { code: string } }).error.code], [403, "arena_private"]);
+    const token = "arena-test-token-123";
+    assert.equal((await api(a.key, "PUT", "/v1/taste/arena", { token })).status, 200);
+    const profile = await (await api(a.key, "GET", "/v1/taste/profile")).text();
+    assert.ok(profile.includes('"arena":{"connected":true}') && !profile.includes(token), "connected, and the key is never shown back");
+    assert.ok(!JSON.stringify(studio.db.prepare("SELECT * FROM taste_arena").all()).includes(token), "the key is stored encrypted");
+    const privateImport = (await (await api(a.key, "POST", "/v1/taste/arena/import", { channel: "secret-board" })).json()) as { added: number; pool: number };
+    assert.deepEqual([privateImport.added, privateImport.pool], [1, 2]);
+    assert.equal(arenaCalls.at(-1)?.auth, `Bearer ${token}`, "a private channel is read with the person's own key");
+
+    // B never uses A's key.
+    const other = await api(b.key, "POST", "/v1/taste/arena/import", { channel: "secret-board" });
+    assert.equal(other.status, 403, "another account's import does not get A's key");
+    assert.equal(((await (await api(b.key, "GET", "/v1/taste/profile")).json()) as { arena: { connected: boolean } }).arena.connected, false);
+
+    assert.equal((await api(a.key, "DELETE", "/v1/taste/arena")).status, 200);
+    assert.equal((await api(a.key, "POST", "/v1/taste/arena/import", { channel: "secret-board" })).status, 403, "a removed key is gone");
+    assert.equal((await api(a.key, "POST", "/v1/taste/arena/import", { channel: "https://evil.example/x/y" })).status, 400, "only Are.na links");
+  } finally {
+    delete process.env.STUDIO_TASTE;
+  }
 });
 
 test("an expired quote cannot be approved", async () => {

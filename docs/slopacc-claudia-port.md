@@ -686,3 +686,13 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   refunded like any failure, with the reason on the take/reel. Node `STUDIO_SPEND_GUARD`, Worker `SPEND_GUARD`:
   `enforce` by default, `warn` only flags. On the Worker the check runs after the scene is claimed, so a refused scene
   is failed and refunded in one batch and the start answers 409 `price_rose`; a reword's take 2 is checked the same way.
+- 2026-10-15 (M6 follow-up, owner's decision) People fill their taste library two ways: upload as many pictures as
+  they want (the `/taste` page uploads several at once; the library holds up to 1000, since the feed compares pairs),
+  or import an Are.na channel (`POST /v1/taste/arena/import`, up to 200 pictures a call). Are.na v3
+  (`api.are.na/v3/channels/:slug/contents`, the facts checked against are.na/developers on 2026-10-15): public
+  channels need no key; a person may save their own personal access token (`PUT /v1/taste/arena`, removed with
+  `DELETE`), kept AES-256-GCM encrypted with a key derived from the studio's signing secret, never shown back, logged
+  or shared with another account. Images are downloaded only over https from `images.are.na` and
+  `d2w9rnfcy7mm78.cloudfront.net` (each redirect checked the same way), at most 15 MB, served as images, then checked
+  by the media library's own sniffing. Are.na's terms forbid bulk harvesting, so imports are one channel, started by
+  the person, capped. No embedding model was added; pictures are still described by image statistics.

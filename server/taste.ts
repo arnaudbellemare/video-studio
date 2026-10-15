@@ -13,11 +13,19 @@ import { z } from "zod";
 import { settings } from "../pipeline/env.ts";
 import type { Db } from "./db.ts";
 import type { ApiKey } from "./keys.ts";
-import { resolveMedia } from "./library.ts";
+import { addMedia, resolveMedia } from "./library.ts";
+import { ArenaError, channelImages, channelSlug, downloadImage, openToken, sealToken } from "./arena.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export const EMBED_MODEL = "imgstats-1";
 /** A confirmed verdict on a finished reel counts as this many A/B picks (Claudia: a verdict on a finished piece beats any number of A/B picks). */
 export const REEL_WEIGHT = 20;
+/** At most this many pictures in one owner's pool (the feed compares pairs, so it grows with the square of this). */
+export const POOL_MAX = 1000;
+/** At most this many pictures from one Are.na import. */
+export const ARENA_IMPORT_MAX = 200;
 
 export class TasteError extends Error {
   status: number;
@@ -43,6 +51,7 @@ export function ensureTaste(db: Db) {
       owner TEXT NOT NULL, subject_kind TEXT NOT NULL CHECK (subject_kind IN ('rule', 'reel', 'take')), subject_ref TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('confirmed', 'rejected', 'noted')), note_verbatim TEXT NOT NULL, at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS taste_arena (owner TEXT PRIMARY KEY, token_sealed TEXT NOT NULL, connected_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS taste_profiles (owner TEXT NOT NULL, version INTEGER NOT NULL, tokens_json TEXT NOT NULL, look_bible_md TEXT NOT NULL, created_at TEXT NOT NULL, confirmed_at TEXT, PRIMARY KEY (owner, version));
   `);
 }
@@ -120,13 +129,80 @@ export async function addToPool(db: Db, dataDir: string, key: ApiKey, input: unk
     const file = resolveMedia(db, dataDir, key.id, ref);
     const kind = (db.prepare("SELECT kind FROM media WHERE id = ? AND key_id = ?").get(ref.slice(6), key.id) as { kind: string } | undefined)?.kind;
     if (!file || kind !== "image") throw new TasteError(400, "invalid_media", `${ref} is not one of your pictures`);
-    const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
-    const result = await embed(db, file, sha256);
+    const result = await poolPicture(db, owner, file, ref.slice(6), "upload");
     if (result.cached) cached += 1;
-    const inserted = db.prepare("INSERT OR IGNORE INTO taste_pool (owner, item_id, source, media_id, sha256, added_at) VALUES (?, ?, 'upload', ?, ?, ?)").run(owner, `tst_${randomUUID().slice(0, 8)}`, ref.slice(6), sha256, now());
-    if (Number(inserted.changes) === 1) added += 1;
+    if (result.added) added += 1;
   }
   return { added, cachedStats: cached, pool: pool(db, owner).length };
+}
+
+/** One picture into an owner's pool (once per content), within the pool's cap. */
+async function poolPicture(db: Db, owner: string, file: string, mediaId: string, source: "upload" | "arena"): Promise<{ added: boolean; cached: boolean }> {
+  const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+  if (db.prepare("SELECT 1 FROM taste_pool WHERE owner = ? AND sha256 = ?").get(owner, sha256)) return { added: false, cached: true };
+  if (pool(db, owner).length >= POOL_MAX) throw new TasteError(409, "pool_full", `your taste library holds at most ${POOL_MAX} pictures`);
+  const result = await embed(db, file, sha256);
+  const inserted = db.prepare("INSERT OR IGNORE INTO taste_pool (owner, item_id, source, media_id, sha256, added_at) VALUES (?, ?, ?, ?, ?, ?)").run(owner, `tst_${randomUUID().slice(0, 8)}`, source, mediaId, sha256, now());
+  return { added: Number(inserted.changes) === 1, cached: result.cached };
+}
+
+/* ---------------- Are.na ---------------- */
+
+const arenaKeySchema = z.object({ token: z.string().trim().min(8).max(200) }).strict();
+
+/** Keeps the person's own Are.na key, encrypted; it is never shown back. */
+export function connectArena(db: Db, key: ApiKey, secret: Buffer, input: unknown) {
+  const parsed = arenaKeySchema.safeParse(input ?? {});
+  if (!parsed.success) throw new TasteError(400, "invalid_request", "body must be { token }: your Are.na personal access token");
+  db.prepare("INSERT INTO taste_arena (owner, token_sealed, connected_at) VALUES (?, ?, ?) ON CONFLICT (owner) DO UPDATE SET token_sealed = excluded.token_sealed, connected_at = excluded.connected_at")
+    .run(tasteOwner(key), sealToken(secret, parsed.data.token), now());
+  return { arena: { connected: true } };
+}
+
+export function disconnectArena(db: Db, key: ApiKey) {
+  db.prepare("DELETE FROM taste_arena WHERE owner = ?").run(tasteOwner(key));
+  return { arena: { connected: false } };
+}
+
+const arenaImportSchema = z.object({ channel: z.string().trim().min(1).max(300), max: z.number().int().min(1).max(ARENA_IMPORT_MAX).optional() }).strict();
+
+/**
+ * Imports one Are.na channel's pictures into the key's library and its owner's taste pool, with the owner's key when
+ * they connected one. Pictures from anywhere but Are.na's image hosts are skipped.
+ */
+export async function importArena(db: Db, dataDir: string, key: ApiKey, secret: Buffer, fetcher: typeof fetch, input: unknown) {
+  const parsed = arenaImportSchema.safeParse(input ?? {});
+  if (!parsed.success) throw new TasteError(400, "invalid_request", `body must be { channel, max? (at most ${ARENA_IMPORT_MAX}) }`);
+  const owner = tasteOwner(key);
+  try {
+    const slug = channelSlug(parsed.data.channel);
+    const sealed = (db.prepare("SELECT token_sealed FROM taste_arena WHERE owner = ?").get(owner) as { token_sealed: string } | undefined)?.token_sealed;
+    const images = await channelImages(fetcher, slug, sealed ? openToken(secret, sealed) : null, parsed.data.max ?? 100);
+    const dir = mkdtempSync(path.join(os.tmpdir(), "arena-"));
+    let added = 0, skipped = 0;
+    try {
+      for (const [i, image] of images.entries()) {
+        const file = path.join(dir, `image-${i}`);
+        if (!(await downloadImage(fetcher, image.url, file))) { skipped += 1; continue; }
+        let media;
+        try {
+          media = addMedia(db, dataDir, key.id, `arena:${slug}`, file, image.title);
+        } catch {
+          skipped += 1;
+          continue;
+        }
+        if (media.kind !== "image") { skipped += 1; continue; }
+        const stored = resolveMedia(db, dataDir, key.id, media.ref) as string;
+        if ((await poolPicture(db, owner, stored, media.id, "arena")).added) added += 1;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return { channel: slug, found: images.length, added, skipped, pool: pool(db, owner).length };
+  } catch (error) {
+    if (error instanceof ArenaError) throw new TasteError(error.status, error.code, error.message);
+    throw error;
+  }
 }
 
 type PoolItem = { item_id: string; media_id: string; sha256: string };
@@ -274,7 +350,8 @@ export function profile(db: Db, key: ApiKey, picturesOfReel: (reelId: string) =>
   const view = (r: Record<string, unknown> | undefined) => r ? { version: Number(r.version), tokens: JSON.parse(String(r.tokens_json)) as TasteTokens, lookBible: String(r.look_bible_md), confirmedAt: r.confirmed_at == null ? null : String(r.confirmed_at) } : null;
   const verdicts = (db.prepare("SELECT subject_kind, subject_ref, status, note_verbatim, at FROM taste_verdicts WHERE owner = ? ORDER BY at, rowid").all(owner) as Record<string, string>[])
     .map((v) => ({ subjectKind: v.subject_kind, subjectRef: v.subject_ref, status: v.status, note: v.note_verbatim, at: v.at }));
-  return { draft: view(draft), confirmed: view(confirmed), ranking: ranked, pool: ranked.length, verdicts };
+  const arena = { connected: Boolean(db.prepare("SELECT 1 FROM taste_arena WHERE owner = ?").get(owner)) };
+  return { draft: view(draft), confirmed: view(confirmed), ranking: ranked, pool: ranked.length, poolMax: POOL_MAX, verdicts, arena };
 }
 
 /** Confirms a version: from now on reels with `style: "taste"` use it. */

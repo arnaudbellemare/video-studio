@@ -35,7 +35,7 @@ import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from 
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { chatReworder } from "./moderation.ts";
 import { createPairCode, ensureGpu, GpuError, gpuOn, gpuStatus, revoke } from "./gpu.ts";
-import { addToPool, confirmedLook, confirmProfile, ensureTaste, nextPair, profile, recordTap, recordVerdict, TasteError } from "./taste.ts";
+import { addToPool, connectArena, disconnectArena, importArena, confirmedLook, confirmProfile, ensureTaste, nextPair, profile, recordTap, recordVerdict, TasteError } from "./taste.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
 import { loadStyles } from "./styles.ts";
@@ -1195,6 +1195,24 @@ export class Studio {
 
   async tastePool(key: ApiKey, body: unknown) {
     const work = this.taste(() => addToPool(this.db, this.options.dataDir, key, body));
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof TasteError) throw new StudioError(error.status, error.code, error.message);
+      throw error;
+    }
+  }
+
+  tasteArenaConnect(key: ApiKey, body: unknown) {
+    return this.taste(() => connectArena(this.db, key, this.secret, body));
+  }
+
+  tasteArenaDisconnect(key: ApiKey) {
+    return this.taste(() => disconnectArena(this.db, key));
+  }
+
+  async tasteArenaImport(key: ApiKey, body: unknown) {
+    const work = this.taste(() => importArena(this.db, this.options.dataDir, key, this.secret, this.options.fetcher ?? fetch, body));
     try {
       return await work;
     } catch (error) {

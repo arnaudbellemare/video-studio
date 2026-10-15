@@ -457,6 +457,9 @@ export function createHandler(studio: Studio) {
       if (parts[1] === "taste") {
         const route = `${method} ${parts.slice(2).join("/")}`;
         if (route === "POST pool") return send(res, 201, await studio.tastePool(key, await readJson(req)));
+        if (route === "PUT arena") return send(res, 200, studio.tasteArenaConnect(key, await readJson(req)));
+        if (route === "DELETE arena") return send(res, 200, studio.tasteArenaDisconnect(key));
+        if (route === "POST arena/import") return send(res, 201, await studio.tasteArenaImport(key, await readJson(req)));
         if (route === "GET feed/next") return send(res, 200, studio.tasteNext(key));
         if (route === "POST tap") return send(res, 201, studio.tasteTap(key, await readJson(req)));
         if (route === "POST verdict") return send(res, 201, studio.tasteVerdict(key, await readJson(req)));
