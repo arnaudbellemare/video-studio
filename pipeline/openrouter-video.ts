@@ -11,7 +11,10 @@
 //   STUDIO_OPENROUTER_RECAST_MODEL (default black-forest-labs/flux-video-edit, $0.03 a second)
 //   STUDIO_OPENROUTER_AUDIO_REFS=1  let a cast sing: the scene's song slice goes in input_references as an
 //     audio_url (https only), cited as "Audio 1", the way slop.cc's OpenRouter lane sends it. OpenRouter's schema
-//     accepts audio references but only says some providers honor them; off until a live take shows Hailuo 3 does.
+//     accepts audio references but only says some providers honor them; a live take on 2026-10-14 showed Hailuo 3
+//     does (MiniMax checks the link ends in .wav or .mp3).
+//   STUDIO_OPENROUTER_AUDIO_INLINE=1  send the slice inside the request as a data URI instead of a link, so a local
+//     studio with no public address can sing (whether MiniMax accepts that is what turning it on tests).
 import { createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -67,7 +70,7 @@ export async function fetchOpenRouterVideoPrices(model: string, fetcher: typeof 
   return { clip: perSecond, reference: perSecond, ...(perImage > 0 ? { referenceImage: perImage } : {}) };
 }
 
-export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recastModel = "black-forest-labs/flux-video-edit", audioReferences = false, fetcher = fetch, pollMs = 5000, timeoutMs = 20 * 60_000 }: { key: string; model?: string; recastModel?: string; audioReferences?: boolean; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
+export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recastModel = "black-forest-labs/flux-video-edit", audioReferences = false, audioInline = false, fetcher = fetch, pollMs = 5000, timeoutMs = 20 * 60_000 }: { key: string; model?: string; recastModel?: string; audioReferences?: boolean; audioInline?: boolean; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
   const auth = { authorization: `Bearer ${key}` };
   const fail = async (response: Response, what: string) => {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
@@ -117,13 +120,14 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
     }, outFile, signal),
     referenceModel: model,
     referenceAudio: audioReferences,
-    referenceAudioNeedsLinks: true,
+    referenceAudioNeedsLinks: !audioInline,
     reference: async (request, outFile, signal) => {
       if (request.audio && !audioReferences) throw new GenerationError("singing with a cast is not turned on for OpenRouter on this server (STUDIO_OPENROUTER_AUDIO_REFS)", true);
-      if (request.audio && !request.audio.url) throw new GenerationError("OpenRouter fetches the song slice from an https link, and this studio has no public https address", true);
+      if (request.audio && !request.audio.url && !audioInline) throw new GenerationError("OpenRouter fetches the song slice from an https link, and this studio has no public https address", true);
       const images = await Promise.all(request.images.map(async (im) => ({ type: "image_url", image_url: { url: await imageUrl(im.file, im.url) } })));
       // Images and audio are numbered per type, so the slice is "Audio 1" whatever the number of pictures.
-      const audio = request.audio ? [{ type: "audio_url", audio_url: { url: request.audio.url as string } }] : [];
+      const audioUrl = request.audio ? (audioInline ? `data:audio/wav;base64,${(await readFile(request.audio.file)).toString("base64")}` : (request.audio.url as string)) : null;
+      const audio = audioUrl ? [{ type: "audio_url", audio_url: { url: audioUrl } }] : [];
       return generate({
         resolution: "2K", generate_audio: false, prompt: request.prompt, duration: request.seconds, aspect_ratio: request.aspect,
         input_references: [...images, ...audio],
