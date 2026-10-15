@@ -555,3 +555,20 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   Steps per kind are in `stepsFor()`; a face refusal never rewords. Only a reword may run automatically
   (STUDIO_LADDER_AUTO), a cutaway is proposed. The `declined` status migration is held for the user's OK (it
   rebuilds `slop_takes` and D1 `takes`, which rewrites their rows).
+- 2026-10-15 (M2.2, owner's decision) The spec's new `declined` status is replaced by an extra `decline_kind` column
+  (on `slop_jobs` and `slop_takes`, added with `ALTER TABLE ADD COLUMN`; existing rows untouched). A refused take
+  keeps status `failed`, so every existing reader, refund and view is unchanged; `decline_kind` (null for an ordinary
+  failure) is what tells a filter refusal apart. The Worker's D1 migration will follow the same shape.
+- 2026-10-15 (M2.2) The automatic step is a reword only (`STUDIO_LADDER_AUTO`, default `reword`; `none` turns it
+  off): once per scene, through the studio's chat model with `REWORD_SYSTEM`, retried under the credit already
+  approved for that scene. A chat model that is down never reworded anything, so it does not use up the step; a
+  model that answers REFUSE (or returns the same text) is logged as `needs_user` and the step is spent. The ladder
+  log lives in `slop_jobs.ladder_json`, per scene.
+- 2026-10-15 (M2.2) `POST /v1/slop/:id/scenes/:n/recover {step, credits, prompt?}` and MCP `recover_scene` accept
+  only the step the ladder offers next (`scenes[].recovery.next`), on a finished reel whose scene's newest take was
+  refused. `reword` needs the person's own prompt and keeps the refused take's lip-sync choice; `cutaway` is a
+  non-singing take with a fixed change that keeps the mouth out of shot; both charge the scene's redo price and are
+  refunded if they fail. `ask_for_other_image` is free and only stops (the person picks a picture; nothing alters
+  one). `alt_provider_same_image` is never offered: no second provider is configured. A reel refused before it
+  finished is refunded per the existing rule and shows `declineKind`; it is recovered by making it again, not through
+  `recover` (deviation: the spec's per-scene recovery for an unfinished reel is not built).

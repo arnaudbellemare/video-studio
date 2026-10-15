@@ -146,6 +146,7 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     reviewTake: async (id, scene, take, review) => studio.slopReviewTake(key, id, scene, take, review),
     listReels: async () => studio.listReels(key),
     redoScene: async (id, scene, request) => studio.slopRedo(key, id, scene, request),
+    recoverScene: async (id, scene, request) => studio.slopRecover(key, id, scene, request),
     selectTake: async (id, scene, take) => studio.slopSelect(key, id, scene, take),
     upgrade: async () => studio.checkout(key),
     getTemplate: async (id) => studio.getTemplate(id),
@@ -395,6 +396,7 @@ export function createHandler(studio: Studio) {
       if (method === "POST" && parts[1] === "slop" && parts[3] === "scenes" && /^\d{1,2}$/.test(parts[4] ?? "") && parts.length === 6) {
         const scene = Number(parts[4]);
         if (parts[5] === "redo") return send(res, 202, studio.slopRedo(key, parts[2], scene, await readJson(req)));
+        if (parts[5] === "recover") return send(res, 202, studio.slopRecover(key, parts[2], scene, await readJson(req)));
         if (parts[5] === "select") return send(res, 202, studio.slopSelect(key, parts[2], scene, ((await readJson(req)) as { take?: unknown }).take));
       }
       if (method === "POST" && parts[1] === "chat" && parts.length === 2) return send(res, 200, await studio.chat(key, await readJson(req)));

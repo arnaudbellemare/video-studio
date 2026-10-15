@@ -33,6 +33,7 @@ import { type Db, monthStart, now } from "./db.ts";
 import { activity, balance as creditBalance, CreditError, creditsFromEnv, ensureCredits, recentEvents, type CreditConfig } from "./credits.ts";
 import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
+import { chatReworder } from "./moderation.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
 import { loadStyles } from "./styles.ts";
@@ -164,6 +165,7 @@ export class Studio {
       modelUrl: (kind, id) => this.signedResource(kind, id, modelBase),
       styles: loadStyles(options.stylesDir ?? path.join(settings().root, "styles")),
       publicLinks: modelBase.startsWith("https://") && !/^(localhost|127\.|\[?::1)/.test(host) && !host.endsWith(".localhost"),
+      reword: chatReworder(this.chatConfig),
     });
     if (options.local && options.licencePublicKey) {
       try {
@@ -1068,6 +1070,12 @@ export class Studio {
   slopRedo(key: ApiKey, id: string, scene: number, body: unknown) {
     this.requireRights(key);
     return asStudioError(() => this.slop.redo(key, id, scene - 1, body));
+  }
+
+  /** Recover a scene (1-based) a filter refused, with the step the ladder offers next (a reword or a cutaway spends the scene's redo credit). */
+  slopRecover(key: ApiKey, id: string, scene: number, body: unknown) {
+    this.requireRights(key);
+    return asStudioError(() => this.slop.recover(key, id, scene - 1, body));
   }
 
   /** Put another finished take of a scene (1-based) back in the reel. */

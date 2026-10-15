@@ -80,6 +80,7 @@ const backend: Backend = {
   reviewTake: async (id, scene, take, review) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/takes/${take}/review`, review)).json(),
   listReels: () => get("/v1/slop"),
   redoScene: async (id, scene, request) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/redo`, request)).json(),
+  recoverScene: async (id, scene, request) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/recover`, request)).json(),
   selectTake: async (id, scene, take) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/select`, { take })).json(),
 };
 

@@ -11,6 +11,8 @@ import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
 import { ensureQa, latestQa, qaMode, qaSummary, runQa, saveQa } from "./qa.ts";
 import { contactSheet, ensureReviews, reviewGates, reviewSchema, reviewsOf, saveReview, sheetSha, type TakeReview } from "./review.ts";
 import { lipsyncGate } from "../pipeline/qa/lipsync.ts";
+import { classifyDecline, CUTAWAY_CHANGE, type DeclineKind, LADDER_STEPS, isDecline, type LadderAttempt, type LadderStep, nextStep, recordAttempt } from "../pipeline/moderation.ts";
+import { ladderAuto } from "./moderation.ts";
 import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -50,6 +52,10 @@ export type SlopTake = {
   url: string | null;
   /** Sync repair applied in the cut: seconds the performance ran late (+) or early (-); null when not measured. */
   syncOffset: number | null;
+  /** When a provider's filter refused this take: what kind of refusal (refunded like any failure). */
+  declineKind: DeclineKind | null;
+  /** The recovery step that made this take (reword, cutaway), when one did. */
+  ladderStep: LadderStep | null;
 };
 export type SlopJob = {
   id: string;
@@ -62,12 +68,15 @@ export type SlopJob = {
   aspect: Aspect;
   /** `credits`: the scene's price in the quote. `spentCredits`: everything this scene has cost so far (its quote share plus redos that were not refunded). */
   /** `line`: the plan's, or for a reel planned before lines (or before its song was transcribed) the words sung over the scene's place in the cut. */
-  scenes: (Omit<SlopScene, "line"> & { line: string | null; imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; credits: number; spentCredits: number; redoCredits: number; busy: boolean })[];
+  /** `recovery`: when the scene's newest take was refused by a filter, what refused it and the next step the person may take (null when the ladder is spent). */
+  scenes: (Omit<SlopScene, "line"> & { line: string | null; imageUrl: string | null; takes: SlopTake[]; selectedTake: number | null; credits: number; spentCredits: number; redoCredits: number; busy: boolean; recovery: { kind: DeclineKind; next: LadderStep | null; credits: number } | null })[];
   song: string | null;
   quoteExpiresAt: string | null;
   createdAt: string;
   finishedAt: string | null;
   error: string | null;
+  /** Set when the reel failed because a filter refused a scene (the undelivered scenes were refunded). */
+  declineKind: DeclineKind | null;
   video: string | null;
   poster: string | null;
   /** The song's tempo when the cut follows its bars, else null. */
@@ -97,6 +106,15 @@ export class SlopError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+  }
+}
+
+/** A take a provider's filter refused, after any automatic recovery ran. */
+export class DeclinedError extends GenerationError {
+  kind: DeclineKind;
+  constructor(message: string, kind: DeclineKind) {
+    super(message, true);
+    this.kind = kind;
   }
 }
 
@@ -148,6 +166,8 @@ export type SlopDeps = {
   modelUrl?: (kind: "slop", id: string) => string;
   /** The styles a plan may name (styles/*.json). */
   styles?: ReelStyle[];
+  /** Rewords a refused prompt keeping its scene and beat (null when it will not); without it nothing is reworded. */
+  reword?: (prompt: string, kind: DeclineKind) => Promise<string | null>;
 };
 
 export function ensureSlop(db: Db) {
@@ -182,6 +202,9 @@ export function ensureSlop(db: Db) {
   if (!columns.some((c) => c.name === "cut_json")) db.exec("ALTER TABLE slop_jobs ADD COLUMN cut_json TEXT");
   if (!columns.some((c) => c.name === "revision")) db.exec("ALTER TABLE slop_jobs ADD COLUMN revision INTEGER NOT NULL DEFAULT 0");
   if (!columns.some((c) => c.name === "recut")) db.exec("ALTER TABLE slop_jobs ADD COLUMN recut INTEGER NOT NULL DEFAULT 0");
+  // The moderation ladder: a refused first pass's kind, and each scene's recovery attempts (added columns only).
+  if (!columns.some((c) => c.name === "decline_kind")) db.exec("ALTER TABLE slop_jobs ADD COLUMN decline_kind TEXT");
+  if (!columns.some((c) => c.name === "ladder_json")) db.exec("ALTER TABLE slop_jobs ADD COLUMN ladder_json TEXT");
   // Each scene's price at quote time, so later price changes never rewrite what a customer was charged.
   if (!columns.some((c) => c.name === "scene_credits_json")) db.exec("ALTER TABLE slop_jobs ADD COLUMN scene_credits_json TEXT");
   // Every generated clip of a scene; the selected one is in the video.
@@ -209,12 +232,23 @@ export function ensureSlop(db: Db) {
   if (!takeColumns.some((c) => c.name === "sync_offset")) db.exec("ALTER TABLE slop_takes ADD COLUMN sync_offset REAL");
   // What the video provider charged for the take, when it says (to compare with what the customer paid).
   if (!takeColumns.some((c) => c.name === "provider_cost_usd")) db.exec("ALTER TABLE slop_takes ADD COLUMN provider_cost_usd REAL");
+  // A take a filter refused keeps status 'failed' (refunded the same way) and says what kind of refusal it was;
+  // a recovery take records its step, and a reworded take its own scene prompt.
+  if (!takeColumns.some((c) => c.name === "decline_kind")) db.exec("ALTER TABLE slop_takes ADD COLUMN decline_kind TEXT");
+  if (!takeColumns.some((c) => c.name === "ladder_step")) db.exec("ALTER TABLE slop_takes ADD COLUMN ladder_step TEXT");
+  if (!takeColumns.some((c) => c.name === "scene_prompt")) db.exec("ALTER TABLE slop_takes ADD COLUMN scene_prompt TEXT");
 }
 
 const redoSchema = z.object({
   credits: z.number().int(),
   change: z.string().trim().max(400).optional(),
   lipSync: z.boolean().optional(),
+}).strict();
+
+const recoverSchema = z.object({
+  step: z.enum(LADDER_STEPS as unknown as [LadderStep, ...LadderStep[]]),
+  credits: z.number().int(),
+  prompt: z.string().trim().min(3).max(600).optional(),
 }).strict();
 
 export class SlopJobs {
@@ -428,9 +462,73 @@ export class SlopJobs {
       if (lipSync && scene.with?.length && this.deps.provider.referenceAudioNeedsLinks && !this.deps.publicLinks) throw new SlopError(400, "invalid_request", "a cast sings here only when the studio has a public https address");
     }
     this.ensureTakes(id, plan);
+    return this.queueTake(key, id, plan, sceneIndex, { credits: parsed.data.credits, change: parsed.data.change || null, lipSync, scenePrompt: null, ladderStep: null });
+  }
+
+  /**
+   * Recovers a scene a filter refused, one step of the ladder at a time and only the step it offers next: a reword
+   * in the person's own words, or a cutaway (the singer's mouth out of shot). Each is a new take for the scene's
+   * redo credit, refunded if it fails. Asking for another picture charges nothing and stops: choosing the picture is
+   * the person's. No step alters an image (see pipeline/moderation.ts).
+   */
+  recover(key: ApiKey, id: string, sceneIndex: number, input: unknown): { job: SlopJob; balance: number | null; needsUser: string | null } {
+    const row = this.row(key, id);
+    if (row.status !== "succeeded") throw new SlopError(409, "not_ready", `reel ${id} is ${row.status}; a refused scene is recovered once the reel is finished (a reel refused before it finished was refunded; make it again)`);
+    const plan = JSON.parse(String(row.plan_json)) as SlopPlan;
+    const scene = plan.scenes[sceneIndex];
+    if (!scene) throw new SlopError(404, "not_found", `reel ${id} has no scene ${sceneIndex + 1}`);
+    const parsed = recoverSchema.safeParse(input ?? {});
+    if (!parsed.success) throw new SlopError(400, "invalid_request", "body must be { step, credits, prompt? }");
+    if (!this.deps.provider) throw new SlopError(503, "generation_unavailable", "video generation is not configured on this server");
+    this.ensureTakes(id, plan);
+    const recovery = this.recoveryOf(id, plan, sceneIndex);
+    if (!recovery) throw new SlopError(409, "not_declined", `scene ${sceneIndex + 1}'s newest take was not refused by a filter`);
+    if (recovery.next !== parsed.data.step) {
+      throw new SlopError(409, "step_not_offered", recovery.next ? `the next step for scene ${sceneIndex + 1} is ${recovery.next}` : `scene ${sceneIndex + 1} has no recovery step left`, { next: recovery.next });
+    }
+    const step = parsed.data.step;
+    if (step === "ask_for_other_image") {
+      if (parsed.data.credits !== 0) throw new SlopError(409, "quote_changed", "asking for another picture is free", { credits: 0 });
+      this.logAttempt(id, sceneIndex, { step, take: 0, declineKind: recovery.kind, prompt: null, provider: this.deps.provider.name, imageSha256: scene.image ?? null, outcome: "needs_user", at: now() }, scene.image ?? null);
+      return { job: this.get(key, id), balance: null, needsUser: "Choose another picture for this scene yourself and make the reel again; the studio never changes a picture to get past a filter." };
+    }
+    if (step === "alt_provider_same_image") throw new SlopError(409, "step_not_offered", "no second video provider is configured on this server");
+    if (step === "reword" && !parsed.data.prompt) throw new SlopError(400, "invalid_request", "a reword needs the new scene prompt, in your own words");
+    const queued = this.queueTake(key, id, plan, sceneIndex, {
+      credits: parsed.data.credits,
+      change: step === "cutaway" ? CUTAWAY_CHANGE : null,
+      lipSync: recovery.lipSync,
+      scenePrompt: step === "reword" ? (parsed.data.prompt as string) : null,
+      ladderStep: step,
+    });
+    return { ...queued, needsUser: null };
+  }
+
+  /** The refusal on a scene's newest take and the step the ladder offers next, or null when it was not refused. */
+  private recoveryOf(id: string, plan: SlopPlan, sceneIndex: number): { kind: DeclineKind; next: LadderStep | null; lipSync: boolean; credits: number } | null {
+    const newest = this.deps.db.prepare("SELECT status, decline_kind, lip_sync FROM slop_takes WHERE job_id = ? AND scene = ? ORDER BY take DESC LIMIT 1").get(id, sceneIndex) as { status: string; decline_kind: string | null; lip_sync: number } | undefined;
+    if (!newest || newest.status !== "failed" || !newest.decline_kind) return null;
+    const scene = plan.scenes[sceneIndex];
+    const kind = newest.decline_kind as DeclineKind;
+    const sung = Boolean(newest.lip_sync) || Boolean(scene.lipSync);
+    const next = nextStep({ kind, sung, tried: this.ladderOf(id, sceneIndex).map((a) => a.step), altProvider: false });
+    // A reword keeps the refused take's own lip-sync choice; a cutaway never sings.
+    const lipSync = next === "cutaway" ? false : Boolean(newest.lip_sync);
+    return { kind, next, lipSync, credits: this.scenePrice(plan, scene, lipSync) };
+  }
+
+  private recoveryView(id: string, plan: SlopPlan, sceneIndex: number): { kind: DeclineKind; next: LadderStep | null; credits: number } | null {
+    const r = this.recoveryOf(id, plan, sceneIndex);
+    return r ? { kind: r.kind, next: r.next, credits: r.next === "ask_for_other_image" || r.next === null ? 0 : r.credits } : null;
+  }
+
+  /** Charges a scene's redo price and queues the take (refunded by runTake if it fails). */
+  private queueTake(key: ApiKey, id: string, plan: SlopPlan, sceneIndex: number, t: { credits: number; change: string | null; lipSync: boolean; scenePrompt: string | null; ladderStep: LadderStep | null }): { job: SlopJob; balance: number | null } {
+    const scene = plan.scenes[sceneIndex];
+    const lipSync = t.lipSync;
     if (this.deps.db.prepare("SELECT 1 FROM slop_takes WHERE job_id = ? AND scene = ? AND status IN ('queued', 'running')").get(id, sceneIndex)) throw new SlopError(409, "busy", `scene ${sceneIndex + 1} already has a take on the way`);
     const price = this.scenePrice(plan, scene, lipSync);
-    if (parsed.data.credits !== price) throw new SlopError(409, "quote_changed", `redoing scene ${sceneIndex + 1} costs ${price} credits`, { credits: price });
+    if (t.credits !== price) throw new SlopError(409, "quote_changed", `redoing scene ${sceneIndex + 1} costs ${price} credits`, { credits: price });
     const take = Number((this.deps.db.prepare("SELECT COALESCE(MAX(take), 0) + 1 AS n FROM slop_takes WHERE job_id = ? AND scene = ?").get(id, sceneIndex) as { n: number }).n);
     let balance: number | null = null;
     try {
@@ -439,8 +537,8 @@ export class SlopJobs {
       if (error instanceof CreditError) throw new SlopError(error.status, error.code, error.message, error.details);
       throw error;
     }
-    this.deps.db.prepare("INSERT INTO slop_takes (job_id, scene, take, file, change, lip_sync, credits, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?)")
-      .run(id, sceneIndex, take, takeFile(sceneIndex, take), parsed.data.change || null, lipSync ? 1 : 0, price, now());
+    this.deps.db.prepare("INSERT INTO slop_takes (job_id, scene, take, file, change, lip_sync, credits, status, created_at, scene_prompt, ladder_step) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)")
+      .run(id, sceneIndex, take, takeFile(sceneIndex, take), t.change, lipSync ? 1 : 0, price, now(), t.scenePrompt, t.ladderStep);
     this.kick();
     return { job: this.get(key, id), balance };
   }
@@ -546,6 +644,8 @@ export class SlopJobs {
         createdAt: String(t.created_at),
         url: t.status === "succeeded" ? this.deps.signedUrl("slop", `${id}.take-${i}-${Number(t.take)}`) : null,
         syncOffset: t.sync_offset == null ? null : Number(t.sync_offset),
+        declineKind: t.decline_kind == null ? null : (String(t.decline_kind) as DeclineKind),
+        ladderStep: t.ladder_step == null ? null : (String(t.ladder_step) as LadderStep),
       }));
       return {
         ...scene,
@@ -557,6 +657,7 @@ export class SlopJobs {
         spentCredits: (own.length ? 0 : shares[i]) + own.reduce((a, t) => a + (t.status === "failed" ? 0 : t.credits), 0),
         redoCredits: this.scenePrice(plan, scene, Boolean(plan.recast ? plan.recast.lipFix : scene.lipSync)),
         busy: own.some((t) => t.status === "queued" || t.status === "running"),
+        recovery: done ? this.recoveryView(id, plan, i) : null,
       };
     });
     return {
@@ -574,6 +675,7 @@ export class SlopJobs {
       createdAt: String(r.created_at),
       finishedAt: r.finished_at == null ? null : String(r.finished_at),
       error: r.error == null ? null : String(r.error),
+      declineKind: r.decline_kind == null ? null : (String(r.decline_kind) as DeclineKind),
       video: done ? versioned(this.deps.signedUrl("slop", `${id}.video`)) : null,
       poster: done ? versioned(this.deps.signedUrl("slop", `${id}.poster`)) : null,
       bpm: r.bpm == null ? null : Number(r.bpm),
@@ -684,9 +786,14 @@ export class SlopJobs {
    * Generates one take of one scene into `out` (one retry for transient failures) and adds it to
    * the library. For a sung take it returns how far the performance ran off its song slice.
    */
-  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean }): Promise<{ offset: number | null; costUsd: number | null }> {
+  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean; scenePrompt?: string | null; ladderStep?: LadderStep | null; take?: number }): Promise<{ offset: number | null; costUsd: number | null }> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
+    // A reworded take carries its own scene prompt; everything else about the scene stays as planned.
+    const own = extra.scenePrompt ?? null;
+    // Set by the branch that has a prompt: the scene's text to reword, and how to rebuild the request from new text.
+    let basePrompt: string | null = null;
+    let reprompt: ((text: string) => void) | null = null;
     // Model-facing links end in the file's extension: MiniMax refuses an audio link that does not end in .wav or .mp3.
     const link = (part: string) => (this.deps.publicLinks ? (this.deps.modelUrl ?? this.deps.signedUrl)("slop", `${id}.${part}.${partExtension(part)}`) : null);
     let still: string | null = null;
@@ -722,7 +829,8 @@ export class SlopJobs {
         if (!existsSync(file)) await prepareReference(photo, file);
         people.push({ file, url: link(`person-${k}`) });
       }
-      const prompt = [recast.prompt, extra.change ? `Change for this take: ${extra.change}` : null].filter(Boolean).join("\n") || null;
+      const recastPrompt = (text: string | null) => [text, extra.change ? `Change for this take: ${extra.change}` : null].filter(Boolean).join("\n") || null;
+      const prompt = recastPrompt(own ?? recast.prompt ?? null);
       // Pieces an engine cuts are copied next to the reel's files and served from the studio's signed links.
       const publish = (file: string, name: string) => {
         if (!this.deps.publicLinks || !/^recast-piece-\d{1,2}\.mp4$/.test(name)) return null;
@@ -730,6 +838,8 @@ export class SlopJobs {
         return link(name.replace(/\.mp4$/, ""));
       };
       const request = { video: { file: part, url: link("source") }, people, prompt, resolution: recast.resolution, lipFix: extra.lipSync ? await slice() : null, seconds: scene.seconds, cuts: recast.cuts ?? [], publish };
+      basePrompt = own ?? recast.prompt ?? null;
+      reprompt = (text) => { request.prompt = recastPrompt(text); };
       const recastRun = provider.recast;
       // The reel's sound is the video's own (or the lip-fixed song): sync repair measures the recast clip against it.
       if (recast.sound === "source" && !extra.lipSync) await slice();
@@ -762,7 +872,10 @@ export class SlopJobs {
       }
       const cues = audioKind === "sung" && words ? wordCues(words, songAt[i], scene.seconds, scene.singer ?? scene.with[0]) : null;
       const where: SceneContext = { index: i, count: plan.scenes.length, songFrom: song ? songAt[i] : null, plays: ctx.cut.lengths[i] ?? scene.seconds, audio: audioKind, cues, look: this.styleLook(plan) };
-      const request = { images, audio, prompt: castPrompt(plan, scene, extra.change, where), seconds: scene.seconds, aspect: plan.aspect };
+      const castFor = (text: string | null) => castPrompt(plan, text ? { ...scene, prompt: text } : scene, extra.change, where);
+      const request = { images, audio, prompt: castFor(own), seconds: scene.seconds, aspect: plan.aspect };
+      basePrompt = own ?? scene.prompt;
+      reprompt = (text) => { request.prompt = castFor(text); };
       const reference = provider.reference;
       make = () => reference(request, out);
     } else if (extra.lipSync) {
@@ -775,8 +888,10 @@ export class SlopJobs {
       // A change applies to this take only; the scene's own prompt stays as written.
       if (!still) throw new GenerationError(`scene ${i + 1}: a scene without a cast needs a picture`, true);
       const look = this.styleLook(plan);
-      const prompt = [scene.prompt, extra.change ? `Change for this take: ${extra.change}` : null, look ? `Look: ${look}` : null].filter(Boolean).join("\n");
-      const request = { imageFile: still, imageUrl, prompt, seconds: scene.seconds };
+      const clipPrompt = (text: string) => [text, extra.change ? `Change for this take: ${extra.change}` : null, look ? `Look: ${look}` : null].filter(Boolean).join("\n");
+      const request = { imageFile: still, imageUrl, prompt: clipPrompt(own ?? scene.prompt), seconds: scene.seconds };
+      basePrompt = own ?? scene.prompt;
+      reprompt = (text) => { request.prompt = clipPrompt(text); };
       make = () => provider.clip(request, out);
     }
     let result: GenerationResult | void;
@@ -784,8 +899,8 @@ export class SlopJobs {
       result = await make();
     } catch (error) {
       // One retry for transient failures (timeouts, provider 5xx); refusals and bad input fail at once.
-      if (error instanceof GenerationError && error.permanent) throw error;
-      result = await make();
+      if (!(error instanceof GenerationError && error.permanent)) result = await make();
+      else result = await this.recoverRefusal(id, i, error, { sung: extra.lipSync || Boolean(scene.lipSync), basePrompt, reprompt, make, image: scene.image ?? null, take: extra.take ?? 1, also: extra.ladderStep ?? null });
     }
     const costUsd = result && typeof result.costUsd === "number" ? result.costUsd : null;
     const model = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
@@ -793,6 +908,58 @@ export class SlopJobs {
     // Sync repair: a sung clip's own sound shows where its performance sits against the slice.
     const offset = sungTo ? ((await syncOffset(out, sungTo).catch(() => null))?.offset ?? null) : null;
     return { offset, costUsd };
+  }
+
+  /**
+   * A refusal from the model: a filter decline gets the ladder's automatic step (only a reword, and only once per
+   * scene, under the credit already approved for this take); anything else, or a decline the ladder cannot recover,
+   * is thrown as a DeclinedError (or the original error) for the caller to refund. Every attempt is logged.
+   */
+  private async recoverRefusal(id: string, scene: number, error: GenerationError, how: { sung: boolean; basePrompt: string | null; reprompt: ((text: string) => void) | null; make: () => Promise<GenerationResult | void>; image: string | null; take: number; also: LadderStep | null }): Promise<GenerationResult | void> {
+    const kind = classifyDecline(error.message);
+    if (!isDecline(kind)) throw error;
+    // The step this take itself is (a person's reword or cutaway) counts as tried: it is logged when the take ends.
+    const tried = [...this.ladderOf(id, scene).map((a) => a.step), ...(how.also ? [how.also] : [])];
+    const step = nextStep({ kind, sung: how.sung, tried, altProvider: false });
+    if (step !== "reword" || ladderAuto() !== "reword" || !this.deps.reword || !how.basePrompt || !how.reprompt) throw new DeclinedError(error.message, kind);
+    // A chat model that is down never reworded anything: the step stays open for the person to take.
+    let reworded: string | null;
+    try {
+      reworded = await this.deps.reword(how.basePrompt, kind);
+    } catch {
+      throw new DeclinedError(error.message, kind);
+    }
+    const attempt = (outcome: LadderAttempt["outcome"]): LadderAttempt => ({ step: "reword", take: how.take, declineKind: kind, prompt: reworded, provider: this.deps.provider?.name ?? "unknown", imageSha256: how.image, outcome, at: now() });
+    if (!reworded) {
+      this.logAttempt(id, scene, attempt("needs_user"), how.image);
+      throw new DeclinedError(error.message, kind);
+    }
+    how.reprompt(reworded);
+    try {
+      const result = await how.make();
+      this.logAttempt(id, scene, attempt("succeeded"), how.image);
+      return result;
+    } catch (again) {
+      const message = again instanceof Error ? again.message : String(again);
+      const againKind = classifyDecline(message);
+      this.logAttempt(id, scene, attempt(isDecline(againKind) ? "declined" : "failed"), how.image);
+      throw isDecline(againKind) ? new DeclinedError(message, againKind) : again;
+    }
+  }
+
+  /** A scene's recovery attempts, oldest first. */
+  private ladderOf(id: string, scene: number): LadderAttempt[] {
+    const row = this.deps.db.prepare("SELECT ladder_json FROM slop_jobs WHERE id = ?").get(id) as { ladder_json: string | null } | undefined;
+    const all = row?.ladder_json ? (JSON.parse(row.ladder_json) as Record<string, LadderAttempt[]>) : {};
+    return all[String(scene)] ?? [];
+  }
+
+  /** Appends an attempt (the rules refuse a repeated step and any image change the person did not choose). */
+  private logAttempt(id: string, scene: number, attempt: LadderAttempt, image: string | null) {
+    const row = this.deps.db.prepare("SELECT ladder_json FROM slop_jobs WHERE id = ?").get(id) as { ladder_json: string | null };
+    const all = row.ladder_json ? (JSON.parse(row.ladder_json) as Record<string, LadderAttempt[]>) : {};
+    all[String(scene)] = recordAttempt(all[String(scene)] ?? [], attempt, image);
+    this.deps.db.prepare("UPDATE slop_jobs SET ladder_json = ? WHERE id = ?").run(JSON.stringify(all), id);
   }
 
   /** Cuts the reel from each scene's selected take, over the song, replacing the video only once the new cut is whole. */
@@ -931,7 +1098,8 @@ export class SlopJobs {
       this.deps.db.prepare("UPDATE slop_jobs SET status = 'succeeded', stage = 'done', progress = 1, finished_at = ? WHERE id = ?").run(now(), id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.deps.db.prepare("UPDATE slop_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?").run(message.slice(0, 2000), now(), id);
+      const declined = error instanceof DeclinedError ? error.kind : null;
+      this.deps.db.prepare("UPDATE slop_jobs SET status = 'failed', error = ?, decline_kind = ?, finished_at = ? WHERE id = ?").run(message.slice(0, 2000), declined, now(), id);
       // Undelivered scenes come back as credit; a failure while cutting (ours) refunds the whole job.
       const accountId = job.account_id == null ? null : String(job.account_id);
       if (accountId) {
@@ -948,12 +1116,14 @@ export class SlopJobs {
     const sceneIndex = Number(take.scene);
     const takeNo = Number(take.take);
     const job = this.deps.db.prepare("SELECT * FROM slop_jobs WHERE id = ?").get(jobId) as Record<string, unknown>;
+    const ladderStep = take.ladder_step == null ? null : (String(take.ladder_step) as LadderStep);
     this.deps.db.prepare("UPDATE slop_takes SET status = 'running' WHERE id = ?").run(take.id as number);
     this.progress(jobId, `redoing scene ${sceneIndex + 1}`, Number(job.progress));
     try {
       const ctx = await this.context(job);
-      const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync) });
+      const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync), scenePrompt: take.scene_prompt == null ? null : String(take.scene_prompt), ladderStep, take: takeNo });
       this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ?, provider_cost_usd = ? WHERE id = ?").run(now(), made.offset, made.costUsd, take.id as number);
+      this.logTakeStep(job, sceneIndex, takeNo, ladderStep, take, "succeeded", null);
       this.choose(jobId, sceneIndex, takeNo);
       this.progress(jobId, "cutting again", Number(job.progress));
       await this.cutReel(ctx);
@@ -962,7 +1132,9 @@ export class SlopJobs {
       const message = error instanceof Error ? error.message : String(error);
       const generated = (this.deps.db.prepare("SELECT status FROM slop_takes WHERE id = ?").get(take.id as number) as { status: string }).status === "succeeded";
       if (!generated) {
-        this.deps.db.prepare("UPDATE slop_takes SET status = 'failed', error = ?, finished_at = ? WHERE id = ?").run(message.slice(0, 2000), now(), take.id as number);
+        const declined = error instanceof DeclinedError ? error.kind : null;
+        this.deps.db.prepare("UPDATE slop_takes SET status = 'failed', error = ?, decline_kind = ?, finished_at = ? WHERE id = ?").run(message.slice(0, 2000), declined, now(), take.id as number);
+        this.logTakeStep(job, sceneIndex, takeNo, ladderStep, take, declined ? "declined" : "failed", declined);
         if (job.account_id != null) refund(this.deps.db, String(job.account_id), Number(take.credits), takeRef(jobId, sceneIndex, takeNo));
         this.progress(jobId, `scene ${sceneIndex + 1} could not be redone`, 1);
       } else {
@@ -970,6 +1142,16 @@ export class SlopJobs {
         this.deps.db.prepare("UPDATE slop_jobs SET recut = 1, stage = ? WHERE id = ?").run(`could not cut again: ${message.slice(0, 200)}`, jobId);
       }
     }
+  }
+
+  /** Logs the outcome of a take that was itself a recovery step the person chose. */
+  private logTakeStep(job: Record<string, unknown>, sceneIndex: number, takeNo: number, step: LadderStep | null, take: Record<string, unknown>, outcome: LadderAttempt["outcome"], kind: DeclineKind | null) {
+    if (!step) return;
+    const plan = JSON.parse(String(job.plan_json)) as SlopPlan;
+    const image = plan.scenes[sceneIndex]?.image ?? null;
+    const before = this.ladderOf(String(job.id), sceneIndex);
+    const refused = kind ?? before.at(-1)?.declineKind ?? (this.deps.db.prepare("SELECT decline_kind FROM slop_takes WHERE job_id = ? AND scene = ? AND take < ? AND decline_kind IS NOT NULL ORDER BY take DESC LIMIT 1").get(String(job.id), sceneIndex, takeNo) as { decline_kind: string } | undefined)?.decline_kind ?? "unknown";
+    this.logAttempt(String(job.id), sceneIndex, { step, take: takeNo, declineKind: refused as DeclineKind, prompt: take.scene_prompt == null ? null : String(take.scene_prompt), provider: this.deps.provider?.name ?? "unknown", imageSha256: image, outcome, at: now() }, image);
   }
 
   /** A reel whose selected takes changed: cut it again (free). */

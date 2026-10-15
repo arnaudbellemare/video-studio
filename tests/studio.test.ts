@@ -16,6 +16,7 @@ import { openDb } from "../server/db.ts";
 import type { ChatModel } from "../server/chat.ts";
 import { Studio } from "../server/service.ts";
 import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
+import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
 import { run, settings } from "../pipeline/env.ts";
 
 /** A 16-bit mono WAV of a drum loop: a kick on each beat, louder on the one, from `offset` seconds. */
@@ -76,6 +77,7 @@ const provider: VideoProvider = {
     await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-i", request.audioFile, "-filter_complex", "[1:a]adelay=150[a]", "-map", "0:v", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(request.seconds), outFile]);
   },
   async clip(request, outFile) {
+    if (request.prompt.includes("TEXTFAIL")) throw new GenerationError("InputTextSensitiveContentDetected: the prompt was flagged", true);
     if (request.prompt.includes("FAIL")) throw new GenerationError("content_policy_violation: refused", true);
     generated.push({ prompt: request.prompt, seconds: request.seconds });
     // "night" in a prompt makes a black clip, so a test can tell which take is in the cut.
@@ -552,6 +554,107 @@ test("a redo the model refuses is refunded and leaves the cut as it was", async 
   assert.match(after.scenes[0].takes[1].error ?? "", /content_policy_violation/);
   assert.equal(after.revision, before.revision, "the cut is untouched");
   assert.equal((await snapshot(key)).credits.balance, 1000 - 150, "the failed take's 150 credits came back");
+
+  // The refusal is told apart from a plain failure, and the ladder offers its next step.
+  type Recovery = { kind: string; next: string | null; credits: number } | null;
+  const recoveryOf = async () => ((await reel(key, job.id)).scenes[0] as unknown as { recovery: Recovery }).recovery;
+  assert.equal((after.scenes[0].takes[1] as TakeView & { declineKind: string | null }).declineKind, "moderated");
+  assert.deepEqual(await recoveryOf(), { kind: "moderated", next: "reword", credits: 150 }, "a chat model that was down never used up the reword");
+  const reworded = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "reword", credits: 150, prompt: "FAIL again, in other words" });
+  assert.equal(reworded.status, 202, await reworded.clone().text());
+  await studio.whenIdle();
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 150, "the refused reword was refunded too");
+  assert.deepEqual(await recoveryOf(), { kind: "moderated", next: "ask_for_other_image", credits: 0 }, "with no second provider, the next step is the person's own picture");
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "reword", credits: 150, prompt: "the cat sits, once more" })).status, 409, "a step runs once");
+  const ask = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "ask_for_other_image", credits: 0 });
+  assert.equal(ask.status, 202, await ask.clone().text());
+  assert.match(((await ask.json()) as { needsUser: string }).needsUser, /another picture/, "choosing the picture is left to the person");
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 150, "asking costs nothing");
+  assert.deepEqual(await recoveryOf(), { kind: "moderated", next: null, credits: 0 }, "the ladder is spent and stops");
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "cutaway", credits: 150 })).status, 409, "an unsung scene has no cutaway");
+});
+
+test("a refused scene is reworded once on its own, under the credit already approved", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const asked = chatRequests.length;
+  script = [() => reply([{ type: "text", text: "the cat dances under soft lights" }], "end_turn")];
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Reworded", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat does a FAIL dance", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  assert.equal(chatRequests.length, asked + 1, "one reword, no more");
+  assert.equal(chatRequests.at(-1)?.system, REWORD_SYSTEM);
+  assert.match(JSON.stringify(chatRequests.at(-1)?.messages), /the cat does a FAIL dance/);
+  assert.ok(generated.some((g) => g.prompt === "the cat dances under soft lights"), "the reworded prompt was the one retried");
+  assert.equal((await snapshot(key)).credits.balance, 1000 - 150, "the retry was covered by the approved credit");
+});
+
+test("with automatic rewording off, a refused reel fails as declined and is refunded", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const asked = chatRequests.length;
+  process.env.STUDIO_LADDER_AUTO = "none";
+  try {
+    const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "No auto", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat does a FAIL dance", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+    await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+    const done = (await waitForJob(key, job.id)) as Awaited<ReturnType<typeof waitForJob>> & { declineKind: string | null };
+    assert.equal(done.status, "failed");
+    assert.equal(done.declineKind, "moderated", "the reel says a filter refused it, not that it broke");
+    assert.equal(chatRequests.length, asked, "nothing was reworded");
+    assert.equal((await snapshot(key)).credits.balance, 1000, "the refused reel was refunded");
+  } finally {
+    delete process.env.STUDIO_LADDER_AUTO;
+  }
+});
+
+const after0 = (r: ReelView) => r.scenes[0].takes.at(-1) as TakeView;
+
+test("a sung scene the filter keeps refusing ends on a cutaway with the mouth out of shot", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Cutaway", aspect: "9:16", song: beat.ref, scenes: [{ image: cat.ref, prompt: "the cat sings", seconds: 6, lipSync: true }] } })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  assert.equal((await waitForJob(key, job.id)).status, "succeeded");
+  type Recovery = { kind: string; next: string | null; credits: number } | null;
+  const recoveryOf = async () => ((await reel(key, job.id)).scenes[0] as unknown as { recovery: Recovery }).recovery;
+  assert.equal(await recoveryOf(), null, "nothing to recover on a scene that was not refused");
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "reword", credits: 150, prompt: "the cat sings" })).status, 409);
+
+  const plain = 150;
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: plain, lipSync: false, change: "TEXTFAIL" })).status, 202);
+  await studio.whenIdle();
+  const first = await recoveryOf();
+  assert.deepEqual(first, { kind: "text", next: "reword", credits: plain });
+  const offered = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "cutaway", credits: plain });
+  assert.equal(offered.status, 409, "only the offered step is accepted");
+  assert.deepEqual(((await offered.json()) as { error: { details: unknown } }).error.details, { next: "reword" });
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "reword", credits: plain })).status, 400, "a reword needs the person's own words");
+  // The person's own reword is the reword: no automatic one runs after it, even with a chat model ready to answer.
+  const asked = chatRequests.length;
+  script = [() => reply([{ type: "text", text: "the cat sings softly" }], "end_turn")];
+  assert.equal((await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "reword", credits: plain, prompt: "TEXTFAIL but calmer" })).status, 202);
+  await studio.whenIdle();
+  assert.equal(chatRequests.length, asked, "the reword step ran once, in the person's words");
+  script = [];
+  assert.equal((after0(await reel(key, job.id))).status, "failed", "the person's reword was refused too");
+  const second = await recoveryOf();
+  assert.equal(second?.next, "cutaway", "after the reword, a singing scene can cut away");
+  const before = (await snapshot(key)).credits.balance;
+  assert.equal(before, 1000 - job.credits, "both refused takes were refunded");
+  const cut = await api(key, "POST", `/v1/slop/${job.id}/scenes/1/recover`, { step: "cutaway", credits: second?.credits });
+  assert.equal(cut.status, 202, await cut.clone().text());
+  await studio.whenIdle();
+  const after = await reel(key, job.id);
+  const last = after.scenes[0].takes.at(-1) as TakeView & { ladderStep: string | null; change: string | null };
+  assert.deepEqual([last.status, last.selected, last.ladderStep], ["succeeded", true, "cutaway"]);
+  assert.ok(generated.some((g) => g.prompt.startsWith("the cat sings\nChange for this take: ") && g.prompt.includes("nobody's mouth is visible")), "the cutaway keeps the scene and hides the mouth");
+  assert.equal(await recoveryOf(), null, "a scene whose newest take worked has nothing to recover");
+  assert.equal((await snapshot(key)).credits.balance, before - (second?.credits ?? 0), "the cutaway that worked is paid once");
 });
 
 test("an agent plans a reel on the song's bars over MCP, and only the approval spends", async () => {
@@ -575,7 +678,7 @@ test("an agent plans a reel on the song's bars over MCP, and only the approval s
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "agent", version: "0" } });
   const tools = (await rpc("tools/list", {})) as unknown as { tools: { name: string; annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean } }[] };
   const spends = tools.tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort();
-  assert.deepEqual(spends, ["approve_reel", "redo_scene"], "the two tools that spend say so to the host");
+  assert.deepEqual(spends, ["approve_reel", "recover_scene", "redo_scene"], "the tools that spend say so to the host");
 
   const song = text(await tool("analyze_song", { song: beat.ref, seconds: 12 })) as { bpm: number; window: { start: number; end: number } };
   assert.ok(Math.abs(song.bpm - 100) < 1.5, `bpm ${song.bpm}`);

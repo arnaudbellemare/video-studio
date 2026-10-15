@@ -95,3 +95,24 @@ export function recordAttempt(ladder: readonly LadderAttempt[], attempt: LadderA
   }
   return [...ladder, attempt];
 }
+
+/** The change a cutaway take asks for: the same moment and beat with the singer's mouth out of shot. */
+export const CUTAWAY_CHANGE = "Keep the singer's mouth out of shot: show their hands, a wide shot of the place, or them from behind. Same action, same moment, same beat; nobody's mouth is visible.";
+
+/**
+ * The instruction for rewording a refused prompt. It keeps the scene's meaning and beat and may only clear up
+ * wording a filter could misread; it must refuse rather than disguise content that is actually not allowed.
+ */
+export const REWORD_SYSTEM = [
+  "A video model's safety filter refused a scene prompt for a music video. Rewrite the prompt so it describes the same scene, the same action and the same moment in the song, in plain, neutral words.",
+  "Only remove wording that a filter could misread (ambiguous slang, violent-sounding idioms, body words that are not needed). Do not add euphemisms, misspellings, foreign words, coded language or any trick to get past a filter.",
+  "If the scene itself is something a safety filter should refuse (sexual content, real people without consent, minors, hate, graphic violence), answer exactly REFUSE.",
+  "Answer with the rewritten prompt only, at most 600 characters.",
+].join("\n");
+
+/** The reworded prompt from a model's answer, or null when it refused or said nothing usable. */
+export function parseReword(answer: string | null | undefined, original: string): string | null {
+  const text = (answer ?? "").trim().replace(/^["'`]+|["'`]+$/g, "").trim();
+  if (!text || /^REFUSE\b/i.test(text) || text.length > 600) return null;
+  return text.toLowerCase() === original.trim().toLowerCase() ? null : text;
+}

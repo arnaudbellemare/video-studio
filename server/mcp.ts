@@ -41,6 +41,7 @@ export type Backend = {
   reviewTake(id: string, scene: number, take: number, review: unknown): Promise<unknown>;
   listReels(): Promise<unknown>;
   redoScene(id: string, scene: number, request: unknown): Promise<unknown>;
+  recoverScene(id: string, scene: number, request: unknown): Promise<unknown>;
   selectTake(id: string, scene: number, take: number): Promise<unknown>;
 };
 
@@ -60,7 +61,7 @@ const guard = <A,>(fn: (args: A) => Promise<ReturnType<typeof json> | { content:
 export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
   const server = new McpServer(
     { name: "video-studio", version },
-    { instructions: "Make videos from templates. To present a codebase or product, call get_playbook first. Flow: list_templates -> get_template (read its scenes, cues and inputSchema; start from its example) -> preview_frame to check copy and layout -> render_video (or render_reel to join chapters from several templates) -> poll get_render until succeeded, then share its file URLs. Only template parameters are accepted, never code. Accounts start on a free trial (a few watermarked renders; previews are free): check get_account before rendering, and when a render fails with trial_used, call upgrade and give the user the checkout link — never pay or enter payment details yourself. Slop reels (music videos from the user's own pictures and song, made by a video model; they spend prepaid credit): list_media for their pictures and songs -> analyze_song to see the song (drop, vocal bars, best window) -> plan_reel (free: a timed plan on the song's bars plus a storyboard; show it and rewrite the starter prompts with the user) -> quote_reel (free) -> show the user the exact credits and get their explicit yes -> approve_reel with exactly that amount -> poll get_reel -> redo_scene / select_take to fix single scenes (redo also spends: same explicit yes first) -> open_in_takeframe to edit. Never approve or redo without the user's yes for that exact amount in this conversation." },
+    { instructions: "Make videos from templates. To present a codebase or product, call get_playbook first. Flow: list_templates -> get_template (read its scenes, cues and inputSchema; start from its example) -> preview_frame to check copy and layout -> render_video (or render_reel to join chapters from several templates) -> poll get_render until succeeded, then share its file URLs. Only template parameters are accepted, never code. Accounts start on a free trial (a few watermarked renders; previews are free): check get_account before rendering, and when a render fails with trial_used, call upgrade and give the user the checkout link — never pay or enter payment details yourself. Slop reels (music videos from the user's own pictures and song, made by a video model; they spend prepaid credit): list_media for their pictures and songs -> analyze_song to see the song (drop, vocal bars, best window) -> plan_reel (free: a timed plan on the song's bars plus a storyboard; show it and rewrite the starter prompts with the user) -> quote_reel (free) -> show the user the exact credits and get their explicit yes -> approve_reel with exactly that amount -> poll get_reel -> redo_scene / select_take to fix single scenes (redo also spends: same explicit yes first); a scene a filter refused shows scenes[].recovery, fixed only with recover_scene and its offered step (a paid step needs the same yes; never disguise refused content or alter a picture) -> open_in_takeframe to edit. Never approve or redo without the user's yes for that exact amount in this conversation." },
   );
 
   server.registerTool("get_playbook", {
@@ -332,6 +333,20 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: true },
   }, guard(async ({ reel_id, scene, credits, change, lip_sync }: { reel_id: string; scene: number; credits: number; change?: string; lip_sync?: boolean }) =>
     json(await backend.redoScene(reel_id, scene, { credits, ...(change ? { change } : {}), ...(lip_sync === undefined ? {} : { lipSync: lip_sync }) }))));
+
+  server.registerTool("recover_scene", {
+    title: "Recover a refused scene (may spend credit)",
+    description: "For a scene whose newest take a video model's filter refused (get_reel shows scenes[].recovery: what refused it, the next step and its credits). Only the offered step is accepted. 'reword' SPENDS the credit and needs `prompt`: the scene described again in plain words that keep the same scene and moment, written with the user; never disguise content a filter should refuse. 'cutaway' SPENDS the credit and keeps the singer's mouth out of shot. 'ask_for_other_image' is free and stops: the user picks another picture themselves; never alter a picture to get it past a filter. A failed take's credit comes back. Call a paid step only after the user said yes to this exact amount.",
+    inputSchema: {
+      reel_id: z.string(),
+      scene: z.number().int().min(1).describe("Scene number, starting at 1."),
+      step: z.enum(["reword", "alt_provider_same_image", "ask_for_other_image", "cutaway"]).describe("Exactly scenes[].recovery.next."),
+      credits: z.number().int().describe("Exactly scenes[].recovery.credits (0 for ask_for_other_image)."),
+      prompt: z.string().min(3).max(600).optional().describe("For reword: the new scene prompt."),
+    },
+    annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, guard(async ({ reel_id, scene, step, credits, prompt }: { reel_id: string; scene: number; step: string; credits: number; prompt?: string }) =>
+    json(await backend.recoverScene(reel_id, scene, { step, credits, ...(prompt ? { prompt } : {}) }))));
 
   server.registerTool("select_take", {
     title: "Choose a take for a scene",
