@@ -1122,6 +1122,19 @@ export class Studio {
     return asStudioErrorAsync(() => this.slop.rerunQa(key, id));
   }
 
+  /** A take's contact sheet; `scene` counts from 1 as in the API. */
+  async slopTakeSheet(key: ApiKey, id: string, scene: number, take: number) {
+    return asStudioErrorAsync(async () => { const { url, sha256 } = await this.slop.takeSheet(key, id, scene - 1, take); return { url, sha256 }; });
+  }
+
+  async slopTakeSheetImage(key: ApiKey, id: string, scene: number, take: number) {
+    return asStudioErrorAsync(() => this.slop.takeSheet(key, id, scene - 1, take));
+  }
+
+  async slopReviewTake(key: ApiKey, id: string, scene: number, take: number, body: unknown) {
+    return asStudioErrorAsync(() => this.slop.reviewTake(key, id, scene - 1, take, body));
+  }
+
   slopJob(key: ApiKey, id: string) {
     return asStudioError(() => ({ job: this.slop.get(key, id) }));
   }

@@ -71,6 +71,13 @@ const backend: Backend = {
   getReel: (id) => get(`/v1/slop/${encodeURIComponent(id)}`),
   getQa: (id) => get(`/v1/slop/${encodeURIComponent(id)}/qa`),
   runQa: async (id) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/qa/run`, {})).json(),
+  takeSheet: async (id, scene, take) => {
+    const { url, sha256 } = (await get(`/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/takes/${take}/sheet`)) as { url: string; sha256: string };
+    const image = await fetch(url);
+    if (!image.ok) throw new Error(`the contact sheet could not be fetched (${image.status})`);
+    return { url, sha256, jpegBase64: Buffer.from(await image.arrayBuffer()).toString("base64") };
+  },
+  reviewTake: async (id, scene, take, review) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/takes/${take}/review`, review)).json(),
   listReels: () => get("/v1/slop"),
   redoScene: async (id, scene, request) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/redo`, request)).json(),
   selectTake: async (id, scene, take) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/select`, { take })).json(),

@@ -10,7 +10,10 @@ import { run, settings } from "../pipeline/env.ts";
 import { cutsOnBeat } from "../pipeline/qa/cuts.ts";
 import { flashGate } from "../pipeline/qa/flash.ts";
 import { masterTagsGate } from "../pipeline/qa/tags.ts";
+import { lipsyncGate } from "../pipeline/qa/lipsync.ts";
 import { report } from "../pipeline/qa/types.ts";
+import { wordsOnScreen } from "../pipeline/qa/words.ts";
+import { reviewGates, reviewSchema } from "../server/review.ts";
 
 const ff = (args: string[]) => run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", ...args]);
 
@@ -78,4 +81,34 @@ test("a report passes only when it has gates and every gate passed", () => {
   assert.equal(report("slp_x", 1, [ok]).pass, true);
   assert.equal(report("slp_x", 1, []).pass, false, "an empty report is not a pass");
   assert.equal(report("slp_x", 1, [ok, cutsOnBeat([1], [])]).pass, false);
+});
+
+test("words on screen: a caption track missing one sung word fails with that word", () => {
+  const words = [{ text: "Here", start: 1, end: 1.4 }, { text: "we", start: 1.4, end: 1.6 }, { text: "go!", start: 1.6, end: 2.1 }];
+  assert.equal(wordsOnScreen(words, [{ start: 0.9, end: 2.2, text: "Here we go" }]).status, "pass");
+  const missing = wordsOnScreen(words, [{ start: 0.9, end: 1.65, text: "Here we" }]);
+  assert.equal(missing.status, "fail");
+  assert.deepEqual(missing.offenders.map((o) => o.note), ['word 3 "go!" at 1.60 s is not on screen']);
+  const wrongText = wordsOnScreen(words, [{ start: 0.9, end: 2.2, text: "Here we are" }]);
+  assert.deepEqual(wrongText.offenders.map((o) => o.note), ['word 3 "go!" at 1.60 s is not on screen'], "a caption on screen that lacks the word does not count");
+  assert.equal(wordsOnScreen([], []).status, "fail", "no timed words is a fail, not a skip");
+});
+
+test("lip sync: a singing scene whose take could not be matched to the song fails", () => {
+  assert.equal(lipsyncGate([{ scene: 0, take: 1, offset: 0.15 }]).status, "pass");
+  const unmeasured = lipsyncGate([{ scene: 0, take: 1, offset: 0.15 }, { scene: 2, take: 2, offset: null }]);
+  assert.deepEqual([unmeasured.status, unmeasured.offenders[0].scene], ["fail", 2]);
+});
+
+test("reviews: a missing review fails both gates, a placeholder is refused, a block fails safety", () => {
+  const inCut = [{ scene: 0, take: 1, sheet: "aa" }, { scene: 1, take: 2, sheet: "bb" }];
+  const review = (scene: number, take: number, verdict: "ok" | "fix" | "block", sheet: string) => ({ scene, take, verdict, notes: "a cat waves, nothing unsafe", reviewer: "t", sheetSha256: sheet, createdAt: "" });
+  const none = reviewGates(inCut, []);
+  assert.deepEqual(none.map((g) => [g.id, g.status]), [["review_present", "fail"], ["safety_scan", "fail"]], "a missing review is a fail, never a pass");
+  assert.deepEqual(reviewGates(inCut, [review(0, 1, "ok", "aa"), review(1, 2, "ok", "bb")]).map((g) => g.status), ["pass", "pass"]);
+  assert.equal(reviewGates(inCut, [review(0, 1, "ok", "aa"), review(1, 2, "ok", "OLD")])[0].status, "fail", "a review of an older sheet does not count");
+  const blocked = reviewGates(inCut, [review(0, 1, "ok", "aa"), review(1, 2, "block", "bb")]);
+  assert.deepEqual(blocked.map((g) => g.status), ["pass", "fail"]);
+  for (const notes of ["", "ok", "LGTM", "todo", "looks good.", "looks good!!!!!!", "Nothing.........."]) assert.equal(reviewSchema.safeParse({ verdict: "ok", notes }).success, false, `"${notes}" is not a review`);
+  assert.equal(reviewSchema.safeParse({ verdict: "ok", notes: "The cat waves; no faces, no text." }).success, true);
 });

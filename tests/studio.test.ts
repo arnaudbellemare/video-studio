@@ -383,17 +383,31 @@ test("every new cut gets a QA report: cuts on the beat, flashes, master tags; a 
   const view = (await (await api(key, "GET", `/v1/slop/${job.id}`)).json()) as { job: { revision: number; qa: { pass: boolean; failing: string[]; revision: number } } };
   assert.equal(mode, "warn");
   assert.equal(qa.revision, view.job.revision, "the report is for the cut that was just made");
-  assert.deepEqual(qa.gates.map((g) => g.id), ["cuts_on_beat", "flash", "master_tags"]);
+  assert.deepEqual(qa.gates.map((g) => g.id), ["cuts_on_beat", "flash", "master_tags", "review_present", "safety_scan"]);
   const gate = (id: string) => qa.gates.find((g) => g.id === id) as Gate;
   assert.equal(gate("cuts_on_beat").status, "pass", gate("cuts_on_beat").reason ?? "");
   assert.equal(gate("flash").status, "pass", gate("flash").reason ?? "");
   // The encoder does not tag BT.709 yet, so the master gate fails and says why (the reel still plays).
   assert.equal(gate("master_tags").status, "fail");
   assert.match(gate("master_tags").reason ?? "", /colour primaries is not set/);
-  assert.deepEqual([view.job.qa.pass, view.job.qa.failing], [false, ["master_tags"]]);
+  assert.deepEqual([view.job.qa.pass, view.job.qa.failing], [false, ["master_tags", "review_present", "safety_scan"]], "nobody has reviewed the takes yet");
   assert.equal((await api(stranger.key, "GET", `/v1/slop/${job.id}/qa`)).status, 404, "another key cannot read it");
+  // Each take in the cut has a contact sheet to review.
+  const sheet = (await (await api(key, "GET", `/v1/slop/${job.id}/scenes/1/takes/1/sheet`)).json()) as { url: string; sha256: string };
+  const image = await fetch(sheet.url);
+  assert.deepEqual([image.status, image.headers.get("content-type")], [200, "image/jpeg"]);
+  assert.equal((await api(stranger.key, "GET", `/v1/slop/${job.id}/scenes/1/takes/1/sheet`)).status, 404);
+  const review = (scene: number, body: unknown) => api(key, "POST", `/v1/slop/${job.id}/scenes/${scene}/takes/1/review`, body);
+  assert.equal((await review(1, { verdict: "ok", notes: "" })).status, 400, "an empty review is refused");
+  assert.equal((await review(1, { verdict: "ok", notes: "looks good" })).status, 400, "a placeholder review is refused");
+  assert.equal((await review(1, { verdict: "ok", notes: "Test pattern frames, no people or text." })).status, 201);
+  assert.equal((await review(2, { verdict: "ok", notes: "Test pattern frames, no people or text." })).status, 201);
   const again = (await (await api(key, "POST", `/v1/slop/${job.id}/qa/run`, {})).json()) as { qa: { revision: number; gates: Gate[] } };
-  assert.deepEqual([again.qa.revision, again.qa.gates.length], [qa.revision, 3], "a re-run checks the same cut");
+  assert.equal(again.qa.revision, qa.revision, "a re-run checks the same cut");
+  assert.deepEqual(again.qa.gates.filter((g) => g.id === "review_present" || g.id === "safety_scan").map((g) => g.status), ["pass", "pass"]);
+  await review(2, { verdict: "block", notes: "A face appears that nobody consented to." });
+  const blocked = (await (await api(key, "POST", `/v1/slop/${job.id}/qa/run`, {})).json()) as { qa: { gates: Gate[] } };
+  assert.match(blocked.qa.gates.find((g) => g.id === "safety_scan")?.reason ?? "", /marked fix or block/);
 });
 
 test("a lip-synced scene performs exactly the part of the song it plays over", async () => {
@@ -412,6 +426,9 @@ test("a lip-synced scene performs exactly the part of the song it plays over", a
   const takes = (await reel(key, job.id)).scenes.map((sc) => sc.takes[0] as TakeView & { syncOffset: number | null });
   assert.equal(takes[0].syncOffset, null, "an unsung scene is not shifted");
   assert.ok(takes[1].syncOffset !== null && Math.abs(takes[1].syncOffset - 0.15) < 0.015, `the late performance is measured (${takes[1].syncOffset}) and the cut starts it there`);
+  const { qa } = (await (await api(key, "GET", `/v1/slop/${job.id}/qa`)).json()) as { qa: { gates: { id: string; status: string; metrics: Record<string, number> }[] } };
+  const lipsync = qa.gates.find((g) => g.id === "lipsync");
+  assert.deepEqual([lipsync?.status, lipsync?.metrics.sungScenes], ["pass", 1], "QA checks the singing scene's sync was measured");
   // The song opens on its first downbeat (0.3 s) and scene 1 is cut at one 4.8 s bar pair, so scene 2 sings from 5.1 s.
   const slice = await pcm(sung[0].audioFile, 0, 6);
   assert.equal(slice.length, 24000 * 6, "the slice is as long as the clip");

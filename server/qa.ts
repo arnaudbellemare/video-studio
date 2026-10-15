@@ -44,12 +44,16 @@ export type QaInput = {
   beats: number[] | null;
 };
 
-/** Runs every gate that applies to the reel. A reel without a song has no beat to cut on, so that gate is left out. */
-export async function runQa(input: QaInput): Promise<QaReport> {
+/**
+ * Runs every gate that applies to the reel. A reel without a song has no beat to cut on, so that gate is left out.
+ * `extra` are gates the caller measured from its own records (lip sync, reviews), added after the file gates.
+ */
+export async function runQa(input: QaInput, extra: GateResult[] = []): Promise<QaReport> {
   const gates: GateResult[] = [];
   if (input.cuts) gates.push(cutsOnBeat(input.cuts, input.beats ?? [], numberEnv("STUDIO_QA_CUT_TOLERANCE", QA.cutToleranceS)));
   gates.push(await flashGate(input.video, numberEnv("STUDIO_QA_MAX_FLASHES", QA.maxFlashesPerS)));
   gates.push(await masterTagsGate(input.video));
+  gates.push(...extra);
   return report(input.jobId, input.revision, gates);
 }
 

@@ -527,3 +527,13 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   never fails the reel. `run_qa` re-checks the current cut (409 before the first cut).
 - 2026-10-15 (M1.2) With today's encoders every Node reel's `master_tags` gate fails (no BT.709 primaries/transfer);
   in `warn` mode this is visible in `qa.failing` and changes nothing else.
+- 2026-10-15 (M1.3) `words_on_screen` is a pure gate (`pipeline/qa/words.ts`) but is not in the Node reel report:
+  Node reels burn no captions today, so there is no caption track to check. It is meant for the editor's export
+  (cloud/web captions), wired in M1.4.
+- 2026-10-15 (M1.3) `lipsync` in M1.3 means "every singing take in the cut has a measured sync offset" (an
+  unmeasured take fails). The divergence point and cut/cover come with F2 (M2.3).
+- 2026-10-15 (M1.3) Contact sheets are 2x2 tiles of frames at 10/35/60/85 % of the take
+  (`sheet-<scene>-<take>.jpg`, served as signed `slop` files). A review is tied to the sheet's sha256; notes must be
+  at least 12 characters and not a placeholder. Routes: `GET/POST /v1/slop/:id/scenes/:n/takes/:t/{sheet,review}`;
+  MCP `get_take_sheet` (image) and `review_take` (reviewer "agent"). `safety_scan` fails while any take in the cut is
+  unreviewed (incomplete scan) or marked fix/block.

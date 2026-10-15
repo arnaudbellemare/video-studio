@@ -37,6 +37,8 @@ export type Backend = {
   getReel(id: string): Promise<unknown>;
   getQa(id: string): Promise<unknown>;
   runQa(id: string): Promise<unknown>;
+  takeSheet(id: string, scene: number, take: number): Promise<{ url: string; sha256: string; jpegBase64: string }>;
+  reviewTake(id: string, scene: number, take: number, review: unknown): Promise<unknown>;
   listReels(): Promise<unknown>;
   redoScene(id: string, scene: number, request: unknown): Promise<unknown>;
   selectTake(id: string, scene: number, take: number): Promise<unknown>;
@@ -295,6 +297,20 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     description: "Re-runs the QA gates on a finished reel's current cut and returns the report. Free; nothing is generated.",
     inputSchema: { reel_id: z.string() },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.runQa(reel_id))));
+  server.registerTool("get_take_sheet", {
+    title: "See a take's contact sheet",
+    description: "Four frames of one take (at 10%, 35%, 60% and 85% of it) tiled in one image, to review before review_take. Scenes count from 1.",
+    inputSchema: { reel_id: z.string(), scene: z.number().int().min(1), take: z.number().int().min(1) },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ reel_id, scene, take }: { reel_id: string; scene: number; take: number }) => {
+    const { jpegBase64, url, sha256 } = await backend.takeSheet(reel_id, scene, take);
+    return { content: [{ type: "image" as const, data: jpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify({ url, sha256 }) }] };
+  }));
+  server.registerTool("review_take", {
+    title: "Review a take",
+    description: "Records a verdict on a take's current contact sheet: ok, fix (needs another take) or block (must not be in the reel), with notes saying what you saw. Empty or placeholder notes are refused; every take in the cut needs a review for QA's review and safety gates to pass. Look at get_take_sheet first.",
+    inputSchema: { reel_id: z.string(), scene: z.number().int().min(1), take: z.number().int().min(1), verdict: z.enum(["ok", "fix", "block"]), notes: z.string().describe("What you saw: faces, bodies, text, anything unsafe or broken.") },
+  }, guard(async ({ reel_id, scene, take, verdict, notes }: { reel_id: string; scene: number; take: number; verdict: string; notes: string }) => json(await backend.reviewTake(reel_id, scene, take, { verdict, notes, reviewer: "agent" }))));
 
   server.registerTool("list_reels", {
     title: "List reels",

@@ -4,11 +4,13 @@
 // the clips are cut together over the song, and the clips also land in the customer's
 // media library. A failed job refunds what it did not deliver.
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
 import { ensureQa, latestQa, qaMode, qaSummary, runQa, saveQa } from "./qa.ts";
+import { contactSheet, ensureReviews, reviewGates, reviewSchema, reviewsOf, saveReview, sheetSha, type TakeReview } from "./review.ts";
+import { lipsyncGate } from "../pipeline/qa/lipsync.ts";
 import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -224,6 +226,7 @@ export class SlopJobs {
     this.deps = deps;
     ensureSlop(deps.db);
     ensureQa(deps.db);
+    ensureReviews(deps.db);
     // Jobs interrupted by a restart go back to the queue; finished clips on disk are kept.
     deps.db.prepare("UPDATE slop_jobs SET status = 'queued', stage = NULL, started_at = NULL WHERE status = 'running'").run();
     deps.db.prepare("UPDATE slop_takes SET status = 'queued' WHERE status = 'running'").run();
@@ -494,13 +497,14 @@ export class SlopJobs {
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
     // Links handed to models end in the file's own extension (providers check it); page links have none.
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}(?:-bed)?|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|sheet-\d{1,2}-\d{1,3}|still-\d{1,2}|audio-\d{1,2}(?:-bed)?|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
     if (!m) return null;
     const [, job, part, ext] = m;
     if (ext && ext !== `.${partExtension(part)}`) return null;
     const audio = part.startsWith("audio-");
     const movie = partExtension(part) === "mp4";
     const file = path.join(this.jobDir(job), movie ? `${part}.mp4` : part === "poster" ? "poster.jpg" : audio ? `${part}.wav` : `${part}.jpg`);
+    // A take's contact sheet: sheet-<scene>-<take>.jpg.
     if (!existsSync(file)) return null;
     return { file, type: movie ? "video/mp4" : audio ? "audio/wav" : "image/jpeg", name: `${job}${part === "video" ? "" : `-${part}`}.${movie ? "mp4" : audio ? "wav" : "jpg"}` };
   }
@@ -820,9 +824,53 @@ export class SlopJobs {
     // Scene changes on the song's clock: after each scene but the last.
     const cuts = song ? cut.lengths.slice(0, -1).map((_, i) => cut.songStart + cut.lengths.slice(0, i + 1).reduce((a, b) => a + b, 0)) : null;
     const beats = song ? ((await analyzeBeats(song).catch(() => null))?.beats ?? null) : null;
-    const qa = await runQa({ jobId: id, revision: Number(row?.revision ?? 0), video, cuts, beats });
+    const job = this.deps.db.prepare("SELECT plan_json FROM slop_jobs WHERE id = ?").get(id) as { plan_json: string };
+    const plan = JSON.parse(job.plan_json) as SlopPlan;
+    const inCut = this.deps.db.prepare("SELECT scene, take, file, lip_sync, sync_offset FROM slop_takes WHERE job_id = ? AND selected = 1 ORDER BY scene").all(id) as { scene: number; take: number; file: string; lip_sync: number; sync_offset: number | null }[];
+    // Each take in the cut gets a contact sheet, so a review can say what it saw.
+    const sheets = await Promise.all(inCut.map(async (t) => ({ scene: Number(t.scene), take: Number(t.take), sheet: await this.ensureSheet(id, Number(t.scene), Number(t.take), t.file, plan.scenes[Number(t.scene)]?.seconds ?? 5).catch(() => null) })));
+    const extra = [];
+    const sung = inCut.filter((t) => Number(t.lip_sync) === 1 || plan.scenes[Number(t.scene)]?.lipSync);
+    if (sung.length) extra.push(lipsyncGate(sung.map((t) => ({ scene: Number(t.scene), take: Number(t.take), offset: t.sync_offset }))));
+    if (inCut.length) extra.push(...reviewGates(sheets, reviewsOf(this.deps.db, id)));
+    const qa = await runQa({ jobId: id, revision: Number(row?.revision ?? 0), video, cuts, beats }, extra);
     saveQa(this.deps.db, qa);
     return qa;
+  }
+
+  private sheetFile = (id: string, scene: number, take: number) => path.join(this.jobDir(id), `sheet-${scene}-${take}.jpg`);
+
+  /** The take's contact sheet (made once) and its sha256. */
+  private async ensureSheet(id: string, scene: number, take: number, file: string, seconds: number): Promise<string> {
+    const out = this.sheetFile(id, scene, take);
+    return sheetSha(out) ?? (await contactSheet(path.join(this.jobDir(id), file), seconds, out));
+  }
+
+  /** A take's contact sheet: its signed link and sha256 (made on first ask). `scene` counts from 0. */
+  async takeSheet(key: ApiKey, id: string, scene: number, take: number): Promise<{ url: string; sha256: string; jpegBase64: string }> {
+    const found = this.takeRow(key, id, scene, take);
+    const plan = JSON.parse(String(this.row(key, id).plan_json)) as SlopPlan;
+    const sha256 = await this.ensureSheet(id, scene, take, found.file, plan.scenes[scene]?.seconds ?? 5);
+    return { url: this.deps.signedUrl("slop", `${id}.sheet-${scene}-${take}`), sha256, jpegBase64: readFileSync(this.sheetFile(id, scene, take)).toString("base64") };
+  }
+
+  /** Records a structured review of a take's current sheet (refused when empty or a placeholder). `scene` counts from 0. */
+  async reviewTake(key: ApiKey, id: string, scene: number, take: number, input: unknown): Promise<{ review: TakeReview }> {
+    const parsed = reviewSchema.safeParse(input ?? {});
+    if (!parsed.success) throw new SlopError(400, "invalid_review", parsed.error.issues.map((i) => `${i.path.join(".") || "review"}: ${i.message}`).join("; "));
+    const { sha256 } = await this.takeSheet(key, id, scene, take);
+    const review: TakeReview = { scene, take, verdict: parsed.data.verdict, notes: parsed.data.notes, reviewer: parsed.data.reviewer ?? `key ${key.id}`, sheetSha256: sha256, createdAt: now() };
+    saveReview(this.deps.db, id, review);
+    return { review };
+  }
+
+  private takeRow(key: ApiKey, id: string, scene: number, take: number): { file: string } {
+    const row = this.row(key, id);
+    if (row.status !== "succeeded") throw new SlopError(409, "not_finished", `reel ${id} is ${row.status}`);
+    this.ensureTakes(id, JSON.parse(String(row.plan_json)) as SlopPlan);
+    const found = this.deps.db.prepare("SELECT file, status FROM slop_takes WHERE job_id = ? AND scene = ? AND take = ?").get(id, scene, take) as { file: string; status: string } | undefined;
+    if (!found || found.status !== "succeeded") throw new SlopError(404, "not_found", `reel ${id} has no finished take ${take} of scene ${scene + 1}`);
+    return found;
   }
 
   /** The newest QA report of one of the key's reels (null before its first cut). */
