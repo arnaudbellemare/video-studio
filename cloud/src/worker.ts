@@ -52,8 +52,14 @@ async function route(request: Request, env: Env): Promise<Response> {
   const parts = url.pathname.split("/").filter(Boolean);
   const method = request.method;
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  // Only /v1 is the API; anything else reaching the Worker is a file the site does not have.
+  if (parts[0] !== "v1") return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
 
   if (method === "GET" && url.pathname === "/v1/health") return json(200, { ok: true, service: "slopacc" });
+  // What the page needs before anyone signs in.
+  if (method === "GET" && url.pathname === "/v1/public") {
+    return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, billing: { available: billingReady(env), packs: packList(env) } });
+  }
   if (method === "POST" && (url.pathname === "/v1/auth/code" || url.pathname === "/v1/auth/verify")) {
     if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");
     const body = (await readJson(request)) as Record<string, unknown>;

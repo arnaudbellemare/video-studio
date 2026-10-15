@@ -55,6 +55,7 @@ test("a reel goes from sign-in to a quote, an approval, scenes at the model and 
 
   const muse = await upload(key, "muse.png", png());
   assert.deepEqual([muse.status, muse.body.kind, muse.body.ref.startsWith("media:med_")], [201, "image", true]);
+  assert.match(muse.body.url, /^\/v1\/files\/med_[0-9a-f]{16}\.png\?exp=/, "the page gets a same-origin path");
   const refused = await upload(key, "notes.txt", new TextEncoder().encode("just some text, not media"));
   assert.equal(refused.status, 415, "the kind comes from the bytes, not the name");
   // A file over one 10 MB part goes up in two parts.
@@ -111,12 +112,12 @@ test("a reel goes from sign-in to a quote, an approval, scenes at the model and 
   const done = await call("POST", `/v1/reels/${reel.id}/scenes/1/poll`, key);
   const clipLink = done.body.reel.scenes[0].take.clip as string;
   assert.equal(done.body.reel.scenes[0].take.status, "succeeded");
-  const clip = await mf.dispatchFetch(clipLink);
+  const clip = await mf.dispatchFetch(new URL(clipLink, "http://localhost").href);
   assert.deepEqual(new Uint8Array(await clip.arrayBuffer()), CLIP, "the clip is served from R2 as delivered");
-  const part = await mf.dispatchFetch(clipLink, { headers: { range: "bytes=0-11" } });
+  const part = await mf.dispatchFetch(new URL(clipLink, "http://localhost").href, { headers: { range: "bytes=0-11" } });
   assert.deepEqual([part.status, part.headers.get("content-range")], [206, `bytes 0-11/${CLIP.length}`], "videos can seek");
-  assert.equal((await mf.dispatchFetch(clipLink.replace(/sig=[^&]+/, "sig=forged"))).status, 403);
-  assert.equal((await mf.dispatchFetch(clipLink.replace(".mp4?", ".wav?"))).status, 403, "the extension is part of what is signed");
+  assert.equal((await mf.dispatchFetch(new URL(clipLink, "http://localhost").href.replace(/sig=[^&]+/, "sig=forged"))).status, 403);
+  assert.equal((await mf.dispatchFetch(new URL(clipLink, "http://localhost").href.replace(".mp4?", ".wav?"))).status, 403, "the extension is part of what is signed");
 
   await call("POST", `/v1/reels/${reel.id}/scenes/2/poll`, key);
   const failed = await call("POST", `/v1/reels/${reel.id}/scenes/2/poll`, key);

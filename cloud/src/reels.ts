@@ -289,7 +289,8 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
   const linkOf = async (mediaId: string | null) => {
     if (!mediaId) return null;
     const media = await env.DB.prepare("SELECT id, ext FROM media WHERE id = ?").bind(mediaId).first<{ id: string; ext: string }>();
-    return media ? fileLink(env, origin, media) : null;
+    // Same-origin paths for the page (see mediaView).
+    return media ? fileLink(env, "", media) : null;
   };
   const scenes = await Promise.all(plan.scenes.map(async (scene, i) => {
     const take = takes.filter((t) => t.scene === i).at(-1);

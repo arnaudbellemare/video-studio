@@ -82,3 +82,10 @@ test("sign-in stays closed before launch", async () => {
     await closed.mf.dispose();
   }
 });
+
+test("paths outside the API are plain 404s, not sign-in errors", async () => {
+  for (const path of ["/favicon.ico", "/anything/files/x.png", "/v2/studio"]) {
+    const response = await w.mf.dispatchFetch(`http://localhost${path}`);
+    assert.equal(response.status, 404, path);
+  }
+});

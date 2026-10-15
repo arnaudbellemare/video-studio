@@ -160,10 +160,10 @@ test("R2 writes stop at the month's Class A limit instead of being billed", asyn
 test("R2 reads stop at the month's Class B limit", async () => {
   const { key, image } = await ready();
   const link = (await w.call("GET", "/v1/media", key)).body.media.find((m: { ref: string }) => m.ref === image).url as string;
-  assert.equal((await w.mf.dispatchFetch(link)).status, 200);
+  assert.equal((await w.mf.dispatchFetch(new URL(link, "http://localhost").href)).status, 200);
   const month = new Date().toISOString().slice(0, 7);
   await w.db.prepare("INSERT INTO r2_usage (month, class, ops) VALUES (?, 'B', 9000000) ON CONFLICT (month, class) DO UPDATE SET ops = 9000000").bind(month).run();
-  assert.equal((await w.mf.dispatchFetch(link)).status, 503);
+  assert.equal((await w.mf.dispatchFetch(new URL(link, "http://localhost").href)).status, 503);
   await w.db.prepare("DELETE FROM r2_usage").run();
 });
 
@@ -188,5 +188,5 @@ test("only real video containers are accepted, and bodies and ranges are checked
   const big = await w.call("POST", "/v1/reels/quote", key, undefined, JSON.stringify({ plan: { title: "x".repeat(70_000) } }), { "content-type": "application/json" });
   assert.equal(big.status, 413);
   const link = (await w.call("GET", "/v1/media", key)).body.media.find((m: { ref: string }) => m.ref === image).url as string;
-  assert.equal((await w.mf.dispatchFetch(link, { headers: { range: "bytes=500-10" } })).status, 416);
+  assert.equal((await w.mf.dispatchFetch(new URL(link, "http://localhost").href, { headers: { range: "bytes=500-10" } })).status, 416);
 });

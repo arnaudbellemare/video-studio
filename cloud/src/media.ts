@@ -201,7 +201,8 @@ export async function ownMedia(env: Env, key: Key, ref: string, kind?: MediaKind
 }
 
 export async function mediaView(env: Env, origin: string, row: Pick<MediaRow, "id" | "kind" | "ext" | "name" | "source" | "created_at">) {
-  return { id: row.id, ref: `media:${row.id}`, kind: row.kind, name: row.name, source: row.source, url: await fileLink(env, origin, row), createdAt: row.created_at };
+  // The page gets a same-origin path (it works under any host); only the video models get absolute links.
+  return { id: row.id, ref: `media:${row.id}`, kind: row.kind, name: row.name, source: row.source, url: await fileLink(env, "", row), createdAt: row.created_at };
 }
 
 export async function listMedia(env: Env, key: Key, origin: string, limit = 48) {

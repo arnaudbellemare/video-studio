@@ -8,3 +8,7 @@ native/studio-fframes/bin/
 cloud/node_modules/
 cloud/dist/
 cloud/.wrangler/
+cloud/.dev.vars*
+cloud/.env*
+cloud/public/app.js
+cloud/public/app.css
