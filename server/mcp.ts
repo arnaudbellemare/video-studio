@@ -37,6 +37,10 @@ export type Backend = {
   getReel(id: string): Promise<unknown>;
   getQa(id: string): Promise<unknown>;
   getSpend(id: string): Promise<unknown>;
+  planBoard(id: string): Promise<unknown>;
+  auditBoard(id: string, board: unknown): Promise<unknown>;
+  makeVertical(id: string): Promise<unknown>;
+  getPostingCopy(id: string): Promise<unknown>;
   runQa(id: string): Promise<unknown>;
   takeSheet(id: string, scene: number, take: number): Promise<{ url: string; sha256: string; jpegBase64: string }>;
   reviewTake(id: string, scene: number, take: number, review: unknown): Promise<unknown>;
@@ -300,6 +304,34 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     inputSchema: { reel_id: z.string() },
     annotations: { readOnlyHint: true },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getSpend(reel_id))));
+  // The music-video pipeline's tools, only when it is on (STUDIO_MV_PIPELINE=on). There is no publish tool.
+  if ((process.env.STUDIO_MV_PIPELINE ?? "").trim().toLowerCase() === "on") {
+    server.registerTool("plan_board", {
+      title: "Draft a reel's music-video board",
+      description: "Free. One shot per scene on the reel's clock (time, sung words, kind, picture, framing, action), drafted from the planned reel, with its audit (shots tile the reel, cuts on the beat, sung shots have their words, clip lengths, no repeated picture back to back, nothing TODO) and how much of each sung scene keeps its lips on the song, with cover proposals.",
+      inputSchema: { reel_id: z.string() },
+      annotations: { readOnlyHint: true },
+    }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.planBoard(reel_id))));
+    server.registerTool("audit_board", {
+      title: "Audit an edited board",
+      description: "Free. Runs the board audit on shots you edited (the shape plan_board returns). `banned`: treatments that must not appear in any shot.",
+      inputSchema: { reel_id: z.string(), shots: z.array(z.record(z.string(), z.unknown())), banned: z.array(z.string()).optional() },
+      annotations: { readOnlyHint: true },
+    }, guard(async ({ reel_id, shots, banned }: { reel_id: string; shots: unknown[]; banned?: string[] }) => json(await backend.auditBoard(reel_id, { shots, ...(banned ? { banned } : {}) }))));
+    server.registerTool("make_vertical", {
+      title: "Make the vertical cut",
+      description: "Free (nothing is generated). Lays a finished reel out again at 1080x1920 (the whole picture over a blurred fill, never cropped), at most 60 s, with BT.709 tags; returns its link, loudness and hook checks, and the AI-content label to use when posting.",
+      inputSchema: { reel_id: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.makeVertical(reel_id))));
+    server.registerTool("get_posting_copy", {
+      title: "Draft posting copy",
+      description: "Free. A draft of the post's text (title, premise and the 'Made with AI' line naming the tools) for the user to edit and post themselves. Never posts anything.",
+      inputSchema: { reel_id: z.string() },
+      annotations: { readOnlyHint: true },
+    }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getPostingCopy(reel_id))));
+  }
+
   server.registerTool("run_qa", {
     title: "Run QA on a reel again",
     description: "Re-runs the QA gates on a finished reel's current cut and returns the report. Free; nothing is generated.",

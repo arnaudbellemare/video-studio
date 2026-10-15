@@ -1132,6 +1132,25 @@ export class Studio {
     return asStudioError(() => this.slop.estimate(key, id));
   }
 
+  /** Music-video pipeline (STUDIO_MV_PIPELINE=on): the drafted board with its audit and sung coverage. Free. */
+  slopBoard(key: ApiKey, id: string) {
+    return asStudioErrorAsync(() => this.slop.board(key, id));
+  }
+
+  slopAuditBoard(key: ApiKey, id: string, body: unknown) {
+    return asStudioErrorAsync(() => this.slop.auditBoard(key, id, body));
+  }
+
+  /** The vertical cut (1080x1920, laid out again, at most 60 s) with its checks and AI label. Free. */
+  slopVertical(key: ApiKey, id: string) {
+    return asStudioErrorAsync(() => this.slop.vertical(key, id));
+  }
+
+  /** Draft posting copy with the AI line; never posted. */
+  slopPostingCopy(key: ApiKey, id: string) {
+    return asStudioError(() => this.slop.postingCopy(key, id));
+  }
+
   slopQa(key: ApiKey, id: string) {
     return asStudioError(() => this.slop.qaReport(key, id));
   }

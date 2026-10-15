@@ -142,6 +142,10 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     getReel: async (id) => studio.slopJob(key, id),
     getQa: async (id) => studio.slopQa(key, id),
     getSpend: async (id) => studio.slopSpend(key, id),
+    planBoard: async (id) => studio.slopBoard(key, id),
+    auditBoard: async (id, board) => studio.slopAuditBoard(key, id, board),
+    makeVertical: async (id) => studio.slopVertical(key, id),
+    getPostingCopy: async (id) => studio.slopPostingCopy(key, id),
     runQa: async (id) => studio.slopRunQa(key, id),
     takeSheet: async (id, scene, take) => studio.slopTakeSheetImage(key, id, scene, take),
     reviewTake: async (id, scene, take, review) => studio.slopReviewTake(key, id, scene, take, review),
@@ -388,6 +392,10 @@ export function createHandler(studio: Studio) {
       if (method === "GET" && parts[1] === "slop" && parts.length === 3) return send(res, 200, studio.slopJob(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "costs" && parts.length === 4) return send(res, 200, studio.slopCosts(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "spend" && parts.length === 4) return send(res, 200, studio.slopSpend(key, parts[2]));
+      if (method === "GET" && parts[1] === "slop" && parts[3] === "board" && parts.length === 4) return send(res, 200, await studio.slopBoard(key, parts[2]));
+      if (method === "POST" && parts[1] === "slop" && parts[3] === "board" && parts[4] === "audit" && parts.length === 5) return send(res, 200, await studio.slopAuditBoard(key, parts[2], await readJson(req)));
+      if (method === "POST" && parts[1] === "slop" && parts[3] === "vertical" && parts.length === 4) return send(res, 200, await studio.slopVertical(key, parts[2]));
+      if (method === "GET" && parts[1] === "slop" && parts[3] === "copy" && parts.length === 4) return send(res, 200, studio.slopPostingCopy(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "estimate" && parts.length === 4) return send(res, 200, studio.slopEstimate(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "qa" && parts.length === 4) return send(res, 200, studio.slopQa(key, parts[2]));
       if (method === "POST" && parts[1] === "slop" && parts[3] === "qa" && parts[4] === "run" && parts.length === 5) return send(res, 200, await studio.slopRunQa(key, parts[2]));

@@ -635,3 +635,21 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   so `[claudia]` rows are lessons this spec credits to Claudia, rewritten; the rest are failures seen in this repo.
   Rows whose fix had no code or test to point at (a DNS cache flush, a process slip) were left out by the doc's own
   rule; one open limit (E4) is marked "Open:".
+- 2026-10-15 (M5) Node only, behind `STUDIO_MV_PIPELINE=on` (routes answer 404 `not_enabled` otherwise; the four MCP
+  tools `plan_board`, `audit_board`, `make_vertical`, `get_posting_copy` register only when it is on, so the default
+  tool list is unchanged). No publish tool; posting copy is a draft only and no network call is made for labels or
+  copy (tested with `fetch` stubbed to throw).
+- 2026-10-15 (M5) Board audit gates adapted to slopacc: `clip_windows` uses 5-8 s sung and 5-10 s motion (slopacc's
+  clips are 5-10 s); `plates_unique` fails only when two shots in a row use the same picture (most slop reels reuse
+  one or two pictures by design, so whole-board uniqueness would always fail); `banned` checks a caller-given list
+  (none by default; Claudia's list was not available); a drafted shot's framing comes from framing words in its prompt,
+  else TODO (the `todo` gate then fails until it is filled). The board is drafted on request, not stored.
+- 2026-10-15 (M5) The master target is the one `masterVideo` already applies (-14 LUFS, -1 dBTP), not a new guess.
+  Found while testing: on a peaky drum loop the master lands near -16 LUFS because the true-peak ceiling binds first
+  (`docs/failures.md` H4, open); the vertical's loudness check reports the measured value truthfully.
+- 2026-10-15 (M5) The vertical cut is made by laying the whole picture over a blurred copy of itself at 1080x1920
+  (never cropping the content), up to 60 s from the reel's start, with BT.709 tags; a test checks the frame's top is
+  the smooth fill and its middle the sharp picture (a crop reads the same top and middle). It does not re-render
+  through the templates' 9:16 variants: slop reels are generated clips, not template scenes. The caption safe-zone
+  check is a pure function; Node reels burn in no captions, so the vertical reports it as not applicable. The
+  optional burned-in AI chip is not built; the label is metadata plus a checklist.

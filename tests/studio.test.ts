@@ -16,6 +16,8 @@ import { openDb } from "../server/db.ts";
 import type { ChatModel } from "../server/chat.ts";
 import { Studio } from "../server/service.ts";
 import { createKey } from "../server/keys.ts";
+import { probe } from "../pipeline/qa/probe.ts";
+import { measureLoudness } from "../pipeline/sound.ts";
 import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
 import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -1220,6 +1222,68 @@ test("every paid call is in the spend ledger: listed price before, the provider'
     assert.equal(forbidden.status, 403, "customers never see the studio's costs");
   } finally {
     provider.prices = listed;
+  }
+});
+
+test("the music-video pipeline drafts and audits a board, lays out a vertical cut and drafts the post, only when on", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const dog = await upload(key, path.join(fixtures, "dog.png"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Board", aspect: "16:9", song: beat.ref, scenes: [{ image: cat.ref, prompt: "wide shot of the cat on a rooftop", seconds: 6 }, { image: dog.ref, prompt: "close-up of the dog", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  assert.equal((await waitForJob(key, job.id)).status, "succeeded");
+  const off = await api(key, "GET", `/v1/slop/${job.id}/board`);
+  assert.deepEqual([off.status, ((await off.json()) as { error: { code: string } }).error.code], [404, "not_enabled"], "off by default");
+  process.env.STUDIO_MV_PIPELINE = "on";
+  try {
+    type Audit = { pass: boolean; gates: { id: string; status: string }[] };
+    const board = (await (await api(key, "GET", `/v1/slop/${job.id}/board`)).json()) as { shots: { id: string; t0: number; t1: number; framing: string }[]; audit: Audit };
+    assert.deepEqual(board.shots.map((s) => [s.id, s.t0, s.framing]), [["s1", 0, "wide shot"], ["s2", board.shots[0].t1, "close-up"]]);
+    assert.deepEqual(board.audit.gates.filter((g) => ["tile", "cuts", "todo"].includes(g.id)).map((g) => [g.id, g.status]), [["tile", "pass"], ["cuts", "pass"], ["todo", "pass"]], "the drafted board tiles the reel and cuts on the beat");
+    const edited = { shots: board.shots.map((s, i) => (i === 1 ? { ...s, t0: s.t0 - 0.3 } : s)) };
+    const audited = (await (await api(key, "POST", `/v1/slop/${job.id}/board/audit`, edited)).json()) as { audit: Audit };
+    assert.equal(audited.audit.gates.find((g) => g.id === "tile")?.status, "fail", "an edited board that overlaps is caught");
+    assert.equal((await api(key, "POST", `/v1/slop/${job.id}/board/audit`, { shots: [] })).status, 400);
+
+    const vertical = await api(key, "POST", `/v1/slop/${job.id}/vertical`);
+    assert.equal(vertical.status, 200, await vertical.clone().text());
+    const made = (await vertical.json()) as { video: string; seconds: number; checks: { loudness: { pass: boolean; reason: string | null; measured: { I: number; TP: number } | null } }; aiDisclosure: { required: boolean; tools: string[] } };
+    const file = path.join(dataDir, "slop", job.id, "vertical.mp4");
+    const info = await probe(file);
+    const v = info.streams.find((x) => x.codec_type === "video");
+    assert.deepEqual([v?.width, v?.height, v?.color_primaries, v?.color_transfer, v?.color_space, v?.color_range], [1080, 1920, "bt709", "bt709", "bt709", "tv"], "1080x1920, tagged BT.709");
+    assert.ok(info.streams.some((x) => x.codec_type === "audio"), "the song comes with it");
+    // Laid out, not cropped: the 16:9 picture sits whole in a band across the middle over a blurred fill, so the top
+    // of the frame is smooth and the middle is sharp (a crop would be sharp everywhere).
+    const grey = await new Promise<Buffer>((resolve, reject) => {
+      const child = spawn(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", "1", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"]);
+      const chunks: Buffer[] = [];
+      child.stdout.on("data", (c: Buffer) => chunks.push(c));
+      child.on("error", reject);
+      child.on("close", () => resolve(Buffer.concat(chunks)));
+    });
+    const edges = (y0: number, y1: number) => {
+      let sum = 0, n = 0;
+      for (let y = y0; y < y1; y += 4) for (let x = 1; x < 1080; x += 1) { sum += Math.abs(grey[y * 1080 + x] - grey[y * 1080 + x - 1]); n += 1; }
+      return sum / n;
+    };
+    const [top, middle] = [edges(40, 400), edges(760, 1160)];
+    assert.ok(middle > top * 2, `the picture is whole in the middle over a blurred fill (edges top ${top.toFixed(2)}, middle ${middle.toFixed(2)})`);
+    assert.equal((await fetch(made.video)).status, 200, "its link plays");
+    // The vertical keeps the reel's master; the check reports that master's loudness truthfully (this peaky test loop
+    // masters to about -16 LUFS: its true peak reaches the ceiling first; see docs/failures.md H4).
+    const master = await measureLoudness(path.join(dataDir, "slop", job.id, "video.mp4"));
+    const heard = made.checks.loudness.measured;
+    assert.ok(master && heard && Math.abs(heard.I - master.I) < 0.5, `the vertical keeps the master's loudness (${JSON.stringify({ master, heard })})`);
+    assert.equal(made.checks.loudness.pass, Math.abs(heard.I + 14) <= 1 && heard.TP <= -0.9, "the verdict follows the measurement");
+    assert.deepEqual([made.aiDisclosure.required, made.aiDisclosure.tools], [true, ["I2v (fake)"]]);
+    const copy = ((await (await api(key, "GET", `/v1/slop/${job.id}/copy`)).json()) as { copy: { text: string; draft: boolean } }).copy;
+    assert.match(copy.text, /^Board\n\nwide shot of the cat on a rooftop\n\nMade with AI: I2v \(fake\)\.$/);
+    assert.equal(copy.draft, true);
+  } finally {
+    delete process.env.STUDIO_MV_PIPELINE;
   }
 });
 

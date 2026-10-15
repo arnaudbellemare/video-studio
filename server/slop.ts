@@ -15,6 +15,13 @@ import { classifyDecline, CUTAWAY_CHANGE, type DeclineKind, LADDER_STEPS, isDecl
 import { ladderAuto } from "./moderation.ts";
 import { drifted, recastCostUsd, sceneCostUsd, spendKind } from "../pipeline/spend-core.ts";
 import { ensureSpend, nextRequestId, recordCall, settleCall, spendOf } from "./spend.ts";
+import { auditBoard, type BoardShot, draftBoard } from "../pipeline/mv/board.ts";
+import { proposeCovers, sungCoverage } from "../pipeline/mv/coverage.ts";
+import { aiDisclosure } from "../pipeline/mv/labels.ts";
+import { postingCopy } from "../pipeline/mv/copy.ts";
+import { hookWindow, loudnessVerdict } from "../pipeline/mv/master.ts";
+import { makeVertical } from "../pipeline/mv/vertical.ts";
+import { measureLoudness } from "../pipeline/sound.ts";
 import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -258,6 +265,17 @@ const redoSchema = z.object({
   lipSync: z.boolean().optional(),
 }).strict();
 
+const boardSchema = z.object({
+  shots: z.array(z.object({
+    id: z.string().trim().min(1).max(20),
+    t0: z.number().min(0).max(3600), t1: z.number().min(0).max(3600), seconds: z.number().min(0).max(60),
+    line: z.string().max(300).nullable(), kind: z.enum(["sung", "motion", "still"]),
+    plate: z.string().max(80).nullable(), plates: z.array(z.string().max(80)).max(12),
+    framing: z.string().max(200), action: z.string().max(600), devices: z.array(z.string().max(80)).max(12),
+  }).strict()).min(1).max(MAX_SCENES),
+  banned: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+}).strict();
+
 const recoverSchema = z.object({
   step: z.enum(LADDER_STEPS as unknown as [LadderStep, ...LadderStep[]]),
   credits: z.number().int(),
@@ -359,6 +377,86 @@ export class SlopJobs {
     const each = plan.scenes.map((scene) => plan.recast ? recastCostUsd(scene.seconds, plan.recast.resolution, plan.recast.lipFix, prices) : sceneCostUsd(scene, Boolean(scene.lipSync), prices));
     const usd = each.every((x) => x !== null) ? Math.round(each.reduce((a: number, b) => a + (b as number), 0) * 10000) / 10000 : null;
     return { reel: id, estimate: { usd, credits: job.credits, scenesUsd: each, priceSource: prices ? `${this.deps.provider?.name} listed prices` : null, pricedAt: now() } };
+  }
+
+  /* ---------------- music-video pipeline (STUDIO_MV_PIPELINE=on) ---------------- */
+
+  private mvReel(key: ApiKey, id: string) {
+    if ((process.env.STUDIO_MV_PIPELINE ?? "").trim().toLowerCase() !== "on") throw new SlopError(404, "not_enabled", "the music-video pipeline is off on this studio (STUDIO_MV_PIPELINE=on turns it on)");
+    const row = this.row(key, id);
+    const plan = JSON.parse(String(row.plan_json)) as SlopPlan;
+    const cut = row.cut_json ? (JSON.parse(String(row.cut_json)) as CutPlan) : null;
+    return { row, plan, cut };
+  }
+
+  /** The song's beats on the reel's clock (null without a song or a grid). */
+  private async reelBeats(plan: SlopPlan, keyId: string, songStart: number, total: number): Promise<number[] | null> {
+    if (!plan.song) return null;
+    const song = resolveMedia(this.deps.db, this.deps.dataDir, keyId, plan.song);
+    const grid = song ? await analyzeBeats(song).catch(() => null) : null;
+    return grid ? grid.beats.map((b) => Math.round((b - songStart) * 1000) / 1000).filter((b) => b >= -0.001 && b <= total + 0.001) : null;
+  }
+
+  /** A board drafted from a planned reel, with its audit and the sung scenes' coverage. Free. */
+  async board(key: ApiKey, id: string) {
+    const { row, plan, cut } = this.mvReel(key, id);
+    if (!cut) throw new SlopError(409, "not_ready", `reel ${id} is not planned on its song yet`);
+    const cast = Object.fromEntries((plan.cast ?? []).map((c) => [c.name.toLowerCase(), c.image]));
+    const shots = draftBoard(plan.scenes, cut.lengths, this.sceneLines(plan, row), cast);
+    const total = cut.lengths.reduce((a, b) => a + b, 0);
+    const audit = auditBoard(shots, { beats: await this.reelBeats(plan, String(row.key_id), cut.songStart, total) });
+    const sung = (this.deps.db.prepare("SELECT scene, sync_cut_at FROM slop_takes WHERE job_id = ? AND selected = 1 ORDER BY scene").all(id) as { scene: number; sync_cut_at: number | null }[])
+      .filter((t) => plan.scenes[Number(t.scene)]?.lipSync)
+      .map((t) => ({ scene: Number(t.scene), seconds: cut.lengths[Number(t.scene)], cutAt: t.sync_cut_at == null ? null : Number(t.sync_cut_at) }));
+    return { reel: id, shots, audit, coverage: sungCoverage(sung), covers: proposeCovers(sung) };
+  }
+
+  /** Audits a board the person (or their agent) edited. Free. */
+  async auditBoard(key: ApiKey, id: string, input: unknown) {
+    const { row, plan, cut } = this.mvReel(key, id);
+    const parsed = boardSchema.safeParse(input ?? {});
+    if (!parsed.success) throw new SlopError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "board"}: ${i.message}`).join("; "));
+    const shots = parsed.data.shots as BoardShot[];
+    const total = Math.max(0, ...shots.map((s) => s.t1));
+    const beats = cut ? await this.reelBeats(plan, String(row.key_id), cut.songStart, total) : null;
+    return { reel: id, audit: auditBoard(shots, { beats, banned: parsed.data.banned }) };
+  }
+
+  /** The tools that made a reel, for its AI label: the models its paid calls ran on, or the studio's own. */
+  private reelTools(id: string) {
+    const used = this.deps.db.prepare("SELECT DISTINCT provider, model FROM spend_ledger WHERE job_id = ? AND status = 'succeeded'").all(id) as { provider: string; model: string }[];
+    return used.length ? used : this.deps.provider ? [{ provider: this.deps.provider.name, model: this.deps.provider.model }] : [];
+  }
+
+  /**
+   * The vertical cut of a finished reel (1080x1920, the picture laid out again over a blurred fill, at most 60 s) and
+   * its checks: loudness, the hook window, the AI label. Free: nothing is generated.
+   */
+  async vertical(key: ApiKey, id: string) {
+    const { row, plan } = this.mvReel(key, id);
+    if (row.status !== "succeeded") throw new SlopError(409, "not_ready", `reel ${id} is ${row.status}`);
+    const dir = this.jobDir(id);
+    const total = Number(row.seconds ?? plan.scenes.reduce((a, s) => a + s.seconds, 0));
+    const window = hookWindow(total);
+    const next = path.join(dir, "vertical.next.mp4");
+    await makeVertical(path.join(dir, "video.mp4"), next, window);
+    renameSync(next, path.join(dir, "vertical.mp4"));
+    const measured = plan.song ? await measureLoudness(path.join(dir, "vertical.mp4")) : null;
+    const loudness = plan.song ? { ...loudnessVerdict(measured), measured } : { pass: true, reason: null, measured: null };
+    return {
+      reel: id,
+      video: this.deps.signedUrl("slop", `${id}.vertical`),
+      width: 1080, height: 1920, seconds: window.seconds,
+      checks: { loudness, hook: window.short ? { pass: false, reason: `the reel is ${total} s; a hook is 15-60 s` } : { pass: true, reason: null }, captions: { pass: true, reason: null, note: "this reel burns in no captions" } },
+      aiDisclosure: aiDisclosure(this.reelTools(id)),
+    };
+  }
+
+  /** A draft of the post's text (title, premise, the AI line) for the person to edit and post themselves. Never posted. */
+  postingCopy(key: ApiKey, id: string) {
+    const { plan } = this.mvReel(key, id);
+    const disclosure = aiDisclosure(this.reelTools(id));
+    return { reel: id, copy: postingCopy({ title: plan.title, firstPrompt: plan.scenes[0]?.prompt ?? null }, disclosure), aiDisclosure: disclosure };
   }
 
   /** Each scene's share of the approved quote (the frozen per-scene prices, or the total split by seconds for older reels). */
@@ -633,7 +731,7 @@ export class SlopJobs {
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
     // Links handed to models end in the file's own extension (providers check it); page links have none.
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|sheet-\d{1,2}-\d{1,3}|still-\d{1,2}|audio-\d{1,2}(?:-bed)?|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|vertical|source|poster|sheet-\d{1,2}-\d{1,3}|still-\d{1,2}|audio-\d{1,2}(?:-bed)?|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
     if (!m) return null;
     const [, job, part, ext] = m;
     if (ext && ext !== `.${partExtension(part)}`) return null;
@@ -1255,7 +1353,7 @@ async function trimVideo(input: string, start: number, seconds: number, output: 
 
 /** The file type behind a job file's link name. */
 export function partExtension(part: string): "mp4" | "wav" | "jpg" {
-  return part.startsWith("audio-") ? "wav" : part === "video" || part === "cut" || part === "source" || part.startsWith("recast-piece-") ? "mp4" : "jpg";
+  return part.startsWith("audio-") ? "wav" : part === "video" || part === "cut" || part === "vertical" || part === "source" || part.startsWith("recast-piece-") ? "mp4" : "jpg";
 }
 
 /** Take 1 keeps the clip name the reel was first made with; later takes are numbered. */

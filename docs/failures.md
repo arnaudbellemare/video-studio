@@ -60,6 +60,7 @@ rewritten here as the port spec (`docs/slopacc-claudia-port.md`) states it; Clau
 |----|---------|-------|-----|-----|--------|
 | H1 | Node reels fail `master_tags` | The Node encoders write no BT.709 primaries or transfer | Visible in warn mode; browser exports pass (Mediabunny tags BT.709/tv) | pipeline/qa/tags.ts; docs/slopacc-claudia-port.md | [slopacc] |
 | H2 | A test strobe clip would not build | Commas in a lavfi `geq` expression split the filter graph, and its time variable is `T`, not `t` | Comma-free formulas with `T` | tests/qa.test.ts | [slopacc] |
+| H4 | A reel's master measured -16 LUFS against a -14 target | On peaky material the true-peak ceiling binds before the gain reaches the target | Open: the vertical's loudness check reports it truthfully; the mastering itself is unchanged | pipeline/sound.ts; pipeline/mv/master.ts; tests/studio.test.ts | [slopacc] |
 | H3 | A strobe was not counted as a flash | No photosensitivity check on the cut | Flash counter (96×54 luma, opposing transitions, at most 3 a second) on Node and in the browser export | pipeline/qa/flash-core.ts; cloud/web/export.ts | [claudia] |
 
 ## J. Review
