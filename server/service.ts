@@ -1114,6 +1114,14 @@ export class Studio {
     return asStudioError(() => this.slop.costs(key, id));
   }
 
+  slopQa(key: ApiKey, id: string) {
+    return asStudioError(() => this.slop.qaReport(key, id));
+  }
+
+  async slopRunQa(key: ApiKey, id: string) {
+    return asStudioErrorAsync(() => this.slop.rerunQa(key, id));
+  }
+
   slopJob(key: ApiKey, id: string) {
     return asStudioError(() => ({ job: this.slop.get(key, id) }));
   }

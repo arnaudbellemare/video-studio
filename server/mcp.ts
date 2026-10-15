@@ -35,6 +35,8 @@ export type Backend = {
   quoteReel(plan: unknown): Promise<unknown>;
   approveReel(id: string, credits: number): Promise<unknown>;
   getReel(id: string): Promise<unknown>;
+  getQa(id: string): Promise<unknown>;
+  runQa(id: string): Promise<unknown>;
   listReels(): Promise<unknown>;
   redoScene(id: string, scene: number, request: unknown): Promise<unknown>;
   selectTake(id: string, scene: number, take: number): Promise<unknown>;
@@ -278,10 +280,21 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
 
   server.registerTool("get_reel", {
     title: "Get a reel",
-    description: "Status, stage and progress of a reel; once succeeded, its video and poster links, the tempo it was cut to, and each scene's takes (which one is in the video, and what a redo costs).",
+    description: "Status, stage and progress of a reel; once succeeded, its video and poster links, the tempo it was cut to, each scene's takes (which one is in the video, and what a redo costs), and its QA summary (qa.pass, qa.failing).",
     inputSchema: { reel_id: z.string() },
     annotations: { readOnlyHint: true },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getReel(reel_id))));
+  server.registerTool("get_qa", {
+    title: "Get a reel's QA report",
+    description: "The measured QA gates of a reel's newest cut: cuts on the beat, flashes per second (photosensitivity), and master tags (colour, frame count, sound). Each gate passes or fails with a reason and the offending times; a gate that could not run is a fail.",
+    inputSchema: { reel_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getQa(reel_id))));
+  server.registerTool("run_qa", {
+    title: "Run QA on a reel again",
+    description: "Re-runs the QA gates on a finished reel's current cut and returns the report. Free; nothing is generated.",
+    inputSchema: { reel_id: z.string() },
+  }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.runQa(reel_id))));
 
   server.registerTool("list_reels", {
     title: "List reels",

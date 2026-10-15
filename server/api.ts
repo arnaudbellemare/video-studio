@@ -140,6 +140,8 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     quoteReel: async (plan) => studio.slopQuote(key, plan),
     approveReel: async (id, credits) => studio.slopApprove(key, id, credits),
     getReel: async (id) => studio.slopJob(key, id),
+    getQa: async (id) => studio.slopQa(key, id),
+    runQa: async (id) => studio.slopRunQa(key, id),
     listReels: async () => studio.listReels(key),
     redoScene: async (id, scene, request) => studio.slopRedo(key, id, scene, request),
     selectTake: async (id, scene, take) => studio.slopSelect(key, id, scene, take),
@@ -381,6 +383,8 @@ export function createHandler(studio: Studio) {
       if (method === "GET" && parts[1] === "slop" && parts.length === 2) return send(res, 200, studio.listReels(key));
       if (method === "GET" && parts[1] === "slop" && parts.length === 3) return send(res, 200, studio.slopJob(key, parts[2]));
       if (method === "GET" && parts[1] === "slop" && parts[3] === "costs" && parts.length === 4) return send(res, 200, studio.slopCosts(key, parts[2]));
+      if (method === "GET" && parts[1] === "slop" && parts[3] === "qa" && parts.length === 4) return send(res, 200, studio.slopQa(key, parts[2]));
+      if (method === "POST" && parts[1] === "slop" && parts[3] === "qa" && parts[4] === "run" && parts.length === 5) return send(res, 200, await studio.slopRunQa(key, parts[2]));
       if (method === "POST" && parts[1] === "slop" && parts[3] === "scenes" && /^\d{1,2}$/.test(parts[4] ?? "") && parts.length === 6) {
         const scene = Number(parts[4]);
         if (parts[5] === "redo") return send(res, 202, studio.slopRedo(key, parts[2], scene, await readJson(req)));

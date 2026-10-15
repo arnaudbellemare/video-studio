@@ -8,6 +8,8 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
+import { ensureQa, latestQa, qaMode, qaSummary, runQa, saveQa } from "./qa.ts";
+import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
@@ -80,6 +82,8 @@ export type SlopJob = {
   recast: { video: string; start: number; seconds: number; people: { name: string; image: string; imageUrl: string }[]; resolution: RecastResolution; lipFix: boolean; sound: RecastSpec["sound"] } | null;
   /** The reel's style, when it has one. */
   style: { id: string; name: string } | null;
+  /** The newest cut's QA: whether it passed and which gates failed (null before the first cut is checked). */
+  qa: { pass: boolean; failing: GateId[]; revision: number } | null;
 };
 
 export class SlopError extends Error {
@@ -219,6 +223,7 @@ export class SlopJobs {
   constructor(deps: SlopDeps) {
     this.deps = deps;
     ensureSlop(deps.db);
+    ensureQa(deps.db);
     // Jobs interrupted by a restart go back to the queue; finished clips on disk are kept.
     deps.db.prepare("UPDATE slop_jobs SET status = 'queued', stage = NULL, started_at = NULL WHERE status = 'running'").run();
     deps.db.prepare("UPDATE slop_takes SET status = 'queued' WHERE status = 'running'").run();
@@ -573,6 +578,7 @@ export class SlopJobs {
       revision,
       busy: Boolean(Number(r.recut)) || scenes.some((s) => s.busy),
       style: plan.style ? { id: plan.style, name: (this.deps.styles ?? []).find((s) => s.id === plan.style)?.name ?? plan.style } : null,
+      qa: qaSummary(latestQa(this.deps.db, id)),
       recast: plan.recast ? {
         video: plan.recast.video, start: plan.recast.start, seconds: plan.scenes[0].seconds, resolution: plan.recast.resolution, lipFix: plan.recast.lipFix, sound: plan.recast.sound,
         people: plan.recast.people.map((p) => ({ ...p, imageUrl: this.deps.signedUrl("media", (MEDIA_REF.exec(p.image) as RegExpExecArray)[1]) })),
@@ -800,7 +806,39 @@ export class SlopJobs {
     // The silent cut for Takeframe is remade from the new video on the next hand-off.
     rmSync(path.join(dir, "cut.mp4"), { force: true });
     this.deps.db.prepare("UPDATE slop_jobs SET seconds = ?, revision = revision + 1, recut = 0 WHERE id = ?").run(seconds, id);
+    await this.recordQa(id, path.join(dir, "video.mp4"), cut, song);
     return seconds;
+  }
+
+  /**
+   * QA for the cut just made (STUDIO_QA_ENFORCE "warn" by default: recorded, never blocking). A QA problem is
+   * written into the report as failing gates; it never fails the reel itself.
+   */
+  private async recordQa(id: string, video: string, cut: CutPlan, song: string | null): Promise<QaReport | null> {
+    if (qaMode() === "off") return null;
+    const row = this.deps.db.prepare("SELECT revision FROM slop_jobs WHERE id = ?").get(id) as { revision: number } | undefined;
+    // Scene changes on the song's clock: after each scene but the last.
+    const cuts = song ? cut.lengths.slice(0, -1).map((_, i) => cut.songStart + cut.lengths.slice(0, i + 1).reduce((a, b) => a + b, 0)) : null;
+    const beats = song ? ((await analyzeBeats(song).catch(() => null))?.beats ?? null) : null;
+    const qa = await runQa({ jobId: id, revision: Number(row?.revision ?? 0), video, cuts, beats });
+    saveQa(this.deps.db, qa);
+    return qa;
+  }
+
+  /** The newest QA report of one of the key's reels (null before its first cut). */
+  qaReport(key: ApiKey, id: string): { qa: QaReport | null; mode: string } {
+    this.row(key, id);
+    return { qa: latestQa(this.deps.db, id), mode: qaMode() };
+  }
+
+  /** Runs QA again on a finished reel's current cut. */
+  async rerunQa(key: ApiKey, id: string): Promise<{ qa: QaReport | null; mode: string }> {
+    const job = this.row(key, id);
+    if (job.status !== "succeeded") throw new SlopError(409, "not_finished", `reel ${id} has no finished cut yet`);
+    const plan = JSON.parse(String(job.plan_json)) as SlopPlan;
+    const song = plan.song ? resolveMedia(this.deps.db, this.deps.dataDir, String(job.key_id), plan.song) : null;
+    const cut = job.cut_json ? (JSON.parse(String(job.cut_json)) as CutPlan) : { songStart: 0, lengths: plan.scenes.map((s) => s.seconds), snapped: false };
+    return { qa: await this.recordQa(id, path.join(this.jobDir(id), "video.mp4"), cut, song), mode: qaMode() };
   }
 
   private async runJob(job: Record<string, unknown>): Promise<void> {

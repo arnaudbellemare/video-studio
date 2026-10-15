@@ -366,6 +366,36 @@ test("with a beat in the song, each scene ends on a bar line and the song starts
   assert.equal((await snapshot(key)).credits.balance, 1000 - 300, "trimming to the bar is not refunded: the seconds were generated");
 });
 
+test("every new cut gets a QA report: cuts on the beat, flashes, master tags; a failing gate only warns", async () => {
+  const { key, accountId } = await newAccount();
+  const stranger = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Checked", aspect: "16:9", song: beat.ref, scenes: [{ image: cat.ref, prompt: "the cat nods", seconds: 6 }, { image: cat.ref, prompt: "the cat bows", seconds: 6 }] } })).json()) as { job: { id: string; credits: number } };
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", "QA warns; it never fails the reel");
+  type Gate = { id: string; status: string; reason: string | null };
+  const read = await api(key, "GET", `/v1/slop/${job.id}/qa`);
+  assert.equal(read.status, 200);
+  const { qa, mode } = (await read.json()) as { qa: { revision: number; pass: boolean; gates: Gate[] }; mode: string };
+  const view = (await (await api(key, "GET", `/v1/slop/${job.id}`)).json()) as { job: { revision: number; qa: { pass: boolean; failing: string[]; revision: number } } };
+  assert.equal(mode, "warn");
+  assert.equal(qa.revision, view.job.revision, "the report is for the cut that was just made");
+  assert.deepEqual(qa.gates.map((g) => g.id), ["cuts_on_beat", "flash", "master_tags"]);
+  const gate = (id: string) => qa.gates.find((g) => g.id === id) as Gate;
+  assert.equal(gate("cuts_on_beat").status, "pass", gate("cuts_on_beat").reason ?? "");
+  assert.equal(gate("flash").status, "pass", gate("flash").reason ?? "");
+  // The encoder does not tag BT.709 yet, so the master gate fails and says why (the reel still plays).
+  assert.equal(gate("master_tags").status, "fail");
+  assert.match(gate("master_tags").reason ?? "", /colour primaries is not set/);
+  assert.deepEqual([view.job.qa.pass, view.job.qa.failing], [false, ["master_tags"]]);
+  assert.equal((await api(stranger.key, "GET", `/v1/slop/${job.id}/qa`)).status, 404, "another key cannot read it");
+  const again = (await (await api(key, "POST", `/v1/slop/${job.id}/qa/run`, {})).json()) as { qa: { revision: number; gates: Gate[] } };
+  assert.deepEqual([again.qa.revision, again.qa.gates.length], [qa.revision, 3], "a re-run checks the same cut");
+});
+
 test("a lip-synced scene performs exactly the part of the song it plays over", async () => {
   const { key, accountId } = await newAccount();
   await payForCredit(accountId, 1000);

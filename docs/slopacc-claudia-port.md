@@ -521,3 +521,9 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   transfer unset in this ffmpeg build). Encoders are not changed in M1.1 (spec §6: no template render changes).
 - 2026-10-15 (M1.1) The frame-count check reads `nb_frames` with `-count_frames` and compares it to
   round(video duration x fps) with tolerance 0 frames.
+- 2026-10-15 (M1.2) A reel without a song leaves `cuts_on_beat` out of its report (not applicable), while a song
+  with no steady pulse keeps the gate and fails it (cannot run = fail). QA runs inside `cutReel` right after the
+  revision bump, so it is covered by the job queue's `whenIdle()` seam; a QA error is written as failing gates and
+  never fails the reel. `run_qa` re-checks the current cut (409 before the first cut).
+- 2026-10-15 (M1.2) With today's encoders every Node reel's `master_tags` gate fails (no BT.709 primaries/transfer);
+  in `warn` mode this is visible in `qa.failing` and changes nothing else.
