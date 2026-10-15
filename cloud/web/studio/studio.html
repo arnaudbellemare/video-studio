@@ -380,6 +380,58 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .wordsbox { max-height: 60vh; overflow: auto; display: grid; gap: 6px; padding: 12px; }
 .wordsbox textarea { font: inherit; font-size: 13px; width: 100%; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
 .wordsbox .t { font-size: 11px; color: var(--muted); }
+/* cast & references (after Runway and Melius) */
+#card-refs .card-body { position: relative; }
+#card-refs .card-body.filedrop { outline: 2px dashed var(--blue); outline-offset: 4px; border-radius: 10px; }
+.rtop { display: flex; gap: 10px; align-items: center; }
+.addtile { width: 64px; height: 64px; flex: none; border-radius: 12px; border: 1.5px dashed var(--line-2); background: var(--surface-2); color: var(--muted); display: grid; place-items: center; align-content: center; gap: 0; font-size: 11px; }
+.addtile span:first-child { font-size: 22px; line-height: 1; }
+.addtile[aria-expanded="true"] { border-color: var(--blue); color: var(--text); }
+.addmenu { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.addmenu.col { flex-direction: column; align-items: stretch; }
+.addmenu .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.addmenu input { flex: 1 1 160px; min-width: 0; font: inherit; font-size: 12px; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+.addmenu summary { cursor: pointer; font-size: 12px; }
+.rsec { margin-top: 12px; border-radius: 10px; }
+.rsec.empty { display: none; }
+#card-refs .card-body.dragging .rsec.empty { display: block; }
+#card-refs .card-body.dragging .rsec { outline: 1px dashed var(--line-2); outline-offset: 2px; padding-bottom: 6px; }
+.rsec.over { outline: 2px solid var(--blue) !important; }
+.rhead { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; gap: 6px; align-items: center; }
+.rhead .n { color: var(--text); opacity: .6; }
+.rrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; min-height: 8px; }
+.rtile { position: relative; display: grid; gap: 4px; min-width: 0; }
+.rtile .pic { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-3); border: 1px solid var(--line); }
+.rtile .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rtile .lead, .rtile .more, .rtile .every { position: absolute; border: 0; border-radius: 9px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; line-height: 1; padding: 4px 6px; }
+.rtile .lead { top: 4px; left: 4px; }
+.rtile .lead.on { color: #ffd34d; }
+.rtile .every { bottom: 4px; left: 4px; }
+.rtile .more { top: 4px; right: 4px; opacity: 0; }
+.rtile:hover .more, .rtile .more:focus-visible, .rtile .more[aria-expanded="true"], .rtile.unnamed .more { opacity: 1; }
+@media (hover: none) { .rtile .more { opacity: 1; } }
+.rtile .nm { background: none; border: 0; padding: 0; color: var(--text); font-size: 12px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rtile input { font: inherit; font-size: 12px; width: 100%; min-width: 0; background: var(--surface-3); color: var(--text); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 5px; }
+.rmenu { position: absolute; z-index: 20; top: 30px; right: 0; min-width: 150px; display: grid; padding: 4px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.rmenu button { background: none; border: 0; color: var(--text); text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 6px; }
+.rmenu button:hover { background: var(--surface-2); }
+.rmenu .danger { color: #ff7b7b; }
+.rmenu .mh { font-size: 10px; text-transform: uppercase; color: var(--muted); padding: 4px 8px 2px; }
+.rmenu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+.rtile.unnamed .roles { display: flex; flex-wrap: wrap; gap: 3px; }
+.rtile.unnamed .roles button { font-size: 10px; padding: 2px 5px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); }
+.rtile.unnamed .roles button.on { color: var(--text); border-color: var(--blue); }
+.rtile.unnamed .btn { padding: 3px 6px; font-size: 11px; }
+.mention { display: grid; gap: 2px; padding: 4px; margin: 0 0 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; max-height: 240px; overflow: auto; }
+.mention[hidden] { display: none; }
+.mention button { display: flex; gap: 8px; align-items: center; background: none; border: 0; color: var(--text); padding: 5px 6px; border-radius: 7px; font-size: 13px; text-align: left; }
+.mention button.on, .mention button:hover { background: var(--surface-2); }
+.mention img { width: 26px; height: 26px; border-radius: 6px; object-fit: cover; }
+.using { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 6px; font-size: 12px; }
+.using[hidden] { display: none; }
+.mchip { display: inline-flex; gap: 5px; align-items: center; padding: 2px 4px 2px 2px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface-2); }
+.mchip img { width: 18px; height: 18px; border-radius: 9px; object-fit: cover; }
+.mchip button { background: none; border: 0; color: var(--muted); padding: 0 2px; }
 </style>
 <script type="module" src="/studio-cloud.js"></script>
 </head>
@@ -833,7 +885,7 @@ function buildApp() {
   $('#heroTitle').textContent = 'What should we make?';
   const view = $('#view');
   const composer = buildComposer();
-  const left = el('div', { class: 'col' }, card('making', 'Making now', 1), card('videos', 'Recent videos', 4), card('media', 'Your pictures and songs', 6), card('refs', 'References', 7));
+  const left = el('div', { class: 'col' }, card('making', 'Making now', 1), card('videos', 'Recent videos', 4), card('media', 'Your pictures and songs', 6), card('refs', 'Cast & references', 7));
   const right = el('div', { class: 'col' }, card('credits', 'Credits', 3), card('quotes', 'Quotes waiting', 2), card('failed', 'Failed / expired', 5));
   view.replaceChildren(el('div', { class: 'wrap' }, composer, el('div', { class: 'dash' }, left, right)));
   ui.loop = el('button', { class: 'loop', type: 'button', hidden: true, onclick: () => { setTab('making'); composer.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
@@ -862,11 +914,16 @@ function buildComposer() {
   ui.notices = el('div', { class: 'notices' });
   ui.pending = el('div', { class: 'pending', 'aria-label': 'Attachments' });
   ui.words = el('div', { class: 'words', hidden: true, 'aria-live': 'polite' });
+  ui.mention = el('div', { class: 'mention', role: 'listbox', 'aria-label': 'Your references', hidden: true });
+  ui.using = el('div', { class: 'using', hidden: true, 'aria-label': 'References in this message' });
   ui.input = el('textarea', { class: 'input', rows: '2', placeholder: 'Describe the video, drop in pictures and a song…', 'aria-label': 'Message to the director' });
-  ui.input.addEventListener('input', () => { autosize(); updateSend(); });
+  ui.input.addEventListener('input', () => { autosize(); updateSend(); updateMentions(); });
   ui.input.addEventListener('keydown', (e) => {
+    if (mentionKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
+  ui.input.addEventListener('click', updateMentions);
+  ui.input.addEventListener('blur', () => { mention.open = false; renderMentions(); });
 
   const picImg = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
   const picSong = el('input', { type: 'file', accept: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
@@ -892,7 +949,7 @@ function buildComposer() {
 
   ui.rightsHost = el('div', { class: 'rights-host' });
   ui.rightsOk = el('div', { class: 'rights-ok', hidden: true }, 'Rights statement accepted');
-  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.words, ui.input, tools);
+  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.words, ui.mention, ui.input, ui.using, tools);
   ui.makingPane = el('div', { class: 'making-pane', id: 'pane-making', role: 'tabpanel', 'aria-labelledby': 'tab-making', hidden: true });
   ui.tplPane = el('div', { class: 'tpl-pane', id: 'pane-templates', role: 'tabpanel', 'aria-labelledby': 'tab-templates', hidden: true });
   ui.panes = { chat: chatPane, templates: ui.tplPane, making: ui.makingPane };
@@ -1079,6 +1136,7 @@ function updateSoundChip() {
 
 function updateSend() {
   if (!ui) return;
+  renderMentions();
   const uploading = S.chips.some((c) => c.status === 'uploading');
   const hasContent = ui.input.value.trim() || S.chips.some((c) => c.status === 'ready');
   ui.send.disabled = !S.data || S.sending || uploading || !hasContent;
@@ -1848,9 +1906,15 @@ async function editWords(ref) {
 }
 
 /* ------------------------------------------------------- reference bank */
-/* As on slop.cc: named pictures with a role; the director gives each scene the ones it needs (up to 9). */
-const ROLE_LABEL = { character: 'Person', place: 'Location', wardrobe: 'Wardrobe', prop: 'Prop', style: 'Style' };
-let refsData = null, refsBusy = false, refsPicking = false, refsSig = '';
+/*
+ * "Cast & references", after Runway's references and Melius's assets, adapted: one Add tile (upload, drop, your
+ * pictures, Are.na); a new picture asks only for its name (Enter saves it); sections are the roles (drag a picture to
+ * another one to change it); each picture is its @name with a "…" menu. In the chat, @ inserts a reference.
+ */
+const ROLES = [['character', 'People'], ['place', 'Places'], ['wardrobe', 'Wardrobe'], ['prop', 'Props'], ['style', 'Looks']];
+const ROLE_ONE = { character: 'person', place: 'place', wardrobe: 'outfit', prop: 'prop', style: 'look' };
+let refsData = null, refsBusy = false, refsSig = '', refsMenu = null, refsAdd = null, refsDragging = false;
+const unnamed = [];   // pictures added but not named yet: { ref, url, name, role }
 async function loadRefs() {
   try { refsData = await api('/v1/refs'); } catch (e) { if (e.status !== 401) refsData = refsData || { refs: [], arena: { connected: false }, error: e.message }; }
   renderRefs(true);
@@ -1862,50 +1926,190 @@ async function refsDo(fn, ok) {
   refsBusy = false;
   await loadRefs();
 }
-function roleSelect(value, onchange) {
-  const sel = el('select', { 'aria-label': 'Role' }, ...Object.entries(ROLE_LABEL).map(([v, label]) => el('option', { value: v }, label)));
-  sel.value = value;
-  if (onchange) sel.addEventListener('change', () => onchange(sel.value));
-  return sel;
+const patchRef = (r, body, ok) => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body }), ok);
+function cleanName(name) { return (name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N} '’._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) || 'Reference'; }
+function freeName(base) {
+  const taken = new Set([...(refsData ? refsData.refs : []).map((r) => r.name.toLowerCase()), ...unnamed.map((u) => u.name.toLowerCase())]);
+  let n = 1, name = base;
+  while (taken.has(name.toLowerCase())) name = base + ' ' + (++n);
+  return name;
+}
+function addUnnamed(m) {
+  if (unnamed.some((u) => u.ref === m.ref) || (refsData && refsData.refs.some((r) => r.ref === m.ref))) return;
+  unnamed.push({ ref: m.ref, url: m.url, name: freeName(cleanName(m.name)), role: 'character' });
+}
+async function uploadToBank(files) {
+  const list = Array.from(files || []).filter((f) => /^image\//.test(f.type));
+  if (!list.length) return;
+  if (!rightsOk()) return toast(RIGHTS_HINT, 'err');
+  for (const f of list) {
+    try { addUnnamed(await window.cloud.upload(f, () => {})); } catch (e) { toast(e.message, 'err'); }
+  }
+  refresh(); renderRefs(true);
+  const first = ui.body.refs.querySelector('.unnamed input');
+  if (first) first.focus();
+}
+async function saveUnnamed(u) {
+  const name = u.name.trim();
+  if (!name) return;
+  await refsDo(async () => {
+    await api('/v1/refs', { method: 'POST', body: { media: u.ref, name, role: u.role } });
+    unnamed.splice(unnamed.indexOf(u), 1);
+  });
+}
+function closeRefMenus() { refsMenu = null; refsAdd = null; renderRefs(true); }
+function refTile(r) {
+  const nameBtn = el('button', { class: 'nm', type: 'button', title: 'Rename', onclick: () => {
+    const input = el('input', { value: r.name, maxlength: '40', 'aria-label': 'Name' });
+    const done = (save) => { if (save && input.value.trim() && input.value.trim() !== r.name) patchRef(r, { name: input.value.trim() }); else renderRefs(true); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    input.addEventListener('blur', () => done(true));
+    nameBtn.replaceWith(input); input.focus(); input.select();
+  } }, '@' + r.name);
+  const menuOpen = refsMenu === r.id;
+  const menu = menuOpen ? el('div', { class: 'rmenu', role: 'menu' },
+    el('span', { class: 'mh' }, 'Move to'),
+    ...ROLES.filter(([v]) => v !== r.role).map(([v, label]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { refsMenu = null; patchRef(r, { role: v }); } }, label)),
+    el('hr'),
+    r.role === 'style' ? el('button', { type: 'button', role: 'menuitem', onclick: () => { refsMenu = null; patchRef(r, { everywhere: !r.everywhere }, r.everywhere ? null : 'This look now goes in every scene.'); } }, r.everywhere ? 'Only where needed' : 'Use in every scene') : null,
+    el('button', { type: 'button', role: 'menuitem', onclick: () => {
+      const file = el('input', { type: 'file', accept: 'image/*', hidden: true });
+      file.addEventListener('change', async () => { const f = file.files && file.files[0]; if (!f) return; try { const m = await window.cloud.upload(f, () => {}); refsMenu = null; patchRef(r, { media: m.ref }, 'Picture replaced.'); refresh(); } catch (e) { toast(e.message, 'err'); } });
+      document.body.append(file); file.click(); setTimeout(() => file.remove(), 60000);
+    } }, 'Replace picture'),
+    el('button', { type: 'button', role: 'menuitem', class: 'danger', onclick: () => { refsMenu = null; refsDo(() => api('/v1/refs/' + r.id, { method: 'DELETE' })); } }, 'Remove')) : null;
+  const tile = el('div', { class: 'rtile', draggable: 'true', title: '@' + r.name },
+    el('div', { class: 'pic' }, setSrc(el('img', { alt: r.name, loading: 'lazy', draggable: 'false' }), r.url),
+      r.role === 'character' ? el('button', { class: 'lead' + (r.lead ? ' on' : ''), type: 'button', 'aria-pressed': String(r.lead), title: r.lead ? 'The main person' : 'Make the main person', onclick: () => patchRef(r, { lead: !r.lead }) }, r.lead ? '★' : '☆') : null,
+      r.role === 'style' && r.everywhere ? el('span', { class: 'every', title: 'In every scene' }, 'all') : null,
+      el('button', { class: 'more', type: 'button', 'aria-label': 'More for ' + r.name, 'aria-expanded': String(menuOpen), onclick: (e) => { e.stopPropagation(); refsMenu = menuOpen ? null : r.id; renderRefs(true); } }, '…')),
+    nameBtn, menu);
+  tile.addEventListener('dragstart', (e) => { refsDragging = true; e.dataTransfer.setData('text/x-ref', r.id); e.dataTransfer.effectAllowed = 'move'; setTimeout(() => ui.body.refs.classList.add('dragging'), 0); });
+  tile.addEventListener('dragend', () => { refsDragging = false; ui.body.refs.classList.remove('dragging'); });
+  return tile;
+}
+function unnamedTile(u) {
+  const input = el('input', { value: u.name, maxlength: '40', 'aria-label': 'Name this picture', placeholder: 'Name it' });
+  input.addEventListener('input', () => { u.name = input.value; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveUnnamed(u); });
+  return el('div', { class: 'rtile unnamed' },
+    el('div', { class: 'pic' }, setSrc(el('img', { alt: '', loading: 'lazy' }), u.url),
+      el('button', { class: 'more', type: 'button', 'aria-label': 'Discard', onclick: () => { unnamed.splice(unnamed.indexOf(u), 1); renderRefs(true); } }, '×')),
+    input,
+    el('div', { class: 'roles' }, ...ROLES.map(([v]) => el('button', { type: 'button', class: u.role === v ? 'on' : '', 'aria-pressed': String(u.role === v), onclick: () => { u.role = v; renderRefs(true); } }, ROLE_ONE[v]))),
+    el('button', { class: 'btn primary', type: 'button', onclick: () => saveUnnamed(u) }, 'Save'));
 }
 function renderRefs(fresh) {
   if (!ui || !ui.body.refs) return;
   if (!refsData) { if (!fresh) loadRefs(); return; }
   const items = refsData.refs || [];
-  const used = new Set(items.map((r) => r.ref));
-  const pictures = S.data ? S.data.media.filter((m) => m.kind === 'image' && !used.has(m.ref)) : [];
-  // Rebuilt only when something it shows changed, so typing in it survives the page's refreshes.
-  const sig = JSON.stringify([items.map((r) => [r.id, r.name, r.role, r.lead]), refsData.arena, refsData.error || null, pictures.map((m) => m.ref), refsPicking]);
+  const pictures = S.data ? S.data.media.filter((m) => m.kind === 'image' && !items.some((r) => r.ref === m.ref) && !unnamed.some((u) => u.ref === m.ref)) : [];
+  const sig = JSON.stringify([items.map((r) => [r.id, r.name, r.role, r.lead, r.everywhere, r.ref]), refsData.arena, refsData.error || null, pictures.map((m) => m.ref), unnamed.map((u) => [u.ref, u.role]), refsMenu, refsAdd]);
   if (!fresh && sig === refsSig) return;
   refsSig = sig;
-  const grid = items.length ? el('div', { class: 'refgrid' }, ...items.map((r) => {
-    const name = el('input', { value: r.name, 'aria-label': 'Name', maxlength: '40' });
-    name.addEventListener('change', () => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { name: name.value.trim() } })));
-    return el('div', { class: 'ref' }, setSrc(el('img', { alt: r.name, loading: 'lazy' }), r.url),
-      el('div', { class: 'f' }, name, roleSelect(r.role, (role) => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { role } }))),
-        el('div', { class: 'row' },
-          el('button', { class: 'btn lead', type: 'button', 'aria-pressed': String(r.lead), title: 'The main person in your videos', onclick: () => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { lead: !r.lead } })) }, r.lead ? '★ Lead' : '☆ Lead'),
-          el('button', { class: 'btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => refsDo(() => api('/v1/refs/' + r.id, { method: 'DELETE' })) }, 'Remove'))));
-  })) : emptyP('No references yet. Name the people, places, outfits, props and looks you want in your videos; the director uses them, up to ' + (refsData.perScene || 9) + ' per scene.');
-  const addBtn = el('button', { class: 'btn', type: 'button', disabled: !pictures.length, onclick: () => { refsPicking = !refsPicking; renderRefs(true); } }, refsPicking ? 'Done adding' : 'Add from my pictures');
-  const pick = refsPicking ? el('div', { class: 'refpick' }, ...pictures.map((m) => el('button', { class: 'tile', type: 'button', title: m.name, 'aria-label': 'Add ' + m.name, onclick: () => {
-    const base = (m.name.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N} '’._-]+/gu, ' ').trim() || 'Reference').slice(0, 34);
-    let nm = base, n = 1;
-    while (items.some((r) => r.name.toLowerCase() === nm.toLowerCase())) nm = base + ' ' + (++n);
-    refsDo(() => api('/v1/refs', { method: 'POST', body: { media: m.ref, name: nm, role: 'character' } }));
-  } }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url)))) : null;
-  const channel = el('input', { placeholder: 'Are.na channel link', 'aria-label': 'Are.na channel link' });
-  const role = roleSelect('style');
-  const importBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
-    if (!channel.value.trim()) return channel.focus();
-    refsDo(async () => { const r = await api('/v1/refs/arena', { method: 'POST', body: { channel: channel.value.trim(), role: role.value } }); toast('Added ' + r.added + ' of ' + r.found + ' pictures from Are.na' + (r.stopped ? ' (' + r.stopped + ')' : '') + '.', 'ok'); });
-  } }, 'Import');
-  const connected = refsData.arena && refsData.arena.connected;
-  const token = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Your Are.na token (for private channels)', 'aria-label': 'Are.na token' });
-  const keyRow = connected
-    ? el('div', { class: 'refbar' }, el('span', { class: 'muted' }, 'Your Are.na key is saved (encrypted).'), el('button', { class: 'btn', type: 'button', onclick: () => refsDo(() => api('/v1/arena', { method: 'DELETE' }), 'Are.na key removed.') }, 'Remove key'))
-    : el('div', { class: 'refbar' }, token, el('button', { class: 'btn', type: 'button', onclick: () => { if (token.value.trim()) refsDo(() => api('/v1/arena', { method: 'PUT', body: { token: token.value.trim() } }), 'Are.na key saved.'); } }, 'Save key'));
-  ui.body.refs.replaceChildren(grid, el('div', { class: 'refbar' }, addBtn), ...(pick ? [pick] : []), el('div', { class: 'refbar' }, channel, role, importBtn), keyRow);
+  const root = ui.body.refs;
+  // One Add tile: upload (or drop), your pictures, Are.na.
+  const file = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
+  file.addEventListener('change', () => { uploadToBank(file.files); file.value = ''; });
+  const addBtn = el('button', { class: 'addtile', type: 'button', 'aria-expanded': String(Boolean(refsAdd)), onclick: () => { refsAdd = refsAdd ? null : 'menu'; renderRefs(true); } }, el('span', null, '+'), el('span', null, 'Add'));
+  let addPanel = null;
+  if (refsAdd === 'menu') addPanel = el('div', { class: 'addmenu' },
+    el('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Upload pictures'),
+    el('button', { class: 'btn', type: 'button', disabled: !pictures.length, onclick: () => { refsAdd = 'mine'; renderRefs(true); } }, 'From my pictures'),
+    el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = 'arena'; renderRefs(true); } }, 'From Are.na'));
+  if (refsAdd === 'mine') addPanel = el('div', { class: 'addmenu col' }, el('span', { class: 'muted' }, pictures.length ? 'Tap the pictures to add, then name them.' : 'All your pictures are here already. Upload more with Add.'),
+    el('div', { class: 'refpick' }, ...pictures.map((m) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Add ' + m.name, title: m.name, onclick: () => { addUnnamed(m); renderRefs(true); } }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url)))),
+    el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = null; renderRefs(true); } }, 'Done'));
+  if (refsAdd === 'arena') {
+    const channel = el('input', { placeholder: 'Are.na channel link', 'aria-label': 'Are.na channel link' });
+    const go = () => { if (!channel.value.trim()) return channel.focus(); refsDo(async () => { const r = await api('/v1/refs/arena', { method: 'POST', body: { channel: channel.value.trim(), role: 'style' } }); refsAdd = null; toast('Added ' + r.added + ' of ' + r.found + ' pictures as looks' + (r.stopped ? ' (' + r.stopped + ')' : '') + '. Move any of them with "…".', 'ok'); }); };
+    channel.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    const connected = refsData.arena && refsData.arena.connected;
+    const token = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Your Are.na token', 'aria-label': 'Are.na token' });
+    addPanel = el('div', { class: 'addmenu col' },
+      el('div', { class: 'row' }, channel, el('button', { class: 'btn primary', type: 'button', onclick: go }, 'Import')),
+      connected
+        ? el('div', { class: 'row muted' }, 'Your Are.na key is saved for private channels.', el('button', { class: 'chipbtn', type: 'button', onclick: () => refsDo(() => api('/v1/arena', { method: 'DELETE' }), 'Are.na key removed.') }, 'Remove key'))
+        : el('details', null, el('summary', { class: 'muted' }, 'Private channel? Add your Are.na key'), el('div', { class: 'row' }, token, el('button', { class: 'btn', type: 'button', onclick: () => { if (token.value.trim()) refsDo(() => api('/v1/arena', { method: 'PUT', body: { token: token.value.trim() } }), 'Are.na key saved (encrypted).'); } }, 'Save key'))));
+    setTimeout(() => channel.focus(), 0);
+  }
+  const sections = ROLES.map(([role, label]) => {
+    const mine = items.filter((r) => r.role === role);
+    const sec = el('div', { class: 'rsec' + (mine.length ? '' : ' empty'), dataset: { role } },
+      el('div', { class: 'rhead' }, label, mine.length ? el('span', { class: 'n' }, String(mine.length)) : null),
+      el('div', { class: 'rrow' }, ...mine.map(refTile)));
+    sec.addEventListener('dragover', (e) => { if (refsDragging) { e.preventDefault(); sec.classList.add('over'); } });
+    sec.addEventListener('dragleave', () => sec.classList.remove('over'));
+    sec.addEventListener('drop', (e) => {
+      sec.classList.remove('over');
+      const id = e.dataTransfer.getData('text/x-ref');
+      const r = id && items.find((x) => x.id === id);
+      if (r) { e.preventDefault(); if (r.role !== role) patchRef(r, { role }); }
+    });
+    return sec;
+  });
+  const empty = !items.length && !unnamed.length;
+  root.replaceChildren(
+    el('div', { class: 'rtop' }, addBtn, file, empty ? el('span', { class: 'muted' }, 'Name the people, places, outfits, props and looks you want in your videos. Then type @ in the chat to use them, up to ' + (refsData.perScene || 9) + ' per scene.') : null),
+    ...(addPanel ? [addPanel] : []),
+    ...(unnamed.length ? [el('div', { class: 'rsec' }, el('div', { class: 'rhead' }, 'Name to save'), el('div', { class: 'rrow' }, ...unnamed.map(unnamedTile)))] : []),
+    ...sections);
+  if (!root.dataset.wired) {
+    root.dataset.wired = '1';
+    root.addEventListener('dragover', (e) => { if (!refsDragging && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) { e.preventDefault(); root.classList.add('filedrop'); } });
+    root.addEventListener('dragleave', (e) => { if (e.target === root) root.classList.remove('filedrop'); });
+    root.addEventListener('drop', (e) => { root.classList.remove('filedrop'); if (!refsDragging && e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); uploadToBank(e.dataTransfer.files); } });
+    // A click on something the panel just redrew (no longer in the page) is not a click outside.
+    document.addEventListener('click', (e) => { if ((refsMenu || refsAdd === 'menu') && e.target.isConnected && !root.contains(e.target)) closeRefMenus(); });
+  }
+}
+
+/* ---------------------------------------------------------------- @ in chat */
+/* Type @ in the message: your references by name, with their pictures; Enter or a click inserts @NAME. */
+const mention = { open: false, items: [], at: 0, start: 0 };
+function bankNames() { return ((refsData && refsData.refs) || []).slice().sort((a, b) => b.name.length - a.name.length); }
+function mentionedRefs(text) {
+  const found = [], lower = text.toLowerCase();
+  for (const r of bankNames()) if (lower.includes('@' + r.name.toLowerCase()) && !found.includes(r)) found.push(r);
+  return found;
+}
+function renderMentions() {
+  if (!ui || !ui.mention) return;
+  const using = mentionedRefs(ui.input.value);
+  ui.using.hidden = !using.length;
+  ui.using.replaceChildren(...(using.length ? [el('span', { class: 'muted' }, 'Using')] : []), ...using.map((r) => el('span', { class: 'mchip' }, setSrc(el('img', { alt: '' }), r.url), '@' + r.name,
+    el('button', { type: 'button', 'aria-label': 'Stop using ' + r.name, onclick: () => { ui.input.value = ui.input.value.replace(new RegExp('@' + r.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s?', 'gi'), ''); autosize(); updateSend(); renderMentions(); ui.input.focus(); } }, '×'))));
+  ui.mention.hidden = !mention.open || !mention.items.length;
+  if (ui.mention.hidden) return;
+  ui.mention.replaceChildren(...mention.items.map((r, i) => el('button', { type: 'button', role: 'option', class: i === mention.at ? 'on' : '', 'aria-selected': String(i === mention.at), onmousedown: (e) => { e.preventDefault(); pickMention(r); } },
+    setSrc(el('img', { alt: '' }), r.url), el('span', null, '@' + r.name), el('span', { class: 'muted' }, ROLE_ONE[r.role] || r.role))));
+}
+function updateMentions() {
+  const text = ui.input.value.slice(0, ui.input.selectionStart);
+  const m = /(^|\s)@([\p{L}\p{N} '’._-]{0,40})$/u.exec(text);
+  const bank = (refsData && refsData.refs) || [];
+  if (!m || !bank.length) { mention.open = false; renderMentions(); return; }
+  const q = m[2].toLowerCase();
+  mention.items = bank.filter((r) => r.name.toLowerCase().includes(q.trim())).slice(0, 8);
+  mention.start = text.length - m[2].length - 1;
+  mention.open = true;
+  if (mention.at >= mention.items.length) mention.at = 0;
+  renderMentions();
+}
+function pickMention(r) {
+  const v = ui.input.value, end = ui.input.selectionStart;
+  ui.input.value = v.slice(0, mention.start) + '@' + r.name + ' ' + v.slice(end);
+  const caret = mention.start + r.name.length + 2;
+  ui.input.setSelectionRange(caret, caret);
+  mention.open = false; mention.at = 0;
+  autosize(); updateSend(); renderMentions(); ui.input.focus();
+}
+function mentionKey(e) {
+  if (!mention.open || !mention.items.length) return false;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mention.at = (mention.at + (e.key === 'ArrowDown' ? 1 : mention.items.length - 1)) % mention.items.length; renderMentions(); return true; }
+  if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mention.items[mention.at]); return true; }
+  if (e.key === 'Escape') { mention.open = false; renderMentions(); return true; }
+  return false;
 }
 
 /* ---------------------------------------------------------------- takeframe */

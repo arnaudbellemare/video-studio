@@ -278,3 +278,19 @@ test("the sweep settles a message that was cut off, charging what it recorded", 
   await w.operator("POST", "/v1/admin/sweep");
   assert.equal(await balance(a.key), 97, "settled once");
 });
+
+test("the director sees the reference bank by @name, its lead and its looks for every scene", async () => {
+  const a = await ready();
+  assert.equal((await w.call("POST", "/v1/refs", a.key, { media: a.image, name: "MAYA", role: "character" })).status, 201);
+  const look = (await w.upload(a.key, "grain.png", png())).body.ref as string;
+  assert.equal((await w.call("POST", "/v1/refs", a.key, { media: look, name: "Film grain", role: "style" })).status, 201);
+  const refs = (await w.call("GET", "/v1/refs", a.key)).body.refs as { id: string; name: string }[];
+  await w.call("PATCH", `/v1/refs/${refs.find((r) => r.name === "MAYA")?.id}`, a.key, { lead: true });
+  await w.call("PATCH", `/v1/refs/${refs.find((r) => r.name === "Film grain")?.id}`, a.key, { everywhere: true });
+  script = () => reply("On it.", 0.01);
+  assert.equal((await say(a.key, "make @MAYA dance")).status, 200);
+  const system = String((chatCalls.at(-1)?.body as { messages: { role: string; content: unknown }[] }).messages[0].content);
+  assert.match(system, new RegExp(`@MAYA \\(person, lead\\) ${a.image}`));
+  assert.match(system, /@Film grain \(style, in every scene\)/);
+  assert.match(system, /When the customer writes @NAME, they mean that reference/);
+});

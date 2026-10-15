@@ -116,3 +116,15 @@ test("an Are.na channel fills the bank, only from Are.na's image hosts", async (
   assert.equal((await w.call("POST", "/v1/refs/arena", a.key, { channel: "secret-board" })).status, 403, "a removed key is gone");
   assert.equal((await w.call("POST", "/v1/refs/arena", a.key, { channel: "https://evil.example/a/b" })).status, 400, "only Are.na links");
 });
+
+test("a reference's picture can be swapped for another of your own, and a look can go in every scene", async () => {
+  const a = await person();
+  const b = await person();
+  assert.equal((await w.call("POST", "/v1/refs", a.key, { media: a.pictures[0], name: "Grain", role: "style" })).status, 201);
+  const [grain] = (await bank(a.key)).refs as (Ref & { everywhere: boolean })[];
+  assert.equal(grain.everywhere, false);
+  assert.equal((await w.call("PATCH", `/v1/refs/${grain.id}`, a.key, { media: b.pictures[0] })).status, 400, "not someone else's picture");
+  assert.equal((await w.call("PATCH", `/v1/refs/${grain.id}`, a.key, { media: a.pictures[1], everywhere: true })).status, 200);
+  const [after] = (await bank(a.key)).refs as (Ref & { everywhere: boolean })[];
+  assert.deepEqual([after.ref, after.everywhere], [a.pictures[1], true]);
+});

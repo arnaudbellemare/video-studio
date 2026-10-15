@@ -21,13 +21,13 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 const refName = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -");
 
-type RefRow = { id: string; key_id: string; media_id: string; name: string; role: RefRole; position: number; lead: number; origin: string; created_at: string };
+type RefRow = { id: string; key_id: string; media_id: string; name: string; role: RefRole; position: number; lead: number; everywhere: number; origin: string; created_at: string };
 
 export async function listRefs(env: Env, key: Key) {
   const rows = (await env.DB.prepare("SELECT r.*, m.ext FROM refs r JOIN media m ON m.id = r.media_id WHERE r.key_id = ? ORDER BY r.lead DESC, r.position, r.created_at").bind(key.id).all<RefRow & { ext: string }>()).results;
   const arena = Boolean(await env.DB.prepare("SELECT 1 FROM arena_keys WHERE key_id = ?").bind(key.id).first());
   return {
-    refs: await Promise.all(rows.map(async (r) => ({ id: r.id, ref: `media:${r.media_id}`, url: await fileLink(env, "", { id: r.media_id, ext: r.ext }), name: r.name, role: r.role, lead: Boolean(r.lead), position: r.position, origin: r.origin }))),
+    refs: await Promise.all(rows.map(async (r) => ({ id: r.id, ref: `media:${r.media_id}`, url: await fileLink(env, "", { id: r.media_id, ext: r.ext }), name: r.name, role: r.role, lead: Boolean(r.lead), everywhere: Boolean(r.everywhere), position: r.position, origin: r.origin }))),
     roles: REF_ROLES, perScene: SCENE_REFERENCES, max: MAX_REFS, arena: { connected: arena },
   };
 }
@@ -63,7 +63,7 @@ export async function addRef(env: Env, key: Key, input: unknown) {
   return { id };
 }
 
-const editSchema = z.object({ name: refName.optional(), role: z.enum(REF_ROLES).optional(), lead: z.boolean().optional(), position: z.number().int().min(0).max(1000).optional() }).strict();
+const editSchema = z.object({ name: refName.optional(), role: z.enum(REF_ROLES).optional(), lead: z.boolean().optional(), everywhere: z.boolean().optional(), media: z.string().optional(), position: z.number().int().min(0).max(1000).optional() }).strict();
 
 export async function editRef(env: Env, key: Key, id: string, input: unknown) {
   const parsed = editSchema.safeParse(input);
@@ -72,7 +72,9 @@ export async function editRef(env: Env, key: Key, id: string, input: unknown) {
   if (!row) throw new HttpError(404, "not_found", `no reference ${id}`);
   const p = parsed.data;
   if (p.name && p.name.toLowerCase() !== row.name.toLowerCase() && (await env.DB.prepare("SELECT 1 FROM refs WHERE key_id = ? AND name = ? COLLATE NOCASE").bind(key.id, p.name).first())) throw new HttpError(409, "name_taken", `you already have a reference named ${p.name}`);
-  const statements = [env.DB.prepare("UPDATE refs SET name = ?, role = ?, position = ? WHERE id = ?").bind(p.name ?? row.name, p.role ?? row.role, p.position ?? row.position, id)];
+  // A replaced picture must be one of the person's own.
+  const media = p.media ? (await ownMedia(env, key, p.media, "image")).id : row.media_id;
+  const statements = [env.DB.prepare("UPDATE refs SET name = ?, role = ?, position = ?, media_id = ?, everywhere = ? WHERE id = ?").bind(p.name ?? row.name, p.role ?? row.role, p.position ?? row.position, media, p.everywhere === undefined ? row.everywhere : p.everywhere ? 1 : 0, id)];
   // One lead per bank (slop.cc's "project lead").
   if (p.lead === true) statements.unshift(env.DB.prepare("UPDATE refs SET lead = 0 WHERE key_id = ?").bind(key.id));
   if (p.lead !== undefined) statements.push(env.DB.prepare("UPDATE refs SET lead = ? WHERE id = ?").bind(p.lead ? 1 : 0, id));
@@ -88,9 +90,9 @@ export async function deleteRef(env: Env, key: Key, id: string) {
 }
 
 /** The bank as the director and the planner see it: names, roles and pictures. */
-export async function bankForPlanning(env: Env, key: Key): Promise<{ name: string; image: string; kind: RefRole; lead: boolean }[]> {
-  const rows = (await env.DB.prepare("SELECT name, media_id, role, lead FROM refs WHERE key_id = ? ORDER BY lead DESC, position, created_at").bind(key.id).all<{ name: string; media_id: string; role: RefRole; lead: number }>()).results;
-  return rows.map((r) => ({ name: r.name, image: `media:${r.media_id}`, kind: r.role, lead: Boolean(r.lead) }));
+export async function bankForPlanning(env: Env, key: Key): Promise<{ name: string; image: string; kind: RefRole; lead: boolean; everywhere: boolean }[]> {
+  const rows = (await env.DB.prepare("SELECT name, media_id, role, lead, everywhere FROM refs WHERE key_id = ? ORDER BY lead DESC, position, created_at").bind(key.id).all<{ name: string; media_id: string; role: RefRole; lead: number; everywhere: number }>()).results;
+  return rows.map((r) => ({ name: r.name, image: `media:${r.media_id}`, kind: r.role, lead: Boolean(r.lead), everywhere: Boolean(r.everywhere) }));
 }
 
 /* ---------------- Are.na ---------------- */
