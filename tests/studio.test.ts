@@ -1212,13 +1212,30 @@ test("every paid call is in the spend ledger: listed price before, the provider'
     const refused = (await spend(job.id)).calls.find((c) => c.scene === 1 && c.take === 2);
     assert.deepEqual([refused?.take, refused?.status, refused?.actualUsd], [2, "declined", 0]);
 
-    // Prices that rise between the quote and the run are flagged; the run is not stopped.
+    // A price that rose between the quote and the run: refused before anything is paid, and the credits come back.
     const late = await quoteOf("Drift", [{ image: cat.ref, prompt: "the cat naps", seconds: 6 }]);
+    const made0 = generated.length;
     provider.prices = { clip: 1 };
     await api(operator, "POST", `/v1/slop/${late.id}/approve`, { credits: late.credits });
-    assert.equal((await waitForJob(operator, late.id)).status, "succeeded", "a drifted call still runs (warn only)");
-    const drift = await spend(late.id);
-    assert.deepEqual([drift.calls[0].estUsd, drift.calls[0].drift, drift.totals.drifted], [6, true, 1], "a $6 call on 90 credits ($0.90) is flagged");
+    const refusedRun = await waitForJob(operator, late.id);
+    assert.equal(refusedRun.status, "failed", "a $6 call on 90 credits ($0.90) is not made");
+    assert.match(refusedRun.error ?? "", /price rose to \$6\.00, more than the 90 credits approved/);
+    assert.equal(generated.length, made0, "nothing was sent to the video model");
+    assert.equal((await spend(late.id)).calls.length, 0, "no paid call, no ledger row");
+
+    // With the guard on "warn", the same rise is only flagged and the run goes ahead.
+    process.env.STUDIO_SPEND_GUARD = "warn";
+    try {
+      provider.prices = { clip: 0.1 };
+      const warned = await quoteOf("Drift warn", [{ image: cat.ref, prompt: "the cat naps again", seconds: 6 }]);
+      provider.prices = { clip: 1 };
+      await api(operator, "POST", `/v1/slop/${warned.id}/approve`, { credits: warned.credits });
+      assert.equal((await waitForJob(operator, warned.id)).status, "succeeded", "warn mode runs it");
+      const drift = await spend(warned.id);
+      assert.deepEqual([drift.calls[0].estUsd, drift.calls[0].drift, drift.totals.drifted], [6, true, 1], "and flags it");
+    } finally {
+      delete process.env.STUDIO_SPEND_GUARD;
+    }
 
     const forbidden = await api(customer.key, "GET", `/v1/slop/${job.id}/spend`);
     assert.equal(forbidden.status, 403, "customers never see the studio's costs");

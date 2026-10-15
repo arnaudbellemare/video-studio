@@ -13,7 +13,7 @@ import { contactSheet, ensureReviews, reviewGates, reviewSchema, reviewsOf, save
 import { lipsyncGate } from "../pipeline/qa/lipsync.ts";
 import { classifyDecline, CUTAWAY_CHANGE, type DeclineKind, LADDER_STEPS, isDecline, type LadderAttempt, type LadderStep, nextStep, recordAttempt } from "../pipeline/moderation.ts";
 import { ladderAuto } from "./moderation.ts";
-import { drifted, recastCostUsd, sceneCostUsd, spendKind } from "../pipeline/spend-core.ts";
+import { drifted, priceRoseMessage, recastCostUsd, sceneCostUsd, spendGuard, spendKind } from "../pipeline/spend-core.ts";
 import { ensureSpend, nextRequestId, recordCall, settleCall, spendOf } from "./spend.ts";
 import { auditBoard, type BoardShot, draftBoard } from "../pipeline/mv/board.ts";
 import { proposeCovers, sungCoverage } from "../pipeline/mv/coverage.ts";
@@ -1054,6 +1054,8 @@ export class SlopJobs {
     const callModel = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
     const drift = drifted(estUsd, credits, this.deps.credits.centsPerCredit);
     if (drift) console.warn(JSON.stringify({ message: "a paid call costs more than its approved credits are worth", reel: id, scene: i + 1, estUsd, credits }));
+    // Refused before anything is paid; the caller refunds the scene as for any failure.
+    if (drift && spendGuard(process.env.STUDIO_SPEND_GUARD) === "enforce") throw new GenerationError(priceRoseMessage(i + 1, estUsd as number, credits), true);
     const unpaid = make;
     make = async () => {
       const requestId = nextRequestId(this.deps.db, id, i, extra.take ?? 1);

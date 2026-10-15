@@ -681,3 +681,8 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   on its own; it is not yet wired into song analysis or lyrics, because no worker exists to take those jobs. The app
   download route now refuses `.sh`, `.ps1`, `.zip`, `.bat`, `.cmd` and `.exe` names (it serves only the `.tgz` app
   archive), and a test checks no server source serves such files.
+- 2026-10-15 (M3 follow-up, owner's decision) Price-drift blocking is on: a video call whose listed price is above
+  what its approved credits are worth is refused before anything is sent or paid (no ledger row), and the scene is
+  refunded like any failure, with the reason on the take/reel. Node `STUDIO_SPEND_GUARD`, Worker `SPEND_GUARD`:
+  `enforce` by default, `warn` only flags. On the Worker the check runs after the scene is claimed, so a refused scene
+  is failed and refunded in one batch and the start answers 409 `price_rose`; a reword's take 2 is checked the same way.

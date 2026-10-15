@@ -31,10 +31,20 @@ export function recastCostUsd(seconds: number, resolution: RecastResolution, lip
 
 /**
  * Whether a call would cost more than the credits approved for it are worth (prices rose between the quote and the
- * run). Flagged, never blocking: refusing such a run needs the owner's decision first.
+ * run). Such a call is refused before anything is paid (the owner's decision, 2026-10-15), unless the guard is "warn".
  */
 export function drifted(estUsd: number | null, credits: number, centsPerCredit: number): boolean {
   return estUsd !== null && credits > 0 && estUsd > (credits * centsPerCredit) / 100 + 1e-9;
+}
+
+/** The price guard: "enforce" (the default) refuses a call whose price rose; "warn" only flags it. */
+export function spendGuard(value: string | undefined): "enforce" | "warn" {
+  return (value ?? "").trim().toLowerCase() === "warn" ? "warn" : "enforce";
+}
+
+/** What the person is told when a call is refused because its price rose. */
+export function priceRoseMessage(scene: number, estUsd: number, credits: number): string {
+  return `scene ${scene}: the video model's price rose to $${estUsd.toFixed(2)}, more than the ${credits} credits approved for it; it was not made and its credits come back`;
 }
 
 const round = (usd: number) => Math.round(usd * 10000) / 10000;

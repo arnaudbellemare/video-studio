@@ -12,7 +12,7 @@ import { sceneCredits } from "./pricing.ts";
 import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
 import { ladderAuto, rewordPrompt } from "./moderation.ts";
 import { latestQa, parseMeasurements, qaSummary, recordQa } from "./qa.ts";
-import { noteJob, recordCall, settleStatement } from "./spend.ts";
+import { noteJob, PriceRoseError, recordCall, settleStatement } from "./spend.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -155,7 +155,15 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
     .bind(id, sceneIndex, model.id, prompt, shares[sceneIndex], JSON.stringify(start), now()).run();
   if (claim.meta.changes !== 1) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
   // The paid call goes in the spend ledger before it is made.
-  const call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex] });
+  let call: string;
+  try {
+    call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex] });
+  } catch (error) {
+    // The price rose since the quote: the scene is not made, and its credits come back with the failed take.
+    if (!(error instanceof PriceRoseError)) throw error;
+    await failTake(env, row, { scene: sceneIndex, take: 1, credits: shares[sceneIndex] }, error.message);
+    throw new HttpError(409, "price_rose", error.message);
+  }
   let job: Awaited<ReturnType<typeof submitVideo>>;
   try {
     job = await submitVideo(env, body);

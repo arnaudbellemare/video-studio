@@ -52,7 +52,7 @@ rewritten here as the port spec (`docs/slopacc-claudia-port.md`) states it; Clau
 | G3 | Storage could have run past R2's free tier onto the card | No cap on writes, reads or bytes | R2 work stops at the month's free limits instead of being billed | cloud/src/budget.ts; cloud/tests/money.test.ts | [slopacc] |
 | G4 | A cost the provider never reported showed as $0 | Unknown was summed as zero | The ledger keeps unknown as null and says for how many calls cost is known | server/spend.ts; cloud/src/spend.ts; tests/spend.test.ts | [claudia] |
 | G5 | Nobody could tell what the studio really spent | Credits are the customer's ledger, not the provider's bill | A spend ledger per paid call (listed price before, provider's figure after) and an operator reconcile against the key's usage | server/spend.ts; cloud/src/spend.ts; cloud/tests/spend.test.ts | [claudia] |
-| G6 | A run could cost more than its approved credits were worth | Prices can rise between quote and run | Each call is checked against its approved credits and flagged (warn; blocking needs the owner's OK) | pipeline/spend-core.ts; tests/studio.test.ts | [claudia] |
+| G6 | A run could cost more than its approved credits were worth | Prices can rise between quote and run | Each call is checked against its approved credits and refused before anything is paid, the scene refunded (`STUDIO_SPEND_GUARD` / `SPEND_GUARD=warn` only flags) | pipeline/spend-core.ts; tests/studio.test.ts; cloud/tests/spend.test.ts | [claudia] |
 
 ## H. Colour and encode
 

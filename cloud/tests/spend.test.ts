@@ -86,6 +86,22 @@ test("a failed job settles at 0 with its refund, and a refused submit is its own
   assert.equal((await w.call("GET", "/v1/studio", key)).body.credits.balance, before + 100, "the scene was refunded once, as before");
 });
 
+test("a scene whose price rose since its quote is refused before anything is paid, and refunded", async () => {
+  const { key, image, reel } = await approved(1);
+  // As if the quote were older and cheaper: 50 credits ($0.50) for a scene the model now lists at $0.65.
+  await w.db.prepare("UPDATE reels SET scene_credits_json = ? WHERE id = ?").bind(JSON.stringify([50]), reel).run();
+  const before = (await w.call("GET", "/v1/studio", key)).body.credits.balance as number;
+  const sent = submits;
+  const refused = await w.call("POST", `/v1/reels/${reel}/scenes/1/start`, key, { images: [image] });
+  assert.deepEqual([refused.status, refused.body.error.code], [409, "price_rose"]);
+  assert.match(refused.body.error.message, /price rose to \$0\.65, more than the 50 credits approved/);
+  assert.equal(submits, sent, "nothing went to the video model");
+  const take = (await w.call("GET", `/v1/reels/${reel}`, key)).body.reel.scenes[0].take;
+  assert.deepEqual([take.status, take.error], ["failed", refused.body.error.message]);
+  assert.equal((await w.call("GET", "/v1/studio", key)).body.credits.balance, before + 50, "its credits came back");
+  assert.equal((await spend(reel)).calls.length, 0, "no paid call, no ledger row");
+});
+
 test("only the operator sees spend, and the reconcile sets it beside the key's own usage", async () => {
   const { key, reel } = await approved(1);
   assert.equal((await w.call("GET", `/v1/admin/reels/${reel}/spend`, key)).status, 401, "a customer key is not the operator");

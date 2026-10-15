@@ -1,12 +1,19 @@
 // The spend ledger on the Worker: one row per paid video call, at the listed price before it runs and the provider's
 // own figure after (after Claudia's ledger, MIT). Additive: credits and refunds stay the customer's ledger. Operator
 // only, as is the reconcile against what OpenRouter says the key has spent.
-import { drifted, sceneCostUsd, type SpendKind, spendKind, type SpendStatus } from "../../pipeline/spend-core.ts";
+import { drifted, priceRoseMessage, sceneCostUsd, spendGuard, type SpendKind, spendKind, type SpendStatus } from "../../pipeline/spend-core.ts";
 import type { SlopScene } from "../../server/prompt.ts";
 import { type Env, now } from "./env.ts";
 import { videoModel } from "./openrouter.ts";
 
-/** Records a paid call before it is submitted and returns its request id (one per call: a retry is its own row). */
+/** A call refused because the model's price rose above what its approved credits are worth (SPEND_GUARD=enforce). */
+export class PriceRoseError extends Error {}
+
+/**
+ * Records a paid call before it is submitted and returns its request id (one per call: a retry is its own row). A call
+ * whose price rose above its approved credits' worth is refused first (unless SPEND_GUARD is "warn"): nothing is
+ * recorded or paid, and the caller fails and refunds the take.
+ */
 export async function recordCall(env: Env, call: { accountId: string | null; reelId: string; scene: number; take: number; model: string; sceneSpec: SlopScene; credits: number }): Promise<string> {
   const listed = await videoModel(env).catch(() => null);
   // The listing's prices, when the call runs on the model they are for.
@@ -15,6 +22,7 @@ export async function recordCall(env: Env, call: { accountId: string | null; ree
   const estUsd = sceneCostUsd(call.sceneSpec, Boolean(call.sceneSpec.lipSync), prices);
   const drift = drifted(estUsd, call.credits, Number(env.CENTS_PER_CREDIT));
   if (drift) console.warn(JSON.stringify({ message: "a paid call costs more than its approved credits are worth", reel: call.reelId, scene: call.scene + 1, estUsd, credits: call.credits }));
+  if (drift && spendGuard(env.SPEND_GUARD) === "enforce") throw new PriceRoseError(priceRoseMessage(call.scene + 1, estUsd as number, call.credits));
   const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM spend_ledger WHERE reel_id = ? AND scene = ? AND take = ?").bind(call.reelId, call.scene, call.take).first<{ n: number }>();
   const requestId = `${call.reelId}:${call.scene}:${call.take}:${Number(n?.n ?? 0) + 1}`;
   await env.DB.prepare("INSERT OR IGNORE INTO spend_ledger (request_id, account_id, reel_id, scene, take, provider, model, kind, est_usd, status, credits, price_source, drift, at) VALUES (?, ?, ?, ?, ?, 'openrouter', ?, ?, ?, 'submitted', ?, ?, ?, ?)")
