@@ -40,8 +40,7 @@ let accounts = 0;
 async function ready() {
   accounts += 1;
   const email = `money${accounts}@example.com`;
-  // Each account from its own address: signups are limited per address.
-  const key = (await w.call("POST", "/v1/signup", null, { email }, undefined, { "cf-connecting-ip": `10.0.0.${accounts}` })).body.apiKey as string;
+  const key = await w.signIn(email);
   const { version } = (await w.call("GET", "/v1/rights", key)).body;
   await w.call("POST", "/v1/rights", key, { version });
   assert.equal((await w.operator("POST", "/v1/admin/grant", { email, credits: 5000, ref: `grant-${email}` })).status, 200);

@@ -1,6 +1,8 @@
-// Accounts, API keys (stored hashed), signup limits and the rights statement, on D1.
+// Accounts, API keys (stored hashed), sign-in by emailed code, and the rights statement, on D1.
 import { RIGHTS_TEXT, RIGHTS_VERSION } from "../../server/statements.ts";
 import { type Env, HttpError, newId, now, sha256Hex } from "./env.ts";
+import { sendMail } from "./mail.ts";
+import { checkTurnstile } from "./turnstile.ts";
 
 export type Key = { id: string; accountId: string | null };
 
@@ -16,24 +18,73 @@ export async function authenticate(env: Env, request: Request): Promise<Key> {
   return { id: row.id, accountId: row.account_id };
 }
 
-/** A new account and its key (shown once), limited per address so signups cannot be farmed. */
-export async function signup(env: Env, email: unknown, ip: string): Promise<{ apiKey: string; account: { id: string; email: string } }> {
+const CODE_MINUTES = 15;
+const CODE_ATTEMPTS = 5;
+const CODES_PER_EMAIL_PER_HOUR = 3;
+const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+
+const normalEmail = (email: unknown) => {
   const address = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/.test(address)) throw new HttpError(400, "invalid_email", "give a valid email address");
+  if (!EMAIL_PATTERN.test(address)) throw new HttpError(400, "invalid_email", "give a valid email address");
+  return address;
+};
+
+const codeHash = (env: Env, email: string, code: string) => sha256Hex(`${env.SIGNING_SECRET}|login|${email}|${code}`);
+
+/**
+ * Sends a six-digit sign-in code to an email, after the bot check. The answer is the same whether or not the
+ * email has an account, and every request counts against the address and the email, so the route neither
+ * reveals accounts nor sends mail in bulk.
+ */
+export async function requestCode(env: Env, input: { email?: unknown; turnstile?: unknown }, ip: string, hostname: string): Promise<{ sent: true; minutes: number }> {
+  const email = normalEmail(input?.email);
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM signups WHERE ip = ? AND at > ?").bind(ip, hourAgo).first<{ n: number }>();
-  if ((recent?.n ?? 0) >= SIGNUPS_PER_IP_PER_HOUR) throw new HttpError(429, "too_many_signups", "too many signups from this address; try again in an hour");
-  if (await env.DB.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(address).first()) throw new HttpError(409, "email_taken", "this email already has an account; use its key");
-  const accountId = newId("acct");
+  const recent = await env.DB.prepare("SELECT SUM(ip = ?1) AS by_ip, SUM(email = ?2) AS by_email FROM code_requests WHERE at > ?3").bind(ip, email, hourAgo).first<{ by_ip: number | null; by_email: number | null }>();
+  if ((recent?.by_ip ?? 0) >= SIGNUPS_PER_IP_PER_HOUR || (recent?.by_email ?? 0) >= CODES_PER_EMAIL_PER_HOUR) throw new HttpError(429, "too_many_codes", "too many sign-in codes asked for; try again in an hour");
+  await env.DB.prepare("INSERT INTO code_requests (ip, email, at) VALUES (?, ?, ?)").bind(ip, email, now()).run();
+  await checkTurnstile(env, input?.turnstile, ip, hostname);
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+  await env.DB.prepare("INSERT INTO login_codes (email, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = excluded.created_at")
+    .bind(email, await codeHash(env, email, code), new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(), now()).run();
+  await sendMail(env, {
+    to: email,
+    subject: `${code} is your slopacc code`,
+    text: `Your slopacc sign-in code is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you did not ask for it, ignore this email.`,
+    html: `<p>Your slopacc sign-in code is</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>It works for ${CODE_MINUTES} minutes. If you did not ask for it, ignore this email.</p>`,
+  });
+  return { sent: true, minutes: CODE_MINUTES };
+}
+
+/**
+ * Trades a correct code for a new key (shown once). The first correct code for an email creates its account,
+ * so an account always belongs to whoever reads that inbox. A code works once and allows a few guesses.
+ */
+export async function verifyCode(env: Env, input: { email?: unknown; code?: unknown }): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
+  const email = normalEmail(input?.email);
+  const code = typeof input?.code === "string" ? input.code.trim() : "";
+  const wrong = new HttpError(400, "invalid_code", "that code is wrong or expired; ask for a new one");
+  if (!/^\d{6}$/.test(code)) throw wrong;
+  // Count the guess first (atomically), so parallel guesses cannot exceed the limit.
+  const guess = await env.DB.prepare("UPDATE login_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires_at > ?").bind(email, CODE_ATTEMPTS, now()).run();
+  if (guess.meta.changes !== 1) throw wrong;
+  const row = await env.DB.prepare("SELECT code_hash FROM login_codes WHERE email = ?").bind(email).first<{ code_hash: string }>();
+  const given = await codeHash(env, email, code);
+  const match = row ? crypto.subtle.timingSafeEqual(new TextEncoder().encode(given), new TextEncoder().encode(row.code_hash)) : false;
+  if (!match) throw wrong;
+  // Spend the code: only one caller deletes it, and only that caller gets a key.
+  const spent = await env.DB.prepare("DELETE FROM login_codes WHERE email = ? AND code_hash = ?").bind(email, given).run();
+  if (spent.meta.changes !== 1) throw wrong;
+  const existing = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
+  const accountId = existing?.id ?? newId("acct");
   const keyId = newId("key");
   const apiKey = `vs_${[...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const at = now();
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO accounts (id, email, created_at) VALUES (?, ?, ?)").bind(accountId, address, at),
-    env.DB.prepare("INSERT INTO api_keys (id, account_id, hash, created_at) VALUES (?, ?, ?, ?)").bind(keyId, accountId, await sha256Hex(apiKey), at),
-    env.DB.prepare("INSERT INTO signups (ip, at) VALUES (?, ?)").bind(ip, at),
+    env.DB.prepare("INSERT OR IGNORE INTO accounts (id, email, created_at) VALUES (?, ?, ?)").bind(accountId, email, at),
+    env.DB.prepare("INSERT INTO api_keys (id, account_id, hash, created_at) VALUES (?, (SELECT id FROM accounts WHERE email = ?), ?, ?)").bind(keyId, email, await sha256Hex(apiKey), at),
   ]);
-  return { apiKey, account: { id: accountId, email: address } };
+  const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
+  return { apiKey, account: { id: account?.id as string, email }, created: !existing };
 }
 
 export async function rightsStatement(env: Env, key: Key) {

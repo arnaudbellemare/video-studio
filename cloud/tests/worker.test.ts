@@ -1,5 +1,5 @@
 // The Worker through its HTTP seam, in Miniflare (Cloudflare's local runtime) with real D1 and R2 and a fake
-// OpenRouter: signup, the rights gate, multipart uploads checked by their bytes, quotes priced from the model
+// OpenRouter: sign-in by emailed code, the rights gate, multipart uploads checked by their bytes, quotes priced from the model
 // listing, approval as the only spend, scenes submitted with signed https links and polled until their clip
 // is copied into R2, a failed scene refunded, and signed links that refuse tampering.
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ let w: Awaited<ReturnType<typeof startWorker>>;
 let mf: Awaited<ReturnType<typeof startWorker>>["mf"];
 let call: Awaited<ReturnType<typeof startWorker>>["call"];
 let upload: Awaited<ReturnType<typeof startWorker>>["upload"];
+
 before(async () => {
   // The fake OpenRouter: a listing with Hailuo 3, jobs that finish on the second check, and one that fails.
   w = await startWorker(async (request: Request) => {
@@ -42,12 +43,9 @@ before(async () => {
 });
 after(async () => { await mf.dispose(); });
 
-test("a reel goes from signup to a quote, an approval, scenes at the model and clips in R2", async () => {
-  const signedUp = await call("POST", "/v1/signup", null, { email: "maya@example.com" });
-  assert.equal(signedUp.status, 201);
-  const key = signedUp.body.apiKey as string;
+test("a reel goes from sign-in to a quote, an approval, scenes at the model and clips in R2", async () => {
+  const key = await w.signIn("maya@example.com");
   assert.match(key, /^vs_[0-9a-f]{48}$/);
-  assert.equal((await call("POST", "/v1/signup", null, { email: "MAYA@example.com" })).status, 409, "one account per email");
   assert.equal((await call("GET", "/v1/studio", "vs_not-a-real-key-at-all-000000")).status, 401);
 
   // Nothing is uploaded before the rights statement is accepted.

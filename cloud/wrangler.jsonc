@@ -1,6 +1,6 @@
 // slopacc.com: the studio page (static assets) and its thin API (this Worker), with D1 for records and R2 for
 // files. Plan: ../claudedocs/cloudflare-plan.md. Secrets (set with `wrangler secret put`): OPENROUTER_API_KEY,
-// SIGNING_SECRET, OPERATOR_KEY, later STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.
+// SIGNING_SECRET, OPERATOR_KEY, TURNSTILE_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "slopacc",
@@ -22,6 +22,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "slopacc", "database_id": "e22c4b91-64be-4be6-ab7b-f5095e75121c", "migrations_dir": "migrations" }
   ],
+  // Sign-in codes go out through Cloudflare Email Service (needs slopacc.com onboarded and Workers Paid).
+  "send_email": [{ "name": "EMAIL" }],
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "slopacc-media" }
   ],

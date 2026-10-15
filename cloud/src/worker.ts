@@ -1,6 +1,6 @@
 // slopacc.com's Worker: the thin API behind the studio page. The page and its assets are static files; every
 // /v1 route lands here. Nothing here runs longer than a request: the browser drives the slow parts.
-import { acceptRights, authenticate, type Key, requireRights, rightsStatement, signup } from "./auth.ts";
+import { acceptRights, authenticate, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
 import { usage } from "./budget.ts";
 import { balance, grant } from "./credits.ts";
 import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
@@ -52,9 +52,11 @@ async function route(request: Request, env: Env): Promise<Response> {
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
 
   if (method === "GET" && url.pathname === "/v1/health") return json(200, { ok: true, service: "slopacc" });
-  if (method === "POST" && url.pathname === "/v1/signup") {
+  if (method === "POST" && (url.pathname === "/v1/auth/code" || url.pathname === "/v1/auth/verify")) {
     if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");
-    return json(201, await signup(env, ((await readJson(request)) as { email?: unknown }).email, ip));
+    const body = (await readJson(request)) as Record<string, unknown>;
+    if (url.pathname === "/v1/auth/code") return json(202, await requestCode(env, body, ip, url.hostname));
+    return json(201, await verifyCode(env, body));
   }
   // Signed links carry their own capability: no key, so the page's <video> and the video models can read them.
   if (method === "GET" && parts[1] === "files" && parts.length === 3) return serveFile(env, request, parts[2]);
@@ -62,10 +64,15 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/admin/usage") return json(200, await usage(env));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
-    const body = (await readJson(request)) as { email?: unknown; credits?: unknown; ref?: unknown };
-    const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(String(body.email ?? "").toLowerCase()).first<{ id: string }>();
-    if (!account) throw new HttpError(404, "not_found", "no account with that email");
-    const added = await grant(env, account.id, Number(body.credits), String(body.ref ?? `grant:${Date.now()}`));
+    // Accounts exist only for proven emails, so a grant by email reaches the inbox's owner. The reference is
+    // required: a retried grant with the same reference adds nothing.
+    const body = (await readJson(request)) as { email?: unknown; account?: unknown; credits?: unknown; ref?: unknown };
+    if (typeof body.ref !== "string" || !body.ref.trim()) throw new HttpError(400, "invalid_ref", "give the grant a ref (a retry with the same ref adds nothing)");
+    const account = typeof body.account === "string"
+      ? await env.DB.prepare("SELECT id FROM accounts WHERE id = ?").bind(body.account).first<{ id: string }>()
+      : await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(String(body.email ?? "").trim().toLowerCase()).first<{ id: string }>();
+    if (!account) throw new HttpError(404, "not_found", "no such account");
+    const added = await grant(env, account.id, Number(body.credits), `grant:${body.ref.trim()}`);
     return json(200, { added, balance: await balance(env, account.id) });
   }
 

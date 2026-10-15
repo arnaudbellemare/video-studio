@@ -11,6 +11,12 @@ export type Env = {
   SIGNING_SECRET: string;
   /** Bearer for operator calls (granting credit before Stripe is wired). */
   OPERATOR_KEY?: string;
+  /** Cloudflare Email Service binding for sign-in codes. */
+  EMAIL?: SendEmail;
+  /** Local tests only: sign-in mail is posted here as JSON instead of sent. */
+  MAIL_RELAY_URL?: string;
+  /** Turnstile secret for the bot check in front of sign-in codes. */
+  TURNSTILE_SECRET?: string;
   /** "true" lets strangers sign up; anything else keeps signup closed (pre-launch). */
   SIGNUPS_OPEN?: string;
   PRICE_MULTIPLIER: string;

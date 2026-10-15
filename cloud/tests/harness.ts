@@ -10,7 +10,12 @@ const root = path.resolve(import.meta.dirname, "..");
 
 export type Outbound = (request: Request) => Promise<Response> | Response;
 
+/** The sign-in mail the Worker sent, newest last (the relay stands in for Cloudflare Email Service). */
+export type SentMail = { from: { email: string }; to: string; subject: string; text: string };
+
 export async function startWorker(outbound: Outbound, bindings: Record<string, string> = {}) {
+  const mail: SentMail[] = [];
+  const turnstile: { pass: boolean; hostname: string } = { pass: true, hostname: "localhost" };
   const mf = new Miniflare({
     modules: true,
     scriptPath: path.join(root, "dist/worker.js"),
@@ -18,8 +23,20 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },
     r2Buckets: { MEDIA: "test-media" },
-    bindings: { SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", ...bindings },
-    outboundService: async (request: Request) => outbound(request),
+    bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", ...bindings },
+    outboundService: async (request: Request) => {
+      const url = new URL(request.url);
+      if (url.href === "https://mail.test/send") {
+        mail.push((await request.json()) as SentMail);
+        return new Response(null, { status: 202 });
+      }
+      if (url.href === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
+        const body = (await request.json()) as { secret: string; response: string };
+        const ok = turnstile.pass && body.secret === "turnstile-test-secret" && body.response === "turnstile-ok";
+        return Response.json({ success: ok, hostname: turnstile.hostname, "error-codes": ok ? [] : ["invalid-input-response"] });
+      }
+      return outbound(request);
+    },
   });
   const db = await mf.getD1Database("DB");
   for (const file of readdirSync(path.join(root, "migrations")).filter((f) => f.endsWith(".sql")).sort()) {
@@ -54,7 +71,20 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
 
   const operator = (method: string, route: string, body?: unknown) => call(method, route, "op-test", body);
 
-  return { mf, db, call, upload, operator };
+  /** The code in the newest sign-in mail to `email`. */
+  const codeFor = (email: string) => /\b(\d{6})\b/.exec(mail.filter((m) => m.to === email).at(-1)?.text ?? "")?.[1] ?? null;
+
+  /** Signs in by emailed code (from its own address unless `ip` is given) and returns the new key. */
+  let addresses = 0;
+  const signIn = async (email: string, ip = `10.9.${Math.floor(++addresses / 250)}.${addresses % 250}`) => {
+    const sent = await call("POST", "/v1/auth/code", null, { email, turnstile: "turnstile-ok" }, undefined, { "cf-connecting-ip": ip });
+    assert.equal(sent.status, 202, JSON.stringify(sent.body));
+    const verified = await call("POST", "/v1/auth/verify", null, { email, code: codeFor(email) });
+    assert.equal(verified.status, 201, JSON.stringify(verified.body));
+    return verified.body.apiKey as string;
+  };
+
+  return { mf, db, call, upload, operator, mail, turnstile, codeFor, signIn };
 }
 
 export const png = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Uint8Array(500).fill(1)]);
