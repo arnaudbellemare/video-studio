@@ -15,7 +15,7 @@ export type SentMail = { from: { email: string }; to: string; subject: string; t
 
 export async function startWorker(outbound: Outbound, bindings: Record<string, string> = {}) {
   const mail: SentMail[] = [];
-  const turnstile: { pass: boolean; hostname: string } = { pass: true, hostname: "localhost" };
+  const turnstile: { pass: boolean; hostname: string; action: string } = { pass: true, hostname: "localhost", action: "signin" };
   const mf = new Miniflare({
     modules: true,
     scriptPath: path.join(root, "dist/worker.js"),
@@ -23,7 +23,7 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },
     r2Buckets: { MEDIA: "test-media" },
-    bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", CREDITS_PER_SECOND: "20", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", STRIPE_BASE: "https://stripe.test", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", ...bindings },
+    bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", TURNSTILE_HOSTNAMES: "localhost", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", CREDITS_PER_SECOND: "20", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", STRIPE_BASE: "https://stripe.test", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", ...bindings },
     outboundService: async (request: Request) => {
       const url = new URL(request.url);
       if (url.href === "https://mail.test/send") {
@@ -33,7 +33,7 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
       if (url.href === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
         const body = (await request.json()) as { secret: string; response: string };
         const ok = turnstile.pass && body.secret === "turnstile-test-secret" && body.response === "turnstile-ok";
-        return Response.json({ success: ok, hostname: turnstile.hostname, "error-codes": ok ? [] : ["invalid-input-response"] });
+        return Response.json({ success: ok, hostname: turnstile.hostname, action: turnstile.action, "error-codes": ok ? [] : ["invalid-input-response"] });
       }
       return outbound(request);
     },

@@ -36,13 +36,13 @@ const codeHash = (env: Env, email: string, code: string) => sha256Hex(`${env.SIG
  * email has an account, and every request counts against the address and the email, so the route neither
  * reveals accounts nor sends mail in bulk.
  */
-export async function requestCode(env: Env, input: { email?: unknown; turnstile?: unknown }, ip: string, hostname: string): Promise<{ sent: true; minutes: number }> {
+export async function requestCode(env: Env, input: { email?: unknown; turnstile?: unknown }, ip: string): Promise<{ sent: true; minutes: number }> {
   const email = normalEmail(input?.email);
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
   const recent = await env.DB.prepare("SELECT SUM(ip = ?1) AS by_ip, SUM(email = ?2) AS by_email FROM code_requests WHERE at > ?3").bind(ip, email, hourAgo).first<{ by_ip: number | null; by_email: number | null }>();
   if ((recent?.by_ip ?? 0) >= SIGNUPS_PER_IP_PER_HOUR || (recent?.by_email ?? 0) >= CODES_PER_EMAIL_PER_HOUR) throw new HttpError(429, "too_many_codes", "too many sign-in codes asked for; try again in an hour");
   await env.DB.prepare("INSERT INTO code_requests (ip, email, at) VALUES (?, ?, ?)").bind(ip, email, now()).run();
-  await checkTurnstile(env, input?.turnstile, ip, hostname);
+  await checkTurnstile(env, input?.turnstile, ip);
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
   await env.DB.prepare("INSERT INTO login_codes (email, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = excluded.created_at")
     .bind(email, await codeHash(env, email, code), new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(), now()).run();

@@ -29,6 +29,10 @@
   ],
   "vars": {
     "SIGNUPS_OPEN": "false",
+    // Turnstile: the widget's public site key and the hostnames its tokens may come from. The secret is a
+    // Worker secret (TURNSTILE_SECRET).
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAFXTb3M2UtCyu73R",
+    "TURNSTILE_HOSTNAMES": "slopacc.com,www.slopacc.com",
     "CREDITS_PER_SECOND": "20",
     "PRICE_MULTIPLIER": "1.5",
     "CENTS_PER_CREDIT": "1",

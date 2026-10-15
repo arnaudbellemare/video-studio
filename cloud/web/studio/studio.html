@@ -737,7 +737,7 @@ function showSignIn(msg) {
   }).catch(() => panel.replaceChildren(emailForm()));
 }
 function mountTurnstile(host, sitekey, onToken) {
-  const render = () => window.turnstile.render(host, { sitekey, theme: 'dark', callback: onToken, 'expired-callback': () => onToken(null), 'error-callback': () => onToken(null) });
+  const render = () => window.turnstile.render(host, { sitekey, action: 'signin', theme: 'dark', callback: onToken, 'expired-callback': () => onToken(null), 'error-callback': () => onToken(null) });
   if (window.turnstile) return render();
   const s = document.createElement('script');
   s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';

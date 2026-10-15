@@ -53,7 +53,7 @@ function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (token: str
     let cancelled = false;
     void loadTurnstile().then(() => {
       if (cancelled || !box.current || !window.turnstile) return;
-      window.turnstile.render(box.current, { sitekey: siteKey, theme: "dark", callback: onToken, "expired-callback": () => onToken(null), "error-callback": () => onToken(null) });
+      window.turnstile.render(box.current, { sitekey: siteKey, action: "signin", theme: "dark", callback: onToken, "expired-callback": () => onToken(null), "error-callback": () => onToken(null) });
     });
     return () => { cancelled = true; };
   }, [siteKey, onToken]);

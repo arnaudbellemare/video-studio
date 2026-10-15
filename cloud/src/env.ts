@@ -18,6 +18,8 @@ export type Env = {
   /** Turnstile secret for the bot check in front of sign-in codes, and the widget's public site key. */
   TURNSTILE_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
+  /** Comma-separated hostnames a Turnstile token may come from (never localhost in production). */
+  TURNSTILE_HOSTNAMES?: string;
   /** "true" lets strangers sign up; anything else keeps signup closed (pre-launch). */
   SIGNUPS_OPEN?: string;
   /** Stripe secret key (test or live) and the webhook endpoint's signing secret; both set opens buying. */

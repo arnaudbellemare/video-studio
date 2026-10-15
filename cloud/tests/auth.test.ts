@@ -45,6 +45,9 @@ test("the bot check and the limits come before any mail", async () => {
   w.turnstile.hostname = "evil.example";
   assert.equal((await askCode("cy@example.com", "10.1.0.3")).status, 400, "a token made for another site is refused");
   w.turnstile.hostname = "localhost";
+  w.turnstile.action = "newsletter";
+  assert.equal((await askCode("cy@example.com", "10.1.0.3")).status, 400, "a token made for another form is refused");
+  w.turnstile.action = "signin";
   assert.equal(w.mail.length, sentBefore, "nothing was sent");
   // Three codes an hour per email, whatever the address asking.
   for (const ip of ["10.1.1.1", "10.1.1.2"]) assert.equal((await askCode("di@example.com", ip)).status, 202);
