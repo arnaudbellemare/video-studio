@@ -206,7 +206,12 @@ async function call(path: string, method: string, body: any): Promise<any> {
       ...studio,
       // What the page reads that this server may not send (yet): safe, switched-off defaults.
       account: { email: null, plan: null, ...studio.account },
-      credits: { activity: [], events: [], ...credits, packs: credits.packs ?? studio.billing?.packs ?? [], canBuy: credits.canBuy ?? Boolean(studio.billing?.available) },
+      credits: {
+        activity: [], events: [], ...credits,
+        // The page's pack buttons show "$10" over "1,000 credits".
+        packs: (studio.billing?.packs ?? []).map((pack) => ({ id: pack.id, label: `$${(pack.priceCents / 100).toFixed(0)}`, credits: pack.credits })),
+        canBuy: Boolean(studio.billing?.available),
+      },
       generation: { reason: studio.generation.available ? null : "Video generation is offline right now.", provider: "openrouter", model: null, ...studio.generation },
       chat: studio.chat ?? { available: false, reason: "The director is coming soon. You can still plan and price a video.", model: null },
       takeframe: { available: true },
