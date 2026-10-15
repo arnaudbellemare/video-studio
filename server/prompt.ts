@@ -14,7 +14,7 @@ export const MAX_SCENES = 12;
  * `line`: the words sung while the scene plays (from the song's transcript), for prompts that act them out.
  */
 export type SlopScene = { image?: string; with?: string[]; singer?: string; prompt: string; seconds: number; lipSync?: boolean; cut?: number; line?: string };
-export type CastKind = "character" | "place" | "prop" | "style";
+export type CastKind = "character" | "place" | "wardrobe" | "prop" | "style";
 /** A named reference: the same person, place, object or look across every scene it is in. */
 export type CastMember = { name: string; image: string; kind?: CastKind };
 /**
@@ -68,6 +68,7 @@ export function castPrompt(plan: SlopPlan, scene: SlopScene, change: string | nu
     const kind = member?.kind ?? "character";
     if (kind === "style") return `Image ${k + 1} is a style reference only: match its palette, lighting and texture, never its people.`;
     if (kind === "place") return `Image ${k + 1} is the place ${name}; keep it recognisably the same.`;
+    if (kind === "wardrobe") return `Image ${k + 1} is ${name}, clothing; dress whoever wears it in exactly this, same cut, colours and details.`;
     if (kind === "prop") return `Image ${k + 1} is ${name}, an object; keep it identical wherever it appears.`;
     return `Image ${k + 1} is ${name}, the character shown in reference image ${k + 1}; preserve that exact identity whenever ${name} appears.`;
   });

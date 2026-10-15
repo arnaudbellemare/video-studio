@@ -14,6 +14,8 @@ import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView,
 import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
+import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
+import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
   const model = await videoModel(env);
@@ -68,7 +70,8 @@ export async function sweep(env: Env) {
   const reels = await sweepReels(env);
   const uploads = await removeStaleUploads(env);
   const chats = await settleStaleChats(env);
-  return { ...reels, staleUploads: uploads, settledChats: chats };
+  const lyrics = await sweepLyrics(env);
+  return { ...reels, staleUploads: uploads, settledChats: chats, refundedLyrics: lyrics };
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -131,6 +134,29 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (parts[1] === "media" && parts[3] === "analysis" && parts.length === 4) {
     if (method === "GET") return json(200, await getAnalysis(env, key, parts[2]));
     if (method === "POST") return json(201, await saveAnalysis(env, key, parts[2], await readJson(request, ANALYSIS_BODY_BYTES)));
+  }
+  // The reference bank (slop.cc's reference pool) and Are.na import into it.
+  if (parts[1] === "refs") {
+    if (method === "GET" && parts.length === 2) return json(200, await listRefs(env, key));
+    if (method === "POST" && parts.length === 2) { await requireRights(env, key); return json(201, await addRef(env, key, await readJson(request))); }
+    if (method === "POST" && parts[2] === "arena" && parts.length === 3) { await requireRights(env, key); return json(201, await importArena(env, key, await readJson(request))); }
+    if (method === "PATCH" && parts.length === 3) return json(200, await editRef(env, key, parts[2], await readJson(request)));
+    if (method === "DELETE" && parts.length === 3) return json(200, await deleteRef(env, key, parts[2]));
+  }
+  if (url.pathname === "/v1/arena" && method === "PUT") return json(200, await connectArena(env, key, await readJson(request)));
+  if (url.pathname === "/v1/arena" && method === "DELETE") return json(200, await disconnectArena(env, key));
+  // A song's words: the price, the person's yes, its pieces, and free corrections.
+  if (parts[1] === "media" && parts[3] === "lyrics") {
+    if (method === "GET" && parts.length === 4) return json(200, await getLyrics(env, key, parts[2], Number(url.searchParams.get("seconds") ?? 0) || null));
+    if (method === "POST" && parts.length === 4) { await requireRights(env, key); return json(201, await startLyrics(env, key, parts[2], await readJson(request))); }
+    if (method === "PATCH" && parts.length === 4) return json(200, await editLyrics(env, key, parts[2], await readJson(request, 2_000_000)));
+    if (method === "PUT" && parts[4] === "pieces" && /^\d{1,2}$/.test(parts[5] ?? "") && parts.length === 6) {
+      const cap = (CHUNK_SECONDS + 1) * 32_000 + 1024;
+      if (Number(request.headers.get("content-length") ?? 0) > cap) throw new HttpError(413, "piece_too_long", `a piece is at most ${CHUNK_SECONDS} s`);
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length > cap) throw new HttpError(413, "piece_too_long", `a piece is at most ${CHUNK_SECONDS} s`);
+      return json(200, await putPiece(env, key, parts[2], Number(parts[5]), bytes));
+    }
   }
   if (method === "POST" && url.pathname === "/v1/slop/plan") return json(200, await planReel(env, key, await readJson(request)));
   if (method === "POST" && url.pathname === "/v1/chat") return json(200, await chat(env, key, await readJson(request, CHAT_BODY_BYTES), origin));

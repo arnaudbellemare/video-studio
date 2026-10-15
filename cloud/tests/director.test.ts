@@ -115,7 +115,7 @@ test("a plan from the stored analysis is cut on the bars and accepted by the quo
   const planned = await w.call("POST", "/v1/slop/plan", a.key, body);
   assert.equal(planned.status, 200, JSON.stringify(planned.body));
   const { plan, song, scenes, credits } = planned.body;
-  assert.deepEqual([plan.songStart, plan.bpm, song.window.hooksOnDrop, song.lyrics, planned.body.storyboardJpegBase64], [16, 120, true, "unavailable", null], "the window opens on the drop");
+  assert.deepEqual([plan.songStart, plan.bpm, song.window.hooksOnDrop, song.lyrics, planned.body.storyboardJpegBase64], [16, 120, true, "none", null], "the window opens on the drop");
   assert.deepEqual(plan.scenes.map((s: { cut: number }) => s.cut), [4, 4, 6], "scenes end on bar lines");
   assert.deepEqual(plan.scenes.map((s: { seconds: number }) => s.seconds), [5, 5, 6], "each clip is the shortest that covers its scene");
   assert.deepEqual(scenes.map((s: { role: string }) => s.role), ["hook", "peak", "payoff"]);

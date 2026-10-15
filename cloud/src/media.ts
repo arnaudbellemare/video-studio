@@ -158,7 +158,7 @@ export async function completeUpload(env: Env, key: Key, id: string, body: unkno
  * Stores bytes the Worker produced (a take's clip) as one of the key's files. Room is reserved first (the
  * declared size, else a clip's worth), then the row takes the stored size.
  */
-export async function storeMedia(env: Env, keyId: string, body: ReadableStream | ArrayBuffer, ext: string, kind: MediaKind, name: string, source: "take" | "reel", declaredBytes?: number): Promise<string> {
+export async function storeMedia(env: Env, keyId: string, body: ReadableStream | ArrayBuffer, ext: string, kind: MediaKind, name: string, source: "take" | "reel" | "upload", declaredBytes?: number): Promise<string> {
   const id = newId("med");
   const reserve = declaredBytes && declaredBytes > 0 ? declaredBytes : CLIP_RESERVE;
   const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'uploading', ?8 WHERE ${fits(6, 2)}`)

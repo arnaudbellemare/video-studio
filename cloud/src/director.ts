@@ -20,6 +20,7 @@ import { videoModel } from "./openrouter.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
 import { plainPerSecond, quote, type reelView } from "./reels.ts";
 import { STYLES } from "./styles.ts";
+import { bankForPlanning, SCENE_REFERENCES } from "./refs.ts";
 
 const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -80,7 +81,7 @@ type Message =
 
 const castItems = {
   type: "object",
-  properties: { name: { type: "string" }, image: { type: "string" }, kind: { type: "string", enum: ["character", "place", "prop", "style"] } },
+  properties: { name: { type: "string" }, image: { type: "string" }, kind: { type: "string", enum: ["character", "place", "wardrobe", "prop", "style"] } },
   additionalProperties: false,
   required: ["name", "image", "kind"],
 };
@@ -93,7 +94,7 @@ const TOOLS = [
       type: "object",
       properties: {
         pictures: { type: "array", items: { type: "string" }, description: "media refs of pictures to use, one per scene in order (start frames, or with a cast the settings). May be empty when there is a cast." },
-        cast: { type: ["array", "null"], items: castItems, description: "Named people (and places, props, a style) to keep the same in every scene, each with a picture; null for none." },
+        cast: { type: ["array", "null"], items: castItems, description: "The references to use from the customer's reference bank (people, places, wardrobe, props, styles), each with its picture; null for none." },
         song: { type: ["string", "null"], description: "media ref of the song, or null." },
         seconds: { type: "integer", description: "About how long the reel should run (5 to 60; 15 is a good default for Reels)." },
         aspect: { type: "string", enum: ["9:16", "16:9", "1:1"] },
@@ -164,7 +165,7 @@ const TOOLS = [
   },
 ].map(({ name, description, parameters }) => ({ type: "function" as const, function: { name, description, parameters } }));
 
-function systemPrompt(o: { perSecond: number; balance: number; cap: number; generation: boolean }): string {
+function systemPrompt(o: { perSecond: number; balance: number; cap: number; generation: boolean; bank: { name: string; image: string; kind: string; lead: boolean }[] }): string {
   return `You are the director at slopacc. Customers make short, playful AI music videos ("slop reels") from their own pictures: each scene starts from one of their pictures, a video model animates it for a few seconds from your prompt, and the clips are cut together over their song.
 
 How a reel works:
@@ -177,6 +178,8 @@ How to work:
 - With a song, call plan_reel first: it finds the best part of the song and cuts on its bars, which makes the reel feel right. Then rewrite its starter prompts with the customer's idea and pass the plan to quote_reel unchanged otherwise (keep songStart, bpm and each cut). If plan_reel says the song has not been analysed yet, tell the customer the page is still reading the song and to try again in a moment.
 - Singing: here a scene sings only through its cast. A scene with lipSync true makes its singer (a cast member in the scene) sing that scene's part of the song, mouth synced to the vocals; it needs the song, works best with a clear, front-facing face, and the singing drives the motion, so still write a one-line prompt describing the shot. Use it for the vocal moments, not instrumental parts.
 - Consistent people: when the customer's pictures show the same people across scenes, or they name someone ("this is Maya"), make a cast: one clear front-facing picture per person, with a short name in capitals (MAYA). Pass it to plan_reel; scenes then list who is in them and keep their faces the same. Use the names in prompts ("MAYA spins, RICO laughs"). A singing scene names its singer.
+- The customer's reference bank (their named pictures, each with a role): ${o.bank.length ? o.bank.map((r) => `${r.name} (${r.kind === "character" ? "person" : r.kind === "place" ? "location" : r.kind}${r.lead ? ", lead" : ""}) ${r.image}`).join("; ") : "empty"}. Use these as the cast (kind = its role: character, place, wardrobe, prop or style), with their exact names and media refs, and give each scene only the references it needs, at most ${SCENE_REFERENCES} per scene (the scene's own picture counts). The lead is the main person. A style reference sets the look of the scenes it is in; wardrobe dresses whoever wears it.
+- Lyrics: when the song's words were found, plan_reel puts the words sung over each scene in its line; write those scenes around what is sung. If they were not found, plan on the beat; the customer can find the words on the song for a few credits.
 - Styles: a reel can be made in one look (${STYLES.map((s) => `${s.id}: ${s.name}, ${s.tagline.toLowerCase()}`).join("; ")}). When the customer names or picks one, pass its id as plan_reel's style; the look is added to every scene, so do not repeat it in prompts. Keep the plan's style when you quote it.
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
@@ -335,7 +338,7 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
     }
     const have = await balance(env, accountId);
     const model = await videoModel(env);
-    messages.unshift({ role: "system", content: systemPrompt({ perSecond: plainPerSecond(env, model), balance: have, cap: config.maxCredits, generation: Boolean(env.OPENROUTER_API_KEY) }) });
+    messages.unshift({ role: "system", content: systemPrompt({ perSecond: plainPerSecond(env, model), balance: have, cap: config.maxCredits, generation: Boolean(env.OPENROUTER_API_KEY), bank: await bankForPlanning(env, key) }) });
 
     const runTool = async (name: string, input: Record<string, unknown>): Promise<{ text: string; images?: Part[] }> => {
       if (name === "list_library") {
@@ -344,7 +347,8 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         ).bind(key.id).all<{ id: string; kind: string; name: string; profile_json: string | null }>()).results
           // The page stores its own song slices and finished cuts as uploads (slice-…, reel-…); they are not the customer's.
           .filter((m) => !/^(slice|reel)-/.test(m.name));
-        const state = (m: { kind: string; profile_json: string | null }) => m.kind !== "audio" ? "" : m.profile_json === null ? "  (not analysed yet)" : m.profile_json === "null" ? "  (no steady beat: plans keep whole clips)" : "  (ready to plan)";
+        const worded = new Set((await env.DB.prepare("SELECT media_id FROM lyrics WHERE key_id = ? AND status = 'ready'").bind(key.id).all<{ media_id: string }>()).results.map((r) => r.media_id));
+        const state = (m: { id: string; kind: string; profile_json: string | null }) => m.kind !== "audio" ? "" : (m.profile_json === null ? "  (not analysed yet)" : m.profile_json === "null" ? "  (no steady beat: plans keep whole clips)" : "  (ready to plan)") + (worded.has(m.id) ? " (words found)" : "");
         return { text: items.length ? items.map((m) => `media:${m.id}  ${m.kind}  ${m.name}${state(m)}`).join("\n") : "The library is empty." };
       }
       if (name === "list_reels") {

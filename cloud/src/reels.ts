@@ -2,7 +2,7 @@
 // browser starts each scene and asks about it until its clip is in R2. The browser cuts the reel from the
 // clips and the song and hands it back. Prompts are compiled with the same code as the Node studio.
 import { z } from "zod";
-import { castPrompt, MAX_SCENE_REFERENCES, MAX_SCENES, type SceneContext, type SlopPlan } from "../../server/prompt.ts";
+import { castPrompt, MAX_SCENES, type SceneContext, type SlopPlan } from "../../server/prompt.ts";
 import { type Key, requireRights } from "./auth.ts";
 import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
@@ -13,6 +13,7 @@ import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextS
 import { ladderAuto, rewordPrompt } from "./moderation.ts";
 import { latestQa, parseMeasurements, qaSummary, recordQa } from "./qa.ts";
 import { noteJob, PriceRoseError, recordCall, settleStatement } from "./spend.ts";
+import { REF_ROLES, SCENE_REFERENCES } from "./refs.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -33,7 +34,7 @@ const planSchema = z.object({
   song: ref.nullable().optional(),
   scenes: z.array(z.object({
     image: ref.optional(),
-    with: z.array(castName).max(MAX_SCENE_REFERENCES).optional(),
+    with: z.array(castName).max(SCENE_REFERENCES).optional(),
     singer: castName.optional(),
     prompt: z.string().trim().min(3).max(600),
     seconds: z.number().int().min(5).max(10),
@@ -41,7 +42,7 @@ const planSchema = z.object({
     cut: z.number().min(1).max(10).optional(),
     line: z.string().trim().max(300).optional(),
   }).strict()).min(1).max(MAX_SCENES),
-  cast: z.array(z.object({ name: castName, image: ref, kind: z.enum(["character", "place", "prop", "style"]).optional() }).strict()).max(6).optional(),
+  cast: z.array(z.object({ name: castName, image: ref, kind: z.enum(REF_ROLES).optional() }).strict()).max(24).optional(),
   songStart: z.number().min(0).optional(),
   bpm: z.number().min(40).max(250).optional(),
   style: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
@@ -72,7 +73,7 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string) 
     if (scene.image) await ownMedia(env, key, scene.image, "image");
     const unknown = cast.find((n) => !names.has(n.toLowerCase()));
     if (unknown) fail(`scenes.${i}.with: ${unknown} is not in the cast`);
-    if (cast.length + (scene.image ? 1 : 0) > MAX_SCENE_REFERENCES) fail(`scenes.${i}: at most ${MAX_SCENE_REFERENCES} references per scene`);
+    if (cast.length + (scene.image ? 1 : 0) > SCENE_REFERENCES) fail(`scenes.${i}: at most ${SCENE_REFERENCES} references per scene`);
     if (scene.singer && !cast.some((n) => n.toLowerCase() === scene.singer?.toLowerCase())) fail(`scenes.${i}.singer: ${scene.singer} is not in this scene`);
     // Singing goes through the reference model with the scene's song slice, so it needs a song and a cast.
     if (scene.lipSync && !plan.song) fail(`scenes.${i}: a singing scene needs the reel's song`);
@@ -121,7 +122,7 @@ export async function approve(env: Env, key: Key, id: string, credits: unknown, 
 
 const startSchema = z.object({
   /** "Image 1"… in order: the scene's cast pictures in `with` order (prepared by the browser), then its own picture. */
-  images: z.array(ref).min(1).max(MAX_SCENE_REFERENCES),
+  images: z.array(ref).min(1).max(SCENE_REFERENCES),
   /** The scene's slice of the song (WAV): sung when the scene sings, else with the voice filtered out. */
   audio: ref.nullable().optional(),
   change: z.string().trim().max(400).optional(),

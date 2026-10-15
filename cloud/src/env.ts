@@ -31,6 +31,8 @@ export type Env = {
   /** Multiple of OpenRouter's cost charged for director messages. */
   PRICE_MULTIPLIER: string;
   CENTS_PER_CREDIT: string;
+  /** OpenRouter's whisper-1 price in USD per minute (default 0.006), from which a song's lyrics credits are set. */
+  LYRICS_USD_PER_MINUTE?: string;
   /** "enforce" (default) refuses a video call whose price rose above its approved credits' worth; "warn" only flags it. */
   SPEND_GUARD?: string;
   /** "reword" (default) lets a scene a filter refused be reworded once on its own; "none" turns that off. */

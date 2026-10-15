@@ -6,7 +6,9 @@
 // image (no still preparation here). Nothing here generates video or spends credit.
 import { z } from "zod";
 import { bestWindow, pacedScenes, type ShotRole, type SongProfile, VOCAL_THRESHOLD } from "../../pipeline/beats-core.ts";
-import { type CastMember, MAX_SCENE_REFERENCES, MAX_SCENES, type SlopPlan, type SlopScene } from "../../server/prompt.ts";
+import { type CastMember, MAX_SCENES, type SlopPlan, type SlopScene } from "../../server/prompt.ts";
+import { REF_ROLES, SCENE_REFERENCES } from "./refs.ts";
+import { readyWords, sceneLines } from "./lyrics.ts";
 import type { Key } from "./auth.ts";
 import { type Env, HttpError } from "./env.ts";
 import { ownMedia } from "./media.ts";
@@ -35,8 +37,8 @@ export const planInput = z.object({
   cast: z.array(z.object({
     name: castName,
     image: z.string().regex(MEDIA_REF),
-    kind: z.enum(["character", "place", "prop", "style"]).optional(),
-  }).strict()).max(6).optional(),
+    kind: z.enum(REF_ROLES).optional(),
+  }).strict()).max(24).optional(),
   song: z.string().regex(MEDIA_REF).nullable().optional(),
   seconds: z.number().min(5).max(60).optional(),
   aspect: z.enum(["9:16", "16:9", "1:1"]).optional(),
@@ -92,7 +94,7 @@ function sceneBuilder(pictures: string[], cast: CastMember[], vibe: string) {
   // Characters first, styles last, so the people are always in.
   const named = cast.filter((c) => (c.kind ?? "character") !== "style").concat(cast.filter((c) => c.kind === "style"));
   const singer = cast.find((c) => (c.kind ?? "character") === "character")?.name;
-  const castFor = () => named.slice(0, MAX_SCENE_REFERENCES - (pictures.length ? 1 : 0)).map((c) => c.name);
+  const castFor = () => named.slice(0, SCENE_REFERENCES - (pictures.length ? 1 : 0)).map((c) => c.name);
   const who = (names: string[]) => {
     const people = names.filter((n) => (cast.find((c) => c.name === n)?.kind ?? "character") === "character");
     return people.length ? (people.length === 1 ? people[0] : `${people.slice(0, -1).join(", ")} and ${people[people.length - 1]}`) : "the subject";
@@ -120,8 +122,8 @@ export type ReelPlan = {
   plan: SlopPlan;
   credits: number;
   scenes: { role: ShotRole | "scene"; start: number | null; cut: number | null; seconds: number; energy: number | null; vocal: boolean }[];
-  /** `lyrics` is always "unavailable" here: the Worker does not transcribe songs. */
-  song: (SongSummary & { lyrics: "unavailable" }) | null;
+  /** `lyrics`: "ready" when the song's words were found (each scene then carries its sung `line`), else "none". */
+  song: (SongSummary & { lyrics: "ready" | "none" }) | null;
   /** The Node studio's tiled stills; the Worker makes none. */
   storyboardJpegBase64: null;
 };
@@ -177,12 +179,18 @@ export async function planReel(env: Env, key: Key, input: unknown): Promise<Reel
     scenes = roles.map((role) => ({ role, start: null, cut: null, seconds: each, energy: null, vocal: false }));
     plan = { title, aspect, song, scenes: roles.map((role, i) => sceneFor(i, each, role, false)), ...(cast.length ? { cast } : {}), ...(style ? { style: style.id } : {}) };
   }
+  // The words sung over each scene, when the song's words were found.
+  const words = song ? await readyWords(env, key, song) : null;
+  if (words && plan.songStart !== undefined) {
+    const lines = sceneLines(words, plan.songStart, plan.scenes.map((s) => s.cut ?? s.seconds));
+    plan = { ...plan, scenes: plan.scenes.map((s, i) => (lines[i] ? { ...s, line: lines[i] as string } : s)) };
+  }
   const model = await videoModel(env);
   return {
     plan,
     credits: plan.scenes.reduce((total, scene) => total + sceneCredits(env, scene, model), 0),
     scenes,
-    song: profile ? { ...summary(profile, seconds), lyrics: "unavailable" } : null,
+    song: profile ? { ...summary(profile, seconds), lyrics: words ? "ready" : "none" } : null,
     storyboardJpegBase64: null,
   };
 }
