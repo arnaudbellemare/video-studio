@@ -11,6 +11,8 @@ export type Settings = {
   python: string;
   paradeePython: string;
   ffmpeg: string;
+  /** ffprobe, for the QA gates that read stream tags. */
+  ffprobe: string;
   kokoroModel: string;
   kokoroVoices: string;
   /** Kokoro export with a durations output: word timing from the voice itself; optional. */
@@ -32,6 +34,7 @@ export function settings(): Settings {
     python: process.env.STUDIO_PYTHON ?? path.join(kokoroHome, "venv/bin/python"),
     paradeePython: process.env.PARADEE_PYTHON ?? path.join(os.homedir(), ".cache/paradee/venv/bin/python"),
     ffmpeg: process.env.STUDIO_FFMPEG ?? "ffmpeg",
+    ffprobe: process.env.STUDIO_FFPROBE ?? "ffprobe",
     kokoroModel: process.env.KOKORO_ONNX_MODEL ?? path.join(kokoroHome, "kokoro-v1.0.onnx"),
     kokoroVoices: process.env.KOKORO_ONNX_VOICES ?? path.join(kokoroHome, "voices-v1.0.bin"),
     kokoroTimestamped: [process.env.KOKORO_TIMESTAMPED_MODEL ?? path.join(kokoroHome, "kokoro-v1.0-timestamped-q8.onnx")].find((f) => f && existsSync(f)) ?? null,
