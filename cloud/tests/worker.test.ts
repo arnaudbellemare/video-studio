@@ -72,19 +72,19 @@ test("a reel goes from sign-in to a quote, an approval, scenes at the model and 
   const quoted = await call("POST", "/v1/reels/quote", key, { plan });
   assert.equal(quoted.status, 201, JSON.stringify(quoted.body));
   const reel = quoted.body.reel;
-  // (5 × 0.13 + 0.04) × 1.5 = 103.5 → 104; 5 × 0.13 × 1.5 = 97.5 → 98.
-  assert.deepEqual(reel.scenes.map((s: { credits: number }) => s.credits), [104, 98]);
-  assert.equal(reel.credits, 202);
+  // A flat 20 credits per generated second, the cast picture included: 5 s → 100 each.
+  assert.deepEqual(reel.scenes.map((s: { credits: number }) => s.credits), [100, 100]);
+  assert.equal(reel.credits, 200);
   assert.equal(reel.style.name, "Claymation");
   assert.equal((await call("POST", "/v1/reels/quote", key, { plan: { ...plan, style: "no-such-look" } })).status, 400);
 
   // Approval is the only spend, for exactly the quote, atomically with the balance.
-  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 202 })).status, 402, "no credit yet");
+  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 200 })).status, 402, "no credit yet");
   assert.equal((await mf.dispatchFetch("http://localhost/v1/admin/grant", { method: "POST", headers: { authorization: "Bearer op-test", "content-type": "application/json" }, body: JSON.stringify({ email: "maya@example.com", credits: 1000, ref: "test-grant" }) })).status, 200);
-  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 201 })).status, 409, "only the exact quote");
-  const approved = await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 202 });
-  assert.deepEqual([approved.status, approved.body.balance, approved.body.reel.status], [202, 798, "approved"]);
-  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 202 })).status, 409, "never twice");
+  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 199 })).status, 409, "only the exact quote");
+  const approved = await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 200 });
+  assert.deepEqual([approved.status, approved.body.balance, approved.body.reel.status], [202, 800, "approved"]);
+  assert.equal((await call("POST", `/v1/reels/${reel.id}/approve`, key, { credits: 200 })).status, 409, "never twice");
 
   // Scene 1 (cast): its picture and its song slice go to the model as signed links, with the compiled prompt.
   const started = await call("POST", `/v1/reels/${reel.id}/scenes/1/start`, key, { images: [muse.body.ref], audio: bed.body.ref });
@@ -122,6 +122,6 @@ test("a reel goes from sign-in to a quote, an approval, scenes at the model and 
   await call("POST", `/v1/reels/${reel.id}/scenes/2/poll`, key);
   const failed = await call("POST", `/v1/reels/${reel.id}/scenes/2/poll`, key);
   assert.deepEqual([failed.body.reel.scenes[1].take.status, failed.body.reel.scenes[1].take.error], ["failed", "Request Moderated"]);
-  assert.equal((await call("GET", "/v1/studio", key)).body.credits.balance, 798 + 98, "the failed scene's share comes back");
+  assert.equal((await call("GET", "/v1/studio", key)).body.credits.balance, 800 + 100, "the failed scene's share comes back");
   assert.equal((await call("POST", `/v1/reels/${reel.id}/finish`, key, { video: muse.body.ref })).status, 400, "a reel is a video");
 });

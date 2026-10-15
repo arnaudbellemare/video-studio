@@ -29,6 +29,7 @@
   ],
   "vars": {
     "SIGNUPS_OPEN": "false",
+    "CREDITS_PER_SECOND": "20",
     "PRICE_MULTIPLIER": "1.5",
     "CENTS_PER_CREDIT": "1",
     "OPENROUTER_BASE": "https://openrouter.ai",

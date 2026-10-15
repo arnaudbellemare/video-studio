@@ -8,9 +8,10 @@ import { type Env, HttpError, now } from "./env.ts";
 
 /** Packs on sale, priced in US cents. One credit is CENTS_PER_CREDIT cents. */
 export const PACKS = [
-  { id: "starter", name: "Starter", cents: 500 },
-  { id: "creator", name: "Creator", cents: 1500 },
-  { id: "studio", name: "Studio", cents: 4000 },
+  { id: "starter", name: "Starter", cents: 1000 },
+  { id: "creator", name: "Creator", cents: 2500 },
+  { id: "studio", name: "Studio", cents: 5000 },
+  { id: "label", name: "Label", cents: 10000 },
 ] as const;
 
 const SIGNATURE_TOLERANCE_SECONDS = 300;

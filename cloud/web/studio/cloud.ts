@@ -50,8 +50,8 @@ async function analyse(ref: string, buffer?: AudioBuffer): Promise<void> {
   source.buffer = decoded;
   source.connect(context.destination);
   source.start(0, 0, seconds);
+  // No steady beat is an answer too (null): the planner then cuts even scenes instead of bars.
   const profile = songProfile((await context.startRendering()).getChannelData(0));
-  if (!profile) throw new ApiError(422, "no_beat", "this song has no steady beat to cut on");
   await workerApi("POST", `/v1/media/${id}/analysis`, { profile });
 }
 

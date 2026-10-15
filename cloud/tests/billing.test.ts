@@ -43,13 +43,13 @@ async function checkout(pack = "starter") {
 
 test("a checkout charges the pack's price and remembers what it is worth", async () => {
   const { key, session, form } = await checkout("creator");
-  assert.deepEqual([form.get("mode"), form.get("line_items[0][price_data][unit_amount]"), form.get("line_items[0][price_data][currency]")], ["payment", "1500", "usd"]);
+  assert.deepEqual([form.get("mode"), form.get("line_items[0][price_data][unit_amount]"), form.get("line_items[0][price_data][currency]")], ["payment", "2500", "usd"]);
   assert.equal(form.get("client_reference_id"), (await w.call("GET", "/v1/studio", key)).body.account.id);
   assert.match(form.get("success_url") ?? "", /\/\?credits=success$/, "back to the studio page, which shows the credit arriving");
   const listed = (await w.call("GET", "/v1/billing", key)).body;
-  assert.deepEqual([listed.purchases[0].session_id, listed.purchases[0].credits, listed.purchases[0].status, listed.balance], [session, 1500, "pending", 0]);
+  assert.deepEqual([listed.purchases[0].session_id, listed.purchases[0].credits, listed.purchases[0].status, listed.balance], [session, 2500, "pending", 0]);
   assert.equal((await w.call("POST", "/v1/billing/checkout", key, { pack: "free-money" })).status, 400);
-  assert.equal((await w.call("GET", "/v1/studio", key)).body.billing.packs.length, 3);
+  assert.equal((await w.call("GET", "/v1/studio", key)).body.billing.packs.length, 4);
 });
 
 test("a paid checkout pays out once, however often Stripe repeats it", async () => {
@@ -58,7 +58,7 @@ test("a paid checkout pays out once, however often Stripe repeats it", async () 
   const answers = await Promise.all([1, 2, 3, 4].map(() => deliver("checkout.session.completed", paid)));
   assert.ok(answers.every((a) => a.status === 200));
   await deliver("checkout.session.async_payment_succeeded", paid);
-  assert.equal(await balance(key), 500, "the row's 500 credits, once, whatever the event's metadata says");
+  assert.equal(await balance(key), 1000, "the row's 1000 credits, once, whatever the event's metadata says");
 });
 
 test("an unpaid checkout pays nothing until its payment succeeds", async () => {
@@ -66,7 +66,7 @@ test("an unpaid checkout pays nothing until its payment succeeds", async () => {
   await deliver("checkout.session.completed", { id: session, payment_status: "unpaid", payment_intent: "pi_later" });
   assert.equal(await balance(key), 0);
   await deliver("checkout.session.async_payment_succeeded", { id: session, payment_status: "paid", payment_intent: "pi_later" });
-  assert.equal(await balance(key), 500);
+  assert.equal(await balance(key), 1000);
 });
 
 test("forged, stale and unknown events change nothing", async () => {
@@ -82,9 +82,9 @@ test("forged, stale and unknown events change nothing", async () => {
 test("refunds take back the refunded share once, in any order", async () => {
   const { key, session } = await checkout();
   await deliver("checkout.session.completed", { id: session, payment_status: "paid", payment_intent: "pi_refund" });
-  assert.equal(await balance(key), 500);
-  const full = { payment_intent: "pi_refund", amount: 500, amount_refunded: 500 };
-  const half = { payment_intent: "pi_refund", amount: 500, amount_refunded: 250 };
+  assert.equal(await balance(key), 1000);
+  const full = { payment_intent: "pi_refund", amount: 1000, amount_refunded: 1000 };
+  const half = { payment_intent: "pi_refund", amount: 1000, amount_refunded: 500 };
   // The full refund arrives before the partial one, twice, and alongside it.
   await Promise.all([deliver("charge.refunded", full), deliver("charge.refunded", half)]);
   await deliver("charge.refunded", full);
@@ -95,8 +95,8 @@ test("refunds take back the refunded share once, in any order", async () => {
 test("a partial refund takes back its share, and a dispute the rest", async () => {
   const { key, session } = await checkout();
   await deliver("checkout.session.completed", { id: session, payment_status: "paid", payment_intent: "pi_for_ch_disputed" });
-  await deliver("charge.refunded", { payment_intent: "pi_for_ch_disputed", amount: 500, amount_refunded: 100 });
-  assert.equal(await balance(key), 400);
+  await deliver("charge.refunded", { payment_intent: "pi_for_ch_disputed", amount: 1000, amount_refunded: 200 });
+  assert.equal(await balance(key), 800);
   await deliver("charge.dispute.created", { charge: "ch_disputed" });
   assert.equal(await balance(key), 0);
 });

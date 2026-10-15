@@ -23,7 +23,7 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },
     r2Buckets: { MEDIA: "test-media" },
-    bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", STRIPE_BASE: "https://stripe.test", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", ...bindings },
+    bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", CREDITS_PER_SECOND: "20", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", STRIPE_BASE: "https://stripe.test", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", ...bindings },
     outboundService: async (request: Request) => {
       const url = new URL(request.url);
       if (url.href === "https://mail.test/send") {

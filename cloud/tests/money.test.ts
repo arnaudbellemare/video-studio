@@ -48,7 +48,7 @@ async function ready() {
   return { key, image };
 }
 
-/** An approved reel of `scenes` picture scenes (98 credits each). */
+/** An approved reel of `scenes` picture scenes (100 credits each: 5 s at 20 a second). */
 async function approvedReel(key: string, image: string, scenes = 1) {
   const plan = { title: "Money test", aspect: "9:16", scenes: Array.from({ length: scenes }, () => ({ image, prompt: "a slow push-in", seconds: 5 })) };
   const reel = (await w.call("POST", "/v1/reels/quote", key, { plan })).body.reel;
@@ -100,7 +100,7 @@ test("simultaneous polls of a failed job refund the scene once", async () => {
   const spent = await balance(key);
   jobs.set(await jobOf(reel), { status: "failed", error: "Request Moderated" });
   await Promise.all(Array.from({ length: 5 }, () => w.call("POST", `/v1/reels/${reel}/scenes/1/poll`, key)));
-  assert.equal(await balance(key), spent + 98);
+  assert.equal(await balance(key), spent + 100);
 });
 
 test("the sweep copies the clip of a take nobody is polling", async () => {
@@ -124,7 +124,7 @@ test("the sweep refunds a take that hangs past its limit", async () => {
   await backdate("takes", "created_at", reel, 60);
   await sweep();
   const take = (await w.call("GET", `/v1/reels/${reel}`, key)).body.reel.scenes[0].take;
-  assert.deepEqual([take.status, await balance(key)], ["failed", spent + 98]);
+  assert.deepEqual([take.status, await balance(key)], ["failed", spent + 100]);
   jobs.set(await jobOf(reel), { status: "completed" });
   await w.call("POST", `/v1/reels/${reel}/scenes/1/poll`, key);
   assert.equal((await w.call("GET", `/v1/reels/${reel}`, key)).body.reel.scenes[0].take.status, "failed", "a refunded take stays refunded");
@@ -134,7 +134,7 @@ test("the sweep refunds an approved reel nobody started, and it cannot start aft
   const { key, image } = await ready();
   const start = await balance(key);
   const reel = await approvedReel(key, image, 2);
-  assert.equal(await balance(key), start - 196);
+  assert.equal(await balance(key), start - 200);
   await backdate("reels", "approved_at", reel, 25 * 60);
   await sweep();
   assert.equal(await balance(key), start, "every unstarted scene comes back");

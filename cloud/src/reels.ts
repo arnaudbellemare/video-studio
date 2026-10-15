@@ -2,12 +2,13 @@
 // browser starts each scene and asks about it until its clip is in R2. The browser cuts the reel from the
 // clips and the song and hands it back. Prompts are compiled with the same code as the Node studio.
 import { z } from "zod";
-import { castPrompt, MAX_SCENE_REFERENCES, MAX_SCENES, type SceneContext, type SlopPlan, type SlopScene } from "../../server/prompt.ts";
+import { castPrompt, MAX_SCENE_REFERENCES, MAX_SCENES, type SceneContext, type SlopPlan } from "../../server/prompt.ts";
 import { type Key, requireRights } from "./auth.ts";
-import { balance, creditsForUsd, refundStatement, spendStatement } from "./credits.ts";
+import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
+import { sceneCredits } from "./pricing.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -45,18 +46,7 @@ const planSchema = z.object({
 type ReelRow = { id: string; key_id: string; account_id: string | null; title: string; plan_json: string; model_json: string | null; credits: number; scene_credits_json: string; status: string; video_media: string | null; quote_expires_at: string; created_at: string; approved_at: string | null; finished_at: string | null };
 type TakeRow = { reel_id: string; scene: number; take: number; status: string; model: string; job_id: string | null; poll_url: string | null; prompt: string; clip_media: string | null; credits: number; cost_usd: number | null; error: string | null; created_at: string; finished_at: string | null };
 
-/** One scene's price: the model's per-second rate (with a cast, the reference rate and its per-picture fee) times the multiplier. */
-export function sceneCredits(env: Env, scene: SlopScene, model: VideoModel): number {
-  const cast = scene.with?.length ?? 0;
-  const rate = cast ? model.prices.reference ?? model.prices.clip : model.prices.clip;
-  const pictures = cast ? cast + (scene.image ? 1 : 0) : 0;
-  return creditsForUsd(env, rate * scene.seconds + pictures * (model.prices.referenceImage ?? 0));
-}
-
-/** Credits per second of a plain scene (cast scenes add a small per-picture fee), to one decimal. */
-export function plainPerSecond(env: Env, model: VideoModel): number {
-  return Math.round(((model.prices.clip * Number(env.PRICE_MULTIPLIER) * 100) / Number(env.CENTS_PER_CREDIT)) * 10) / 10;
-}
+export { plainPerSecond, sceneCredits } from "./pricing.ts";
 
 /** Checks a plan against the key's files and the model, and stores it as a quote. Charges nothing. */
 export async function quote(env: Env, key: Key, input: unknown, origin: string) {

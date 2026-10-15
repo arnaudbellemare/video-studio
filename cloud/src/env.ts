@@ -24,6 +24,9 @@ export type Env = {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_BASE: string;
+  /** Flat price of a generated second of video, in credits (reference pictures included). */
+  CREDITS_PER_SECOND: string;
+  /** Multiple of OpenRouter's cost charged for director messages. */
   PRICE_MULTIPLIER: string;
   CENTS_PER_CREDIT: string;
   /** The director chat's OpenRouter model id (default anthropic/claude-sonnet-5.5). */

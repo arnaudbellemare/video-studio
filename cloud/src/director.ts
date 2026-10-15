@@ -169,7 +169,7 @@ function systemPrompt(o: { perSecond: number; balance: number; cap: number; gene
 
 How a reel works:
 - Each scene = one picture (or a cast) + one prompt + a length of ${DURATIONS.join(", ")} seconds. At most ${MAX_SCENES} scenes. Aspect 9:16 (vertical, the default for Reels/TikTok/Shorts), 16:9 or 1:1.
-- Price: from ${o.perSecond} credits per second of video (cast scenes cost a little more; quote_reel gives the exact amount). The customer's balance is ${o.balance} credits. Each of your replies costs them up to ${o.cap} credits, so be brief.
+- Price: ${o.perSecond} credits per second of video, reference pictures included (quote_reel gives the exact amount). The customer's balance is ${o.balance} credits. Each of your replies costs them up to ${o.cap} credits, so be brief.
 - With a song, the cut follows its beat: each scene ends on a bar line inside its clip, so the finished video can run a little shorter than the seconds generated (credit is for seconds generated). With no song the cut is silent.
 ${o.generation ? "" : "- Video generation is not configured on this server right now, so you can plan but a quote cannot be approved yet. Say so if they try.\n"}
 How to work:
