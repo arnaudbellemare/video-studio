@@ -6,12 +6,8 @@ import { createHash } from "node:crypto";
 import { type Db, now } from "./db.ts";
 import type { ApiKey } from "./keys.ts";
 
-export const RIGHTS_VERSION = "rights-2026-10-14-v1";
-export const RIGHTS_TEXT = [
-  "I own, or have permission to use, every picture and song I add here, including the faces, voices and music in them.",
-  "Everyone recognisable in my pictures has agreed to appear in a video like this. I will not use anyone's likeness to embarrass, sexualise, deceive or impersonate them, and I will not add pictures of children in any sexual or harmful way.",
-  "I understand Video Studio sends my files to its video model provider to make my videos, and that I am responsible for what I upload and for how I use what I make.",
-].join("\n\n");
+import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, RIGHTS_TEXT, RIGHTS_VERSION } from "./statements.ts";
+export { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, RIGHTS_TEXT, RIGHTS_VERSION } from "./statements.ts";
 export const RIGHTS_SHA256 = createHash("sha256").update(`${RIGHTS_VERSION}\n${RIGHTS_TEXT}`).digest("hex");
 
 export function ensureRights(db: Db) {
@@ -38,8 +34,6 @@ export function acceptRights(db: Db, key: ApiKey, version: string, ip: string): 
 
 // Recasting puts new people in place of the people in a real video, so it asks for its own consent,
 // per video: a person ticks it on the studio page (no agent, model or API-only client can give it).
-export const RECAST_CONSENT_VERSION = "recast-2026-10-14-v1";
-export const RECAST_CONSENT_TEXT = "This video is mine or I have permission to use it, and everyone shown in it agreed to be replaced. Everyone in my new photos agreed to appear in it, and none of them is a public figure I do not have permission from.";
 export const RECAST_CONSENT_SHA256 = createHash("sha256").update(`${RECAST_CONSENT_VERSION}\n${RECAST_CONSENT_TEXT}`).digest("hex");
 
 export function ensureRecastConsent(db: Db) {

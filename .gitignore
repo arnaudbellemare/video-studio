@@ -5,3 +5,6 @@ data/
 .DS_Store
 native/studio-fframes/target/
 native/studio-fframes/bin/
+cloud/node_modules/
+cloud/dist/
+cloud/.wrangler/
