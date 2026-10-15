@@ -28,7 +28,7 @@
     { "binding": "MEDIA", "bucket_name": "slopacc-media" }
   ],
   "vars": {
-    "SIGNUPS_OPEN": "false",
+    "SIGNUPS_OPEN": "true",
     // Turnstile: the widget's public site key and the hostnames its tokens may come from. The secret is a
     // Worker secret (TURNSTILE_SECRET).
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFXTb3M2UtCyu73R",

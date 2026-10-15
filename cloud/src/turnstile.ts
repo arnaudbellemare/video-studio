@@ -17,8 +17,12 @@ export async function checkTurnstile(env: Env, token: unknown, ip: string): Prom
     body: JSON.stringify({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip === "local" ? undefined : ip }),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null);
-  const result = response?.ok ? ((await response.json()) as { success?: boolean; hostname?: string; action?: string }) : null;
-  if (!result?.success) throw new HttpError(400, "bot_check", "the check that you are not a bot failed; try again");
+  const result = response?.ok ? ((await response.json()) as { success?: boolean; hostname?: string; action?: string; "error-codes"?: string[] }) : null;
+  if (!result?.success) {
+    // Cloudflare's reasons only (never the token or the secret): "invalid-input-secret" means the secret is wrong.
+    console.warn(JSON.stringify({ message: "turnstile refused", codes: result?.["error-codes"] ?? ["no-answer"] }));
+    throw new HttpError(400, "bot_check", "the check that you are not a bot failed; try again");
+  }
   if (result.action !== TURNSTILE_ACTION) throw new HttpError(400, "bot_check", "the check was made for another form");
   if (!result.hostname || !hostnames.includes(result.hostname.toLowerCase())) throw new HttpError(400, "bot_check", "the check was made for another site");
 }
