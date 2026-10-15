@@ -259,6 +259,27 @@ async function call(path: string, method: string, body: any): Promise<any> {
     return { ...r, quote: r.quote && "quoteExpiresAt" in r.quote && Array.isArray(r.quote.scenes) && !("takes" in (r.quote.scenes[0] ?? {})) ? toJob(r.quote) : r.quote };
   }
   if (method === "POST" && p === "/v1/credits/checkout") return workerApi("POST", "/v1/billing/checkout", body);
+  // A song's words: the price for its length, the person's yes and its pieces, and corrections.
+  if (p === "/v1/lyrics") {
+    const ref = String(method === "GET" ? url.searchParams.get("song") ?? "" : body?.song ?? "");
+    const id = ref.replace(/^media:/, "");
+    const { pricedSeconds } = await import("../words.ts");
+    const seconds = pricedSeconds((await song(ref)).duration);
+    if (method === "GET") return workerApi("GET", `/v1/media/${id}/lyrics?seconds=${seconds}`);
+    if (method === "PATCH") return workerApi("PATCH", `/v1/media/${id}/lyrics`, { words: body?.words });
+    if (method === "POST") {
+      const { pieces } = await import("../words.ts");
+      let state = await workerApi<{ status: string; chunks: number }>("POST", `/v1/media/${id}/lyrics`, { seconds, credits: body?.credits });
+      const parts = await pieces(await song(ref));
+      // A piece already transcribed is not paid for again, so sending every piece is safe after a reload.
+      for (const [n, blob] of parts.entries()) {
+        if (state.status !== "running") break;
+        body?.onProgress?.(n / parts.length);
+        state = await workerApi("PUT", `/v1/media/${id}/lyrics/pieces/${n}`, undefined, blob);
+      }
+      return state;
+    }
+  }
   if (method === "POST" && p === "/v1/takeframe/open") return { opened: `${location.origin}/edit/?reel=${encodeURIComponent(body?.video ?? "")}` };
   if (/^\/v1\/slop\/[^/]+\/scenes\/\d+\/(redo|select)$/.test(p)) throw unsupported("Redoing a scene");
   if (p === "/v1/slop/plan-recast" || p === "/v1/recast/consent") throw unsupported("Recasting a video");

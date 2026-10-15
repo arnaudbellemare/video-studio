@@ -330,6 +330,24 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .legal { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 28px 16px 22px; font-size: 11px; }
 .legal a { color: var(--muted); text-decoration: none; opacity: .7; }
 .legal a:hover { color: var(--text); opacity: 1; }
+/* reference bank and song words (as on slop.cc) */
+.words { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 6px; }
+.words[hidden] { display: none; }
+.refgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+.ref { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface-2); }
+.ref img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.ref .f { padding: 6px; display: grid; gap: 4px; }
+.ref input, .ref select, .refbar input, .refbar select { font: inherit; font-size: 12px; width: 100%; min-width: 0; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+.ref .row { display: flex; gap: 4px; }
+.ref .row .btn { flex: 1; padding: 4px 6px; }
+.ref .lead[aria-pressed="true"] { color: var(--blue); border-color: var(--blue); }
+.refbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.refbar input { flex: 1 1 180px; width: auto; }
+.refbar select { width: auto; }
+.refpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; margin-top: 8px; }
+.wordsbox { max-height: 60vh; overflow: auto; display: grid; gap: 6px; padding: 12px; }
+.wordsbox textarea { font: inherit; font-size: 13px; width: 100%; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
+.wordsbox .t { font-size: 11px; color: var(--muted); }
 </style>
 <script type="module" src="/studio-cloud.js"></script>
 </head>
@@ -783,7 +801,7 @@ function buildApp() {
   $('#heroTitle').textContent = 'What should we make?';
   const view = $('#view');
   const composer = buildComposer();
-  const left = el('div', { class: 'col' }, card('making', 'Making now', 1), card('videos', 'Recent videos', 4), card('media', 'Your pictures and songs', 6));
+  const left = el('div', { class: 'col' }, card('making', 'Making now', 1), card('videos', 'Recent videos', 4), card('media', 'Your pictures and songs', 6), card('refs', 'References', 7));
   const right = el('div', { class: 'col' }, card('credits', 'Credits', 3), card('quotes', 'Quotes waiting', 2), card('failed', 'Failed / expired', 5));
   view.replaceChildren(el('div', { class: 'wrap' }, composer, el('div', { class: 'dash' }, left, right)));
   ui.loop = el('button', { class: 'loop', type: 'button', hidden: true, onclick: () => { setTab('making'); composer.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
@@ -807,6 +825,7 @@ function buildComposer() {
     el('p', { class: 'thread-hint' }, 'Add pictures and a song, describe the vibe, pick the pace and length, and send. You get scenes cut on the beat and a price. Nothing is spent until you approve.'));
   ui.notices = el('div', { class: 'notices' });
   ui.pending = el('div', { class: 'pending', 'aria-label': 'Attachments' });
+  ui.words = el('div', { class: 'words', hidden: true, 'aria-live': 'polite' });
   ui.input = el('textarea', { class: 'input', rows: '2', placeholder: 'Describe the video, drop in pictures and a song…', 'aria-label': 'Message to the director' });
   ui.input.addEventListener('input', () => { autosize(); updateSend(); });
   ui.input.addEventListener('keydown', (e) => {
@@ -837,7 +856,7 @@ function buildComposer() {
 
   ui.rightsHost = el('div', { class: 'rights-host' });
   ui.rightsOk = el('div', { class: 'rights-ok', hidden: true }, 'Rights statement accepted');
-  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.input, tools);
+  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.words, ui.input, tools);
   ui.makingPane = el('div', { class: 'making-pane', id: 'pane-making', role: 'tabpanel', 'aria-labelledby': 'tab-making', hidden: true });
   ui.panes = { chat: chatPane, making: ui.makingPane };
   const root = el('section', { class: 'composer', 'aria-label': 'Director chat' }, tabs, chatPane, ui.makingPane, el('div', { class: 'drop-hint' }, 'Drop pictures or a song'), ui.rightsOk);
@@ -976,7 +995,7 @@ function renderChips() {
       el('button', { class: 'rm', type: 'button', 'aria-label': 'Remove ' + c.name, onclick: () => removeChip(c) }, icon('x', 11)));
     return n;
   }));
-  updateSend(); updateSoundChip();
+  updateSend(); updateSoundChip(); renderWords();
 }
 function toggleMedia(m) {
   const have = S.chips.find((c) => c.ref === m.ref);
@@ -1573,6 +1592,153 @@ function renderMedia() {
   })) : emptyP('No pictures yet. Drop some in the composer.'));
 }
 
+/* ------------------------------------------------------------ song words */
+/* As on slop.cc: the song's words for a few credits (the person's click is the yes), editable, always skippable. */
+const wordsState = new Map();   // song ref -> server state, or 'loading'
+const wordsSkipped = new Set();
+async function loadWords(ref) {
+  if (wordsState.get(ref) === 'loading') return;
+  wordsState.set(ref, 'loading');
+  try { wordsState.set(ref, await api('/v1/lyrics?song=' + encodeURIComponent(ref))); }
+  catch (e) { wordsState.set(ref, { status: 'error', error: e.message }); }
+  renderWords();
+}
+function renderWords() {
+  if (!ui || !ui.words) return;
+  const songChip = S.chips.find((c) => c.kind === 'audio' && c.status === 'ready' && c.ref);
+  const ref = songChip && songChip.ref;
+  if (!ref || wordsSkipped.has(ref)) { ui.words.hidden = true; return; }
+  const st = wordsState.get(ref);
+  if (!st) { loadWords(ref); ui.words.hidden = true; return; }
+  if (st === 'loading') { ui.words.hidden = true; return; }
+  ui.words.hidden = false;
+  const kids = [el('span', null, '♪')];
+  if (st.status === 'none' || st.status === 'failed') {
+    if (st.status === 'failed') kids.push(el('span', null, 'Could not find the words; your credits came back.'));
+    else kids.push(el('span', null, 'Find the words so scenes follow the lyrics.'));
+    kids.push(el('button', { class: 'btn', type: 'button', disabled: !rightsOk(), onclick: () => findWords(ref, st.credits) }, (st.status === 'failed' ? 'Try again · ' : 'Find words · ') + fmt(st.credits) + (st.credits === 1 ? ' credit' : ' credits')));
+    if (st.status === 'none') kids.push(el('button', { class: 'chipbtn', type: 'button', onclick: () => { wordsSkipped.add(ref); renderWords(); } }, 'Skip'));
+  } else if (st.status === 'running') {
+    kids.push(el('span', { class: 'spin', role: 'img', 'aria-label': 'Finding words' }), el('span', null, 'Finding the words…' + (st.chunks ? ' (' + (st.done || 0) + ' of ' + st.chunks + ')' : '')));
+  } else if (st.status === 'ready') {
+    kids.push(el('span', null, 'Words found' + (st.words ? ' · ' + st.words.length + ' words' : '') + (st.edited ? ' · edited' : '')), el('button', { class: 'btn', type: 'button', onclick: () => editWords(ref) }, 'Edit words'));
+  } else {
+    kids.push(el('span', null, st.error || 'Words are not available right now.'));
+  }
+  ui.words.replaceChildren(...kids);
+}
+async function findWords(ref, credits) {
+  wordsState.set(ref, { status: 'running', chunks: 0, done: 0 });
+  renderWords();
+  try {
+    const st = await api('/v1/lyrics', { method: 'POST', body: { song: ref, credits } });
+    wordsState.set(ref, st);
+    if (st.status === 'ready') toast('Words found. Plans will follow the lyrics.', 'ok');
+  } catch (e) {
+    if (e.code === 'insufficient_credits') toast('Not enough credit to find the words.', 'err');
+    else if (e.status !== 401) toast(e.message, 'err');
+    wordsState.delete(ref);
+    loadWords(ref);
+  }
+  renderWords(); refresh();
+}
+async function editWords(ref) {
+  const st = wordsState.get(ref);
+  if (!st || !st.words) return;
+  const lines = [];
+  for (const w of st.words) {
+    const line = lines[lines.length - 1];
+    if (line && w.start - line[line.length - 1].end < 0.7 && line.length < 10) line.push(w); else lines.push([w]);
+  }
+  const mmss = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  const boxes = lines.map((line) => el('textarea', { rows: '1', 'aria-label': 'Words at ' + mmss(line[0].start) }, line.map((w) => w.text).join(' ')));
+  const prev = document.activeElement;
+  const close = () => { lb.remove(); if (prev && prev.focus) prev.focus(); };
+  const save = el('button', { class: 'btn primary', type: 'button', onclick: async () => {
+    save.disabled = true;
+    // Each corrected line keeps its time: its words are spread evenly over the line's span.
+    const words = [];
+    lines.forEach((line, i) => {
+      const said = boxes[i].value.trim().split(/\s+/).filter(Boolean);
+      if (!said.length) return;
+      // An untouched line keeps its own timings.
+      if (said.join(' ') === line.map((w) => w.text).join(' ')) { words.push(...line); return; }
+      const start = line[0].start, end = Math.max(line[line.length - 1].end, start + 0.05), step = (end - start) / said.length;
+      said.forEach((t, k) => words.push({ text: t.slice(0, 60), start: Math.round((start + k * step) * 1000) / 1000, end: Math.round((start + (k + 1) * step) * 1000) / 1000 }));
+    });
+    try { wordsState.set(ref, await api('/v1/lyrics', { method: 'PATCH', body: { song: ref, words } })); toast('Words saved.', 'ok'); close(); renderWords(); }
+    catch (e) { save.disabled = false; toast(e.message, 'err'); }
+  } }, 'Save words');
+  const lb = el('div', { class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit the song\'s words' },
+    el('div', { class: 'lb-box' },
+      el('div', { class: 'wordsbox' }, ...lines.flatMap((line, i) => [el('span', { class: 't' }, mmss(line[0].start)), boxes[i]])),
+      el('div', { class: 'lb-foot' }, el('strong', null, 'Edit words (free)'), save, el('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'))));
+  lb.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.body.append(lb);
+  if (boxes[0]) boxes[0].focus();
+}
+
+/* ------------------------------------------------------- reference bank */
+/* As on slop.cc: named pictures with a role; the director gives each scene the ones it needs (up to 9). */
+const ROLE_LABEL = { character: 'Person', place: 'Location', wardrobe: 'Wardrobe', prop: 'Prop', style: 'Style' };
+let refsData = null, refsBusy = false, refsPicking = false, refsSig = '';
+async function loadRefs() {
+  try { refsData = await api('/v1/refs'); } catch (e) { if (e.status !== 401) refsData = refsData || { refs: [], arena: { connected: false }, error: e.message }; }
+  renderRefs(true);
+}
+async function refsDo(fn, ok) {
+  if (refsBusy) return;
+  refsBusy = true;
+  try { await fn(); if (ok) toast(ok, 'ok'); } catch (e) { if (e.status !== 401) toast(e.message, 'err'); }
+  refsBusy = false;
+  await loadRefs();
+}
+function roleSelect(value, onchange) {
+  const sel = el('select', { 'aria-label': 'Role' }, ...Object.entries(ROLE_LABEL).map(([v, label]) => el('option', { value: v }, label)));
+  sel.value = value;
+  if (onchange) sel.addEventListener('change', () => onchange(sel.value));
+  return sel;
+}
+function renderRefs(fresh) {
+  if (!ui || !ui.body.refs) return;
+  if (!refsData) { if (!fresh) loadRefs(); return; }
+  const items = refsData.refs || [];
+  const used = new Set(items.map((r) => r.ref));
+  const pictures = S.data ? S.data.media.filter((m) => m.kind === 'image' && !used.has(m.ref)) : [];
+  // Rebuilt only when something it shows changed, so typing in it survives the page's refreshes.
+  const sig = JSON.stringify([items.map((r) => [r.id, r.name, r.role, r.lead]), refsData.arena, refsData.error || null, pictures.map((m) => m.ref), refsPicking]);
+  if (!fresh && sig === refsSig) return;
+  refsSig = sig;
+  const grid = items.length ? el('div', { class: 'refgrid' }, ...items.map((r) => {
+    const name = el('input', { value: r.name, 'aria-label': 'Name', maxlength: '40' });
+    name.addEventListener('change', () => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { name: name.value.trim() } })));
+    return el('div', { class: 'ref' }, setSrc(el('img', { alt: r.name, loading: 'lazy' }), r.url),
+      el('div', { class: 'f' }, name, roleSelect(r.role, (role) => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { role } }))),
+        el('div', { class: 'row' },
+          el('button', { class: 'btn lead', type: 'button', 'aria-pressed': String(r.lead), title: 'The main person in your videos', onclick: () => refsDo(() => api('/v1/refs/' + r.id, { method: 'PATCH', body: { lead: !r.lead } })) }, r.lead ? '★ Lead' : '☆ Lead'),
+          el('button', { class: 'btn', type: 'button', 'aria-label': 'Remove ' + r.name, onclick: () => refsDo(() => api('/v1/refs/' + r.id, { method: 'DELETE' })) }, 'Remove'))));
+  })) : emptyP('No references yet. Name the people, places, outfits, props and looks you want in your videos; the director uses them, up to ' + (refsData.perScene || 9) + ' per scene.');
+  const addBtn = el('button', { class: 'btn', type: 'button', disabled: !pictures.length, onclick: () => { refsPicking = !refsPicking; renderRefs(true); } }, refsPicking ? 'Done adding' : 'Add from my pictures');
+  const pick = refsPicking ? el('div', { class: 'refpick' }, ...pictures.map((m) => el('button', { class: 'tile', type: 'button', title: m.name, 'aria-label': 'Add ' + m.name, onclick: () => {
+    const base = (m.name.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N} '’._-]+/gu, ' ').trim() || 'Reference').slice(0, 34);
+    let nm = base, n = 1;
+    while (items.some((r) => r.name.toLowerCase() === nm.toLowerCase())) nm = base + ' ' + (++n);
+    refsDo(() => api('/v1/refs', { method: 'POST', body: { media: m.ref, name: nm, role: 'character' } }));
+  } }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url)))) : null;
+  const channel = el('input', { placeholder: 'Are.na channel link', 'aria-label': 'Are.na channel link' });
+  const role = roleSelect('style');
+  const importBtn = el('button', { class: 'btn', type: 'button', onclick: () => {
+    if (!channel.value.trim()) return channel.focus();
+    refsDo(async () => { const r = await api('/v1/refs/arena', { method: 'POST', body: { channel: channel.value.trim(), role: role.value } }); toast('Added ' + r.added + ' of ' + r.found + ' pictures from Are.na' + (r.stopped ? ' (' + r.stopped + ')' : '') + '.', 'ok'); });
+  } }, 'Import');
+  const connected = refsData.arena && refsData.arena.connected;
+  const token = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Your Are.na token (for private channels)', 'aria-label': 'Are.na token' });
+  const keyRow = connected
+    ? el('div', { class: 'refbar' }, el('span', { class: 'muted' }, 'Your Are.na key is saved (encrypted).'), el('button', { class: 'btn', type: 'button', onclick: () => refsDo(() => api('/v1/arena', { method: 'DELETE' }), 'Are.na key removed.') }, 'Remove key'))
+    : el('div', { class: 'refbar' }, token, el('button', { class: 'btn', type: 'button', onclick: () => { if (token.value.trim()) refsDo(() => api('/v1/arena', { method: 'PUT', body: { token: token.value.trim() } }), 'Are.na key saved.'); } }, 'Save key'));
+  ui.body.refs.replaceChildren(grid, el('div', { class: 'refbar' }, addBtn), ...(pick ? [pick] : []), el('div', { class: 'refbar' }, channel, role, importBtn), keyRow);
+}
+
 /* ---------------------------------------------------------------- takeframe */
 async function editInTakeframe(job, button) {
   // Open the tab inside the click so pop-up blockers allow it, then point it at the editor.
@@ -1882,7 +2048,7 @@ function renderAll() {
   renderTopbar(true);
   renderNotices();
   renderRights();
-  renderMaking(); renderCredits(); renderVideos(); renderFailed(); renderQuotes(); renderMedia();
+  renderMaking(); renderCredits(); renderVideos(); renderFailed(); renderQuotes(); renderMedia(); renderRefs();
   syncQuotes();
   updateSend();
   if (lbCur) lbCur.sync();
