@@ -425,6 +425,7 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     quoteExpiresAt: status === "quoted" ? row.quote_expires_at : null, createdAt: row.created_at, finishedAt: row.finished_at,
     video: await linkOf(row.video_media),
     qa: qaSummary(await latestQa(env, id)),
+    templateId: (await env.DB.prepare("SELECT template_id FROM template_runs WHERE reel_id = ?").bind(id).first<{ template_id: string }>())?.template_id ?? null,
   };
 }
 

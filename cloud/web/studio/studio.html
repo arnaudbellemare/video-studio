@@ -330,6 +330,38 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .legal { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 28px 16px 22px; font-size: 11px; }
 .legal a { color: var(--muted); text-decoration: none; opacity: .7; }
 .legal a:hover { color: var(--text); opacity: 1; }
+/* templates (Melius-style "Try template") */
+.tpl-pane { padding: 4px 2px; }
+.tpl-filters { display: flex; gap: 6px; margin: 2px 0 10px; }
+.tpl-filters .chipbtn[aria-pressed="true"] { color: var(--text); border-color: var(--line-2); background: var(--surface-2); }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.tpl { position: relative; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: var(--surface-3); border: 1px solid var(--line); padding: 0; text-align: left; color: var(--text); cursor: pointer; }
+.tpl:hover, .tpl:focus-visible { border-color: var(--line-2); }
+.tpl video, .tpl .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tpl .ph { display: grid; place-items: center; font-size: 12px; color: var(--muted); background: linear-gradient(160deg, var(--surface-2), var(--surface-3)); }
+.tpl .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 10px; background: linear-gradient(transparent, rgba(0,0,0,.78)); display: grid; gap: 2px; }
+.tpl .cap strong { font-size: 13px; }
+.tpl .cap span { font-size: 11px; color: rgba(255,255,255,.75); }
+.sheet { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 16px; }
+.sheet-box { width: min(760px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: 16px; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.sheet-pv { aspect-ratio: 9 / 16; background: var(--surface-3); position: relative; }
+.sheet-pv video, .sheet-pv .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.sheet-side { padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sheet-side h3 { margin: 0; font-size: 20px; }
+.sheet-side .meta { color: var(--muted); font-size: 13px; }
+.slots { display: flex; gap: 10px; flex-wrap: wrap; }
+.slot { width: 96px; display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
+.slot .box { position: relative; width: 96px; height: 96px; border-radius: 12px; border: 1.5px dashed var(--line-2); background: var(--surface-2); display: grid; place-items: center; color: var(--muted); cursor: pointer; overflow: hidden; padding: 0; font-size: 22px; }
+.slot .box.filled { border-style: solid; }
+.slot .box img { width: 100%; height: 100%; object-fit: cover; }
+.slot .box .x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 10px; background: rgba(0,0,0,.6); color: #fff; display: grid; place-items: center; font-size: 12px; }
+.slot.drag .box { border-color: var(--blue); }
+.picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; padding: 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.picker .tile { aspect-ratio: 1; }
+.sheet-go { margin-top: auto; display: grid; gap: 6px; }
+.sheet-go .btn.primary { padding: 10px 14px; font-size: 14px; }
+.sheet-close { align-self: flex-end; }
+@media (max-width: 640px) { .sheet-box { grid-template-columns: 1fr; } .sheet-pv { aspect-ratio: 16 / 10; } }
 /* reference bank and song words (as on slop.cc) */
 .words { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 6px; }
 .words[hidden] { display: none; }
@@ -815,10 +847,14 @@ function buildComposer() {
   const tabChat = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-chat', 'aria-controls': 'pane-chat', onclick: () => setTab('chat') }, 'Chat');
   ui.makingCount = el('span', { class: 'count' }, '0');
   const tabMaking = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-making', 'aria-controls': 'pane-making', onclick: () => setTab('making') }, 'Making', ui.makingCount);
-  ui.tabs = { chat: tabChat, making: tabMaking };
-  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Composer' }, tabChat, tabMaking);
+  const tabTpl = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-templates', 'aria-controls': 'pane-templates', onclick: () => setTab('templates') }, 'Templates');
+  ui.tabs = { chat: tabChat, templates: tabTpl, making: tabMaking };
+  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Composer' }, tabChat, tabTpl, tabMaking);
   tabs.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const t = S.tab === 'chat' ? 'making' : 'chat'; setTab(t); ui.tabs[t].focus(); }
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const order = ['chat', 'templates', 'making'], at = order.indexOf(S.tab);
+    const t = order[(at + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
+    setTab(t); ui.tabs[t].focus();
   });
 
   ui.thread = el('div', { class: 'thread', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with the director', tabindex: '0' },
@@ -858,8 +894,9 @@ function buildComposer() {
   ui.rightsOk = el('div', { class: 'rights-ok', hidden: true }, 'Rights statement accepted');
   const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.words, ui.input, tools);
   ui.makingPane = el('div', { class: 'making-pane', id: 'pane-making', role: 'tabpanel', 'aria-labelledby': 'tab-making', hidden: true });
-  ui.panes = { chat: chatPane, making: ui.makingPane };
-  const root = el('section', { class: 'composer', 'aria-label': 'Director chat' }, tabs, chatPane, ui.makingPane, el('div', { class: 'drop-hint' }, 'Drop pictures or a song'), ui.rightsOk);
+  ui.tplPane = el('div', { class: 'tpl-pane', id: 'pane-templates', role: 'tabpanel', 'aria-labelledby': 'tab-templates', hidden: true });
+  ui.panes = { chat: chatPane, templates: ui.tplPane, making: ui.makingPane };
+  const root = el('section', { class: 'composer', 'aria-label': 'Director chat' }, tabs, chatPane, ui.tplPane, ui.makingPane, el('div', { class: 'drop-hint' }, 'Drop pictures or a song'), ui.rightsOk);
   wireDrop(root);
   root.addEventListener('paste', (e) => {
     const files = e.clipboardData && e.clipboardData.files;
@@ -874,11 +911,12 @@ function buildComposer() {
 function setTab(t) {
   S.tab = t;
   if (!ui) return;
-  for (const k of ['chat', 'making']) {
+  for (const k of Object.keys(ui.tabs)) {
     ui.tabs[k].setAttribute('aria-selected', String(k === t));
     ui.tabs[k].tabIndex = k === t ? 0 : -1;
     ui.panes[k].hidden = k !== t;
   }
+  if (t === 'templates' && !tpl.list) renderTemplates();
 }
 function autosize() { ui.input.style.height = 'auto'; ui.input.style.height = Math.min(160, ui.input.scrollHeight) + 'px'; }
 function wireDrop(root) {
@@ -1592,6 +1630,137 @@ function renderMedia() {
   })) : emptyP('No pictures yet. Drop some in the composer.'));
 }
 
+/* -------------------------------------------------------------- templates */
+/*
+ * Like Melius's templates, adapted: a wall of posters, then one sheet with the preview, a slot per input and one
+ * button that says the price. Its click is the yes to that exact amount: the template is quoted and, when the quote
+ * matches what the button said, approved at once; when it differs, the button shows the new price and asks again.
+ */
+const tpl = { list: null, filter: 'all', error: null };
+async function loadTemplates() {
+  try { tpl.list = (await api('/v1/templates')).templates; tpl.error = null; }
+  catch (e) { tpl.error = e.message; }
+  renderTemplates();
+}
+function previewNode(t) {
+  if (t.preview && safeUrl(t.preview)) return setSrc(el('video', { muted: true, loop: true, playsinline: true, preload: 'metadata', 'aria-hidden': 'true' }), t.preview);
+  return el('div', { class: 'ph' }, t.style || t.name);
+}
+function renderTemplates() {
+  if (!ui || !ui.tplPane) return;
+  if (!tpl.list) { ui.tplPane.replaceChildren(emptyP(tpl.error || 'Loading templates…')); if (!tpl.error) loadTemplates(); return; }
+  const filters = el('div', { class: 'tpl-filters', role: 'group', 'aria-label': 'Filter templates' }, ...[['all', 'All'], ['slop', 'Slop'], ['marketing', 'Marketing']].map(([v, label]) =>
+    el('button', { class: 'chipbtn', type: 'button', 'aria-pressed': String(tpl.filter === v), onclick: () => { tpl.filter = v; renderTemplates(); } }, label)));
+  const items = tpl.list.filter((t) => tpl.filter === 'all' || t.group === tpl.filter);
+  ui.tplPane.replaceChildren(filters, el('div', { class: 'tpl-grid' }, ...items.map((t) => {
+    const pv = previewNode(t);
+    const card = el('button', { class: 'tpl', type: 'button', 'aria-label': t.name + ', about ' + fmt(t.credits) + ' credits', onclick: (e) => openTemplate(t, e.currentTarget) },
+      pv, el('div', { class: 'cap' }, el('strong', null, t.name), el('span', null, fmt(t.credits) + ' credits · ' + t.seconds + ' s')));
+    if (pv.tagName === 'VIDEO') {
+      card.addEventListener('mouseenter', () => { const p = pv.play(); if (p && p.catch) p.catch(() => {}); });
+      card.addEventListener('mouseleave', () => pv.pause());
+    }
+    return card;
+  })));
+}
+function openTemplate(t, opener) {
+  const chosen = {};
+  const st = { busy: false, price: t.credits, picking: null, job: null, sig: '' };
+  const pv = previewNode(t);
+  if (pv.tagName === 'VIDEO') pv.autoplay = true;
+  const slots = el('div', { class: 'slots' });
+  const picker = el('div');
+  const go = el('button', { class: 'btn primary', type: 'button' });
+  const note = el('span', { class: 'muted' });
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  const ready = () => t.inputs.every((i) => !i.required || chosen[i.id]);
+  async function useFile(input, file) {
+    if (!file) return;
+    st.picking = null; renderSheet();
+    try { chosen[input.id] = await window.cloud.upload(file, () => {}); refresh(); }
+    catch (e) { toast(e.message, 'err'); }
+    renderSheet();
+  }
+  function slot(input) {
+    const have = chosen[input.id];
+    const file = el('input', { type: 'file', hidden: true, accept: input.kind === 'image' ? 'image/*' : 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' });
+    file.addEventListener('change', () => useFile(input, file.files && file.files[0]));
+    const box = el('button', { class: 'box' + (have ? ' filled' : ''), type: 'button', title: input.hint, 'aria-label': (have ? 'Change ' : 'Add ') + input.label.toLowerCase(),
+      onclick: () => { st.picking = st.picking === input.id ? null : input.id; renderSheet(); } },
+      have ? (input.kind === 'image' ? setSrc(el('img', { alt: '' }), have.url) : el('span', null, '♪')) : el('span', null, '+'),
+      have ? el('span', { class: 'x', role: 'button', 'aria-label': 'Remove', onclick: (e) => { e.stopPropagation(); delete chosen[input.id]; renderSheet(); } }, '×') : null);
+    const node = el('div', { class: 'slot' }, box, el('span', null, input.label + (input.required ? '' : ' · optional')), file);
+    node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('drag'); });
+    node.addEventListener('dragleave', () => node.classList.remove('drag'));
+    node.addEventListener('drop', (e) => { e.preventDefault(); node.classList.remove('drag'); useFile(input, e.dataTransfer.files && e.dataTransfer.files[0]); });
+    node.file = file;
+    return node;
+  }
+  function renderSheet() {
+    const nodes = t.inputs.map(slot);
+    slots.replaceChildren(...nodes);
+    const input = t.inputs.find((i) => i.id === st.picking);
+    if (input) {
+      const node = nodes[t.inputs.indexOf(input)];
+      const mine = (S.data ? S.data.media : []).filter((m) => m.kind === input.kind).slice(0, 15);
+      picker.replaceChildren(el('div', { class: 'picker' },
+        el('button', { class: 'tile', type: 'button', 'aria-label': 'Upload a new ' + (input.kind === 'image' ? 'picture' : 'song'), onclick: () => node.file.click() }, '+'),
+        ...mine.map((m) => el('button', { class: 'tile' + (m.kind === 'audio' ? ' audio' : ''), type: 'button', title: m.name, 'aria-label': 'Use ' + m.name,
+          onclick: () => { chosen[input.id] = m; st.picking = null; renderSheet(); } },
+          m.kind === 'image' ? setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url) : ['♪', el('span', null, m.name)]))));
+    } else picker.replaceChildren();
+    go.disabled = !(ready() && rightsOk()) || st.busy;
+    go.textContent = st.busy ? 'Starting…' : 'Make it · ' + fmt(st.price) + ' credits';
+    const missing = t.inputs.filter((i) => i.required && !chosen[i.id]).map((i) => i.label.toLowerCase());
+    note.textContent = !rightsOk() ? RIGHTS_HINT : missing.length ? 'Add ' + missing.join(' and ') + ' to start.' : 'Nothing is spent until you press it.';
+  }
+  go.addEventListener('click', async () => {
+    if (!ready() || st.busy) return;
+    st.busy = true; renderSheet();
+    const promised = st.price;
+    try {
+      const inputs = Object.fromEntries(Object.entries(chosen).map(([k, m]) => [k, m.ref]));
+      // Pressed again with the same inputs: the quote made last time, while it still waits, is the one approved.
+      const sig = JSON.stringify(inputs);
+      const kept = st.job && st.sig === sig ? latestJob(st.job) : null;
+      const job = kept && kept.status === 'quoted' ? kept : ((await api('/v1/templates/' + encodeURIComponent(t.id) + '/try', { method: 'POST', body: { inputs } })) || {}).job;
+      st.job = job; st.sig = sig;
+      if (!job) throw new ApiError(0, 'bad_response', 'The template could not be priced.');
+      mergeJob(job);
+      if (job.credits !== promised) {
+        // The exact price differs from what the button said: show it and ask again (never spend an unseen amount).
+        st.price = job.credits; st.busy = false; renderSheet();
+        toast('The exact price is ' + fmt(job.credits) + ' credits. Press again to make it.', 'ok');
+        return;
+      }
+      await approve(job);
+      // Approval that did not go through (not enough credit, rights) keeps the sheet open with the reason.
+      if (latestJob(job).status === 'quoted') {
+        st.busy = false; renderSheet();
+        const n = S.notes.get(job.id);
+        note.textContent = n && n.kind === 'short' ? 'Not enough credit (needs ' + fmt(n.needed) + '). Buy credits, then press Make it again.' : (n && n.text) || 'Not started yet. Press Make it again.';
+        return;
+      }
+      close();
+    } catch (e) {
+      st.busy = false; renderSheet();
+      if (e.status !== 401) toast(e.message, 'err');
+    }
+  });
+  const side = el('div', { class: 'sheet-side' },
+    el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'),
+    el('h3', null, t.name), el('span', { class: 'meta' }, t.tagline), el('span', { class: 'meta' }, '1 video · ' + t.seconds + ' s · ' + (t.style || 'its own look')),
+    slots, picker, el('div', { class: 'sheet-go' }, go, note));
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.name, onclick: (e) => { if (e.target === sheet) close(); } },
+    el('div', { class: 'sheet-box' }, el('div', { class: 'sheet-pv' }, pv), side));
+  document.addEventListener('keydown', onKey);
+  document.body.append(sheet);
+  renderSheet();
+  const first = slots.querySelector('.box');
+  if (first) first.focus();
+}
+
 /* ------------------------------------------------------------ song words */
 /* As on slop.cc: the song's words for a few credits (the person's click is the yes), editable, always skippable. */
 const wordsState = new Map();   // song ref -> server state, or 'loading'
@@ -1775,10 +1944,18 @@ function openLightbox(job0, opener) {
   // Takeframe opens in a new tab with the cut and the song as separate tracks (only when this server has it).
   const canEdit = Boolean(S.data && S.data.takeframe && S.data.takeframe.available);
   const edit = canEdit ? el('button', { class: 'btn', type: 'button', onclick: () => editInTakeframe(cur, edit) }, 'Edit in Takeframe') : null;
+  // The studio's operator turns their own finished template video into that template's preview.
+  const asPreview = S.data && S.data.account && S.data.account.operator && job.templateId && job.status === 'succeeded'
+    ? el('button', { class: 'btn', type: 'button', onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try { await api('/v1/templates/preview', { method: 'POST', body: { reel: job.id } }); tpl.list = null; toast('This video is now the template\'s preview.', 'ok'); }
+      catch (err) { b.disabled = false; toast(err.message, 'err'); }
+    } }, 'Use as template preview')
+    : null;
   const ed = hasTakes(job) ? sceneEditor(job, () => { closeLb(); S.wantRights = true; renderAll(); }) : null;
   const box = el('div', { class: 'lb-box' + (ed ? ' ed' : '') },
     el('div', { class: 'lb-stage' }, video, flashEl),
-    el('div', { class: 'lb-foot' }, el('strong', null, job.title || 'Untitled video'), ...(edit ? [edit] : []), dl, close),
+    el('div', { class: 'lb-foot' }, el('strong', null, job.title || 'Untitled video'), ...(edit ? [edit] : []), ...(asPreview ? [asPreview] : []), dl, close),
     ...(ed ? [ed.root] : []));
   const lb = el('div', { class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': job.title || 'Video' }, box);
 

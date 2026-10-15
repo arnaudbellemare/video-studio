@@ -16,6 +16,7 @@ import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
+import { isOperatorAccount, listTemplates, setOwnPreview, setPreview, tryTemplate } from "./templates.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
   const model = await videoModel(env);
@@ -25,7 +26,7 @@ async function studio(env: Env, key: Key, origin: string) {
   const talk = chatAvailability(env, key, have);
   const generation = Boolean(env.OPENROUTER_API_KEY);
   return {
-    account: { id: key.accountId, email: account?.email ?? null },
+    account: { id: key.accountId, email: account?.email ?? null, operator: await isOperatorAccount(env, key) },
     credits: {
       balance: have ?? 0,
       // Credits per second of a plain scene; cast scenes add a small per-picture fee. The quote is exact.
@@ -103,6 +104,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/admin/spend") return json(200, await reconcile(env));
   if (method === "GET" && /^\/v1\/admin\/reels\/slp_[0-9a-z]{20}\/spend$/.test(url.pathname)) return json(200, await reelSpend(env, parts[3]));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
+  if (method === "PUT" && parts[2] === "templates" && parts[4] === "preview" && parts.length === 5) return json(200, await setPreview(env, parts[3], String(((await readJson(request)) as { reel?: unknown }).reel ?? "")));
   // The operator signs an email in directly (the owner's own account while sign-in mail is not set up).
   if (method === "POST" && url.pathname === "/v1/admin/keys") return json(201, await issueKey(env, ((await readJson(request)) as { email?: unknown }).email));
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
@@ -135,6 +137,10 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (method === "GET") return json(200, await getAnalysis(env, key, parts[2]));
     if (method === "POST") return json(201, await saveAnalysis(env, key, parts[2], await readJson(request, ANALYSIS_BODY_BYTES)));
   }
+  // Templates (Melius-style "Try template"): the catalogue, and a recipe quoted from the person's inputs.
+  if (method === "GET" && url.pathname === "/v1/templates") return json(200, { templates: await listTemplates(env) });
+  if (method === "POST" && url.pathname === "/v1/templates/preview") return json(200, await setOwnPreview(env, key, String(((await readJson(request)) as { reel?: unknown }).reel ?? "")));
+  if (method === "POST" && parts[1] === "templates" && parts[3] === "try" && parts.length === 4) return json(201, await tryTemplate(env, key, parts[2], await readJson(request), origin));
   // The reference bank (slop.cc's reference pool) and Are.na import into it.
   if (parts[1] === "refs") {
     if (method === "GET" && parts.length === 2) return json(200, await listRefs(env, key));

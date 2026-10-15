@@ -102,6 +102,7 @@ function toJob(reel: WorkerReel) {
     busy: false,
     recast: null,
     style: reel.style ?? null,
+    templateId: (reel as WorkerReel & { templateId?: string | null }).templateId ?? null,
   };
 }
 
@@ -248,6 +249,12 @@ async function call(path: string, method: string, body: any): Promise<any> {
     return workerApi("POST", "/v1/slop/plan", body);
   }
   if (method === "POST" && p === "/v1/slop/quotes") return { job: toJob((await workerApi<{ reel: WorkerReel }>("POST", "/v1/reels/quote", body)).reel) };
+  // "Try template": the recipe quoted from the person's inputs, shown like any other quote (a song is read first).
+  const tryTpl = /^\/v1\/templates\/([a-z0-9-]+)\/try$/.exec(p);
+  if (method === "POST" && tryTpl) {
+    if (body?.inputs?.song) await analyse(body.inputs.song);
+    return { job: toJob((await workerApi<{ reel: WorkerReel }>("POST", p, body)).reel) };
+  }
   const approve = /^\/v1\/slop\/([^/]+)\/approve$/.exec(p);
   if (method === "POST" && approve) {
     const r = await workerApi<{ reel: WorkerReel; balance: number }>("POST", `/v1/reels/${approve[1]}/approve`, body);
