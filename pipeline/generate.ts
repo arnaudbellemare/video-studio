@@ -19,8 +19,8 @@ import { fetchToFile } from "./fetch.ts";
 import { openRouterVideoProvider } from "./openrouter-video.ts";
 import { run, settings } from "./env.ts";
 
-export type Aspect = "9:16" | "16:9" | "1:1";
-export const ASPECTS: readonly Aspect[] = ["9:16", "16:9", "1:1"];
+import { type Aspect, type RecastResolution, type VideoPrices } from "./types.ts";
+export { ASPECTS, RECAST_RESOLUTIONS, type Aspect, type RecastResolution, type VideoPrices } from "./types.ts";
 export const CANVAS: Record<Aspect, { width: number; height: number }> = {
   "9:16": { width: 1080, height: 1920 },
   "16:9": { width: 1920, height: 1080 },
@@ -59,8 +59,6 @@ export type ReferenceRequest = {
   aspect: Aspect;
 };
 
-export type RecastResolution = "768P" | "1080P";
-export const RECAST_RESOLUTIONS: readonly RecastResolution[] = ["768P", "1080P"];
 
 export type RecastRequest = {
   /** The source video, already trimmed to the part being recast (5–30 s, no single shot over 15 s). */
@@ -78,11 +76,6 @@ export type RecastRequest = {
   publish?: (file: string, name: string) => string | null;
 };
 
-/**
- * What the provider charges, in US dollars per second of video at its configured resolution (`referenceImage`:
- * per reference picture; `recast`: per second of recast video at each resolution; `lipFix`: per second re-synced).
- */
-export type VideoPrices = { clip: number; lipSync?: number; reference?: number; referenceImage?: number; recast?: Record<RecastResolution, number>; lipFix?: number };
 
 /** What one generation actually cost, when the provider reports it (kept per take, to check the margin). */
 export type GenerationResult = { costUsd?: number | null };

@@ -1,7 +1,7 @@
 // The plan a reel is made from, and the prompt compiler that turns one of its cast scenes into the text the
 // video model gets (slop.cc's section structure). Pure: no Node-only imports, so the Node studio and the
 // Cloudflare Worker share it.
-import type { Aspect, RecastResolution } from "../pipeline/generate.ts";
+import type { Aspect, RecastResolution } from "../pipeline/types.ts";
 
 export const MAX_SCENES = 12;
 

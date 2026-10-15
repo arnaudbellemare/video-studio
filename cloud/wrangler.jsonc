@@ -1,0 +1,26 @@
+// slopacc.com: the studio page (static assets) and its thin API (this Worker), with D1 for records and R2 for
+// files. Plan: ../claudedocs/cloudflare-plan.md. Secrets (set with `wrangler secret put`): OPENROUTER_API_KEY,
+// SIGNING_SECRET, OPERATOR_KEY, later STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "slopacc",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-12",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/v1/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "slopacc", "database_id": "set-after-wrangler-d1-create", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "slopacc-media" }
+  ],
+  "vars": {
+    "PRICE_MULTIPLIER": "1.5",
+    "CENTS_PER_CREDIT": "1",
+    "OPENROUTER_BASE": "https://openrouter.ai"
+  },
+  "observability": { "enabled": true }
+}

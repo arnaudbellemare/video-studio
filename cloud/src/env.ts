@@ -1,0 +1,54 @@
+// The Worker's bindings and settings (wrangler.jsonc), and the small helpers every route uses.
+
+export type Env = {
+  DB: D1Database;
+  MEDIA: R2Bucket;
+  ASSETS: Fetcher;
+  /** OpenRouter key for video generation; never sent to the browser. */
+  OPENROUTER_API_KEY?: string;
+  OPENROUTER_BASE: string;
+  /** Signs file links handed to the page and to video models. */
+  SIGNING_SECRET: string;
+  /** Bearer for operator calls (granting credit before Stripe is wired). */
+  OPERATOR_KEY?: string;
+  PRICE_MULTIPLIER: string;
+  CENTS_PER_CREDIT: string;
+};
+
+export class HttpError extends Error {
+  status: number;
+  code: string;
+  details: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+
+export const errorResponse = (error: HttpError) => json(error.status, { error: { code: error.code, message: error.message, details: error.details ?? null } });
+
+export const now = () => new Date().toISOString();
+
+/** A random id with a prefix: `${prefix}_` and 16 or 20 hex characters. */
+export function newId(prefix: string, hexChars = 16): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(Math.ceil(hexChars / 2)));
+  return `${prefix}_${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, hexChars)}`;
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw new HttpError(400, "invalid_json", "the body must be JSON");
+  }
+}

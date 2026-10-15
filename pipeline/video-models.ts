@@ -1,6 +1,6 @@
 // OpenRouter's public video model listing: which model can make a reel (chooseVideoModel) and what it costs
 // (listedPrices). Pure apart from the listing fetch, so the Node studio and the Cloudflare Worker share it.
-import type { VideoPrices } from "./generate.ts";
+import type { VideoPrices } from "./types.ts";
 
 const BASE = "https://openrouter.ai";
 
