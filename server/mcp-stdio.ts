@@ -70,6 +70,7 @@ const backend: Backend = {
   approveReel: async (id, credits) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/approve`, { credits })).json(),
   getReel: (id) => get(`/v1/slop/${encodeURIComponent(id)}`),
   getQa: (id) => get(`/v1/slop/${encodeURIComponent(id)}/qa`),
+  getSpend: (id) => get(`/v1/slop/${encodeURIComponent(id)}/spend`),
   runQa: async (id) => (await call("POST", `/v1/slop/${encodeURIComponent(id)}/qa/run`, {})).json(),
   takeSheet: async (id, scene, take) => {
     const { url, sha256 } = (await get(`/v1/slop/${encodeURIComponent(id)}/scenes/${scene}/takes/${take}/sheet`)) as { url: string; sha256: string };

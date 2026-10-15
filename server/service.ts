@@ -1122,6 +1122,16 @@ export class Studio {
     return asStudioError(() => this.slop.costs(key, id));
   }
 
+  /** Operator keys: the reel's spend ledger (listed price before each paid call, the provider's figure after). */
+  slopSpend(key: ApiKey, id: string) {
+    return asStudioError(() => this.slop.spend(key, id));
+  }
+
+  /** Operator keys: what a quote should cost the studio at the provider's listed prices. */
+  slopEstimate(key: ApiKey, id: string) {
+    return asStudioError(() => this.slop.estimate(key, id));
+  }
+
   slopQa(key: ApiKey, id: string) {
     return asStudioError(() => this.slop.qaReport(key, id));
   }

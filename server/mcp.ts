@@ -36,6 +36,7 @@ export type Backend = {
   approveReel(id: string, credits: number): Promise<unknown>;
   getReel(id: string): Promise<unknown>;
   getQa(id: string): Promise<unknown>;
+  getSpend(id: string): Promise<unknown>;
   runQa(id: string): Promise<unknown>;
   takeSheet(id: string, scene: number, take: number): Promise<{ url: string; sha256: string; jpegBase64: string }>;
   reviewTake(id: string, scene: number, take: number, review: unknown): Promise<unknown>;
@@ -293,6 +294,12 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     inputSchema: { reel_id: z.string() },
     annotations: { readOnlyHint: true },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getQa(reel_id))));
+  server.registerTool("get_spend", {
+    title: "Get a reel's spend ledger (operator)",
+    description: "Operator keys only. Every paid video call of a reel: the provider's listed price before it ran, what the provider reported after (null when it reported nothing, never guessed), its status, and calls whose cost rose above the credits approved for them.",
+    inputSchema: { reel_id: z.string() },
+    annotations: { readOnlyHint: true },
+  }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getSpend(reel_id))));
   server.registerTool("run_qa", {
     title: "Run QA on a reel again",
     description: "Re-runs the QA gates on a finished reel's current cut and returns the report. Free; nothing is generated.",

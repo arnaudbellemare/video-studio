@@ -15,6 +15,7 @@ import { createHandler } from "../server/api.ts";
 import { openDb } from "../server/db.ts";
 import type { ChatModel } from "../server/chat.ts";
 import { Studio } from "../server/service.ts";
+import { createKey } from "../server/keys.ts";
 import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
 import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -105,6 +106,12 @@ const provider: VideoProvider = {
     await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-i", request.audioFile, "-filter_complex", "[1:a]adelay=150[a]", "-map", "0:v", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(request.seconds), outFile]);
   },
   async clip(request, outFile) {
+    // "PRICED" in a prompt: the provider reports what the clip cost.
+    if (request.prompt.includes("PRICED")) {
+      generated.push({ prompt: request.prompt, seconds: request.seconds });
+      await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-pix_fmt", "yuv420p", outFile]);
+      return { costUsd: 0.42 };
+    }
     if (request.prompt.includes("TEXTFAIL")) throw new GenerationError("InputTextSensitiveContentDetected: the prompt was flagged", true);
     if (request.prompt.includes("FAIL")) throw new GenerationError("content_policy_violation: refused", true);
     generated.push({ prompt: request.prompt, seconds: request.seconds });
@@ -1170,6 +1177,50 @@ test("a failed job refunds the scenes it did not deliver", async () => {
   const state = await snapshot(key);
   assert.equal(state.credits.balance, 1000 - 400 + 250, "the refused 10 s scene (250 credits) comes back; the delivered 6 s scene does not");
   assert.equal(state.credits.events[0].reason, "refund");
+});
+
+test("every paid call is in the spend ledger: listed price before, the provider's figure after, refusals at 0", async () => {
+  const operator = createKey(studio.db, "operator", null, null).secret;
+  const { version } = (await (await api(operator, "GET", "/v1/rights")).json()) as { version: string };
+  assert.equal((await api(operator, "POST", "/v1/rights", { version })).status, 200);
+  const customer = await newAccount();
+  const cat = await upload(operator, path.join(fixtures, "cat.jpg"));
+  const listed = provider.prices;
+  provider.prices = { clip: 0.1 };
+  try {
+    const quoteOf = async (title: string, scenes: unknown[]) => ((await (await api(operator, "POST", "/v1/slop/quotes", { plan: { title, aspect: "1:1", scenes } })).json()) as { job: { id: string; credits: number; scenes: { credits: number }[] } }).job;
+    const job = await quoteOf("Ledger", [{ image: cat.ref, prompt: "the cat waves", seconds: 6 }, { image: cat.ref, prompt: "the cat PRICED bows", seconds: 5 }]);
+    const estimate = ((await (await api(operator, "GET", `/v1/slop/${job.id}/estimate`)).json()) as { estimate: { usd: number; scenesUsd: number[]; credits: number; priceSource: string } }).estimate;
+    assert.deepEqual([estimate.usd, estimate.scenesUsd, estimate.credits, estimate.priceSource], [1.1, [0.6, 0.5], job.credits, "fake listed prices"]);
+    assert.deepEqual(job.scenes.map((sc) => sc.credits), [90, 75], "the scenes' credits are those listed prices x1.5");
+    assert.equal((await api(customer.key, "GET", `/v1/slop/${job.id}/estimate`)).status, 403, "a customer key never sees the studio's costs");
+    await api(operator, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+    assert.equal((await waitForJob(operator, job.id)).status, "succeeded");
+    type Spend = { calls: { scene: number; take: number; status: string; estUsd: number | null; actualUsd: number | null; drift: boolean }[]; totals: { estimatedUsd: number | null; actualUsd: number | null; actualKnownFor: string; drifted: number; open: number } };
+    const spend = async (id: string) => (await (await api(operator, "GET", `/v1/slop/${id}/spend`)).json()) as Spend;
+    const made = await spend(job.id);
+    assert.deepEqual(made.calls.map((c) => [c.scene, c.take, c.status, c.estUsd, c.actualUsd]), [[1, 1, "succeeded", 0.6, null], [2, 1, "succeeded", 0.5, 0.42]], "a cost the provider did not report stays unknown, never 0");
+    assert.deepEqual([made.totals.estimatedUsd, made.totals.actualUsd, made.totals.actualKnownFor, made.totals.open], [1.1, 0.42, "1 of 2 calls", 0]);
+
+    // A refused redo: in the ledger at 0, and refunded once as before.
+    assert.equal((await api(operator, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 90, change: "FAIL now" })).status, 202);
+    await studio.whenIdle();
+    const refused = (await spend(job.id)).calls.at(-1);
+    assert.deepEqual([refused?.take, refused?.status, refused?.actualUsd], [2, "declined", 0]);
+
+    // Prices that rise between the quote and the run are flagged; the run is not stopped.
+    const late = await quoteOf("Drift", [{ image: cat.ref, prompt: "the cat naps", seconds: 6 }]);
+    provider.prices = { clip: 1 };
+    await api(operator, "POST", `/v1/slop/${late.id}/approve`, { credits: late.credits });
+    assert.equal((await waitForJob(operator, late.id)).status, "succeeded", "a drifted call still runs (warn only)");
+    const drift = await spend(late.id);
+    assert.deepEqual([drift.calls[0].estUsd, drift.calls[0].drift, drift.totals.drifted], [6, true, 1], "a $6 call on 90 credits ($0.90) is flagged");
+
+    const forbidden = await api(customer.key, "GET", `/v1/slop/${job.id}/spend`);
+    assert.equal(forbidden.status, 403, "customers never see the studio's costs");
+  } finally {
+    provider.prices = listed;
+  }
 });
 
 test("an expired quote cannot be approved", async () => {

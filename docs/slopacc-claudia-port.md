@@ -608,3 +608,17 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   point (1.8 s) and confidence (0.54) as Node on the same files, and an export with `holdFrom: 1.2` stayed on the
   first colour at 2.5 s while one without it moved on. Not covered: a re-export from the editor does not re-measure
   sync (its lipsync gate fails as unmeasured).
+- 2026-10-15 (M3, Node) `server/spend.ts` keeps `spend_ledger` (new table, additive): one row per paid video call,
+  recorded before it runs at the provider's listed price (`pipeline/spend-core.ts`, the same sums the credit prices
+  are built from, without the multiplier; a test shows `creditsForUsd(estimate)` equals `sceneCredits`) and settled
+  once after with what the provider reported (null when it reported nothing, never 0). A failed or refused call
+  settles at 0 (assumption: the provider does not bill a job it did not deliver). Each paid call has its own request
+  id (`job:scene:take:n`), so a retry is its own row and recording the same id twice is one row. Credits, prices and
+  refund refs are unchanged.
+- 2026-10-15 (M3) Price drift (a call that costs more than its approved credits are worth) is flagged on the row and
+  logged, in warn mode only: refusing such a run needs the owner's OK (spec), so no blocking mode is built.
+- 2026-10-15 (M3) The estimate and the spend ledger are operator-only (`GET /v1/slop/:id/estimate`, `/spend`, MCP
+  `get_spend`), not part of the customer's quote and `get_reel`: the existing rule is that customers never see the
+  studio's costs (`costs()`). `quote_reel` and `get_usage` are unchanged. Chat turns keep their own cost records
+  (`chat_turns`); they are not duplicated into this ledger. Reconciling against the provider's key usage is on the
+  Worker (where OpenRouter is billed), not the Node studio.

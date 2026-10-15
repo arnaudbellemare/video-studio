@@ -13,6 +13,8 @@ import { contactSheet, ensureReviews, reviewGates, reviewSchema, reviewsOf, save
 import { lipsyncGate } from "../pipeline/qa/lipsync.ts";
 import { classifyDecline, CUTAWAY_CHANGE, type DeclineKind, LADDER_STEPS, isDecline, type LadderAttempt, type LadderStep, nextStep, recordAttempt } from "../pipeline/moderation.ts";
 import { ladderAuto } from "./moderation.ts";
+import { drifted, recastCostUsd, sceneCostUsd, spendKind } from "../pipeline/spend-core.ts";
+import { ensureSpend, nextRequestId, recordCall, settleCall, spendOf } from "./spend.ts";
 import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -271,6 +273,7 @@ export class SlopJobs {
     this.deps = deps;
     ensureSlop(deps.db);
     ensureQa(deps.db);
+    ensureSpend(deps.db);
     ensureReviews(deps.db);
     // Jobs interrupted by a restart go back to the queue; finished clips on disk are kept.
     deps.db.prepare("UPDATE slop_jobs SET status = 'queued', stage = NULL, started_at = NULL WHERE status = 'running'").run();
@@ -332,6 +335,30 @@ export class SlopJobs {
       scenes,
       totals: { credits, chargedUsd: value(credits), refundedCredits: refunded, providerCostUsd, marginUsd: providerCostUsd === null ? null : Math.round((value(credits) - providerCostUsd) * 10000) / 10000, providerCostKnownFor: `${reported.length} of ${scenes.length} scenes` },
     };
+  }
+
+  /**
+   * The reel's spend ledger: every paid video call with its listed price before it ran and what the provider said
+   * after (null when it said nothing). Operator keys only, like costs.
+   */
+  spend(key: ApiKey, id: string) {
+    if (key.accountId) throw new SlopError(403, "operator_only", "spend reports are for the studio's operator keys");
+    this.get(key, id);
+    return { reel: id, ...spendOf(this.deps.db, id) };
+  }
+
+  /**
+   * What a quote is expected to cost the studio at the provider's listed prices, with where the prices came from.
+   * Operator keys only: customers see credits, never the studio's costs.
+   */
+  estimate(key: ApiKey, id: string) {
+    if (key.accountId) throw new SlopError(403, "operator_only", "cost estimates are for the studio's operator keys");
+    const job = this.get(key, id);
+    const plan = JSON.parse(String(this.row(key, id).plan_json)) as SlopPlan;
+    const prices = this.deps.provider?.prices;
+    const each = plan.scenes.map((scene) => plan.recast ? recastCostUsd(scene.seconds, plan.recast.resolution, plan.recast.lipFix, prices) : sceneCostUsd(scene, Boolean(scene.lipSync), prices));
+    const usd = each.every((x) => x !== null) ? Math.round(each.reduce((a: number, b) => a + (b as number), 0) * 10000) / 10000 : null;
+    return { reel: id, estimate: { usd, credits: job.credits, scenesUsd: each, priceSource: prices ? `${this.deps.provider?.name} listed prices` : null, pricedAt: now() } };
   }
 
   /** Each scene's share of the approved quote (the frozen per-scene prices, or the total split by seconds for older reels). */
@@ -798,7 +825,7 @@ export class SlopJobs {
    * Generates one take of one scene into `out` (one retry for transient failures) and adds it to
    * the library. For a sung take it returns how far the performance ran off its song slice.
    */
-  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean; scenePrompt?: string | null; ladderStep?: LadderStep | null; take?: number }): Promise<SceneMade> {
+  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean; scenePrompt?: string | null; ladderStep?: LadderStep | null; take?: number; credits?: number }): Promise<SceneMade> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
     // A reworded take carries its own scene prompt; everything else about the scene stays as planned.
@@ -906,6 +933,27 @@ export class SlopJobs {
       reprompt = (text) => { request.prompt = clipPrompt(text); };
       make = () => provider.clip(request, out);
     }
+    // Every paid call goes in the spend ledger first, at the listed price, and is settled with what the provider said.
+    const kind = spendKind(scene, extra.lipSync, Boolean(recast));
+    const estUsd = recast ? recastCostUsd(scene.seconds, recast.resolution, extra.lipSync, provider.prices) : sceneCostUsd(scene, extra.lipSync, provider.prices);
+    const credits = extra.credits ?? 0;
+    const callModel = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
+    const drift = drifted(estUsd, credits, this.deps.credits.centsPerCredit);
+    if (drift) console.warn(JSON.stringify({ message: "a paid call costs more than its approved credits are worth", reel: id, scene: i + 1, estUsd, credits }));
+    const unpaid = make;
+    make = async () => {
+      const requestId = nextRequestId(this.deps.db, id, i, extra.take ?? 1);
+      const accountId = (this.deps.db.prepare("SELECT account_id FROM slop_jobs WHERE id = ?").get(id) as { account_id: string | null } | undefined)?.account_id ?? null;
+      recordCall(this.deps.db, { requestId, accountId, jobId: id, scene: i, take: extra.take ?? 1, provider: provider.name, model: callModel, kind, estUsd, credits, priceSource: provider.prices ? `${provider.name} listed prices` : null, drift }, now());
+      try {
+        const made = await unpaid();
+        settleCall(this.deps.db, requestId, "succeeded", made && typeof made.costUsd === "number" ? made.costUsd : null, now());
+        return made;
+      } catch (error) {
+        settleCall(this.deps.db, requestId, isDecline(classifyDecline(error instanceof Error ? error.message : String(error))) ? "declined" : "failed", null, now());
+        throw error;
+      }
+    };
     let result: GenerationResult | void;
     try {
       result = await make();
@@ -915,8 +963,7 @@ export class SlopJobs {
       else result = await this.recoverRefusal(id, i, error, { sung: extra.lipSync || Boolean(scene.lipSync), basePrompt, reprompt, make, image: scene.image ?? null, take: extra.take ?? 1, also: extra.ladderStep ?? null });
     }
     const costUsd = result && typeof result.costUsd === "number" ? result.costUsd : null;
-    const model = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
-    addMedia(this.deps.db, this.deps.dataDir, keyId, `generated:${provider.name}:${model}`, out, `${plan.title.slice(0, 80)} · scene ${i + 1}.mp4`);
+    addMedia(this.deps.db, this.deps.dataDir, keyId, `generated:${provider.name}:${callModel}`, out, `${plan.title.slice(0, 80)} · scene ${i + 1}.mp4`);
     // Sync repair: a sung clip's own sound shows where its performance sits against the slice, and where it stops
     // following the song (cut on the last beat or eighth before it, on the scene's clock).
     if (!sungTo) return { offset: null, costUsd, divergence: null, cutAt: null };
@@ -1103,9 +1150,10 @@ export class SlopJobs {
       // A recast's first take is lip-fixed when its plan says so; other scenes sing when theirs does.
       const sings = (i: number) => (plan.recast ? plan.recast.lipFix : Boolean(plan.scenes[i].lipSync));
       const offsets = new Map<number, SceneMade>();
+      const shares = this.quotedShares(id, plan.scenes.length);
       const worker = async () => {
         for (let i = pending.shift(); i !== undefined && !stop; i = pending.shift()) {
-          offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: sings(i) }));
+          offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: sings(i), credits: shares[i] }));
           done.add(i);
           this.progress(id, `scene ${done.size} of ${plan.scenes.length}`, done.size / steps);
         }
@@ -1152,7 +1200,7 @@ export class SlopJobs {
     this.progress(jobId, `redoing scene ${sceneIndex + 1}`, Number(job.progress));
     try {
       const ctx = await this.context(job);
-      const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync), scenePrompt: take.scene_prompt == null ? null : String(take.scene_prompt), ladderStep, take: takeNo });
+      const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync), scenePrompt: take.scene_prompt == null ? null : String(take.scene_prompt), ladderStep, take: takeNo, credits: Number(take.credits) });
       const cutOf = SlopJobs.syncCut(made, ctx.plan.scenes[sceneIndex].seconds);
       this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ?, provider_cost_usd = ?, sync_divergence = ?, sync_cut_at = ? WHERE id = ?").run(now(), made.offset, made.costUsd, cutOf.divergence, cutOf.cutAt, take.id as number);
       this.logTakeStep(job, sceneIndex, takeNo, ladderStep, take, "succeeded", null);
