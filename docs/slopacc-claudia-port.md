@@ -537,3 +537,15 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   at least 12 characters and not a placeholder. Routes: `GET/POST /v1/slop/:id/scenes/:n/takes/:t/{sheet,review}`;
   MCP `get_take_sheet` (image) and `review_take` (reviewer "agent"). `safety_scan` fails while any take in the cut is
   unreviewed (incomplete scan) or marked fix/block.
+- 2026-10-15 (M1.4) The Worker cannot run ffmpeg, so the browser export measures flashes on the frames it draws
+  (canvas scaled to 96x54, BT.601 luma) and reads the finished MP4 back with Mediabunny for colour tags, packet count,
+  duration and sound; it sends these as `qa` with `/finish`, and the Worker turns them into gates with the shared
+  pure cores (`pipeline/qa/flash-core.ts`, `pipeline/qa/tags-core.ts`). Cuts on the beat are checked by the Worker
+  itself from the stored song analysis. The measurements are self-reported by the customer's browser (labelled as
+  such in this design); they can show a problem, not certify the absence of one.
+- 2026-10-15 (M1.4) Checked in a real browser: a 5 Hz strobe clip read 6 flashes in its worst second in the browser
+  and 6 with the Node gate on the same file; Mediabunny's encoder writes BT.709 primaries/transfer/matrix and tv
+  range (ffprobe confirms), so browser exports pass master_tags while Node reels do not yet.
+- 2026-10-15 (M1.4) On slopacc, lipsync and the two review gates fail with "not measured / not reviewed on slopacc
+  yet" until those exist there. New D1 table `qa_reports` (migration 0006, additive). Not applied to the live D1 and
+  not deployed (kickoff rule: no deploys); `GET /v1/reels/:id/qa`; reel views gain `qa`.

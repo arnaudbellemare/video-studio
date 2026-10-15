@@ -186,9 +186,10 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
     captions: [],
     background: { kind: "none", value: "", padding: 0, radius: 0, shadow: 0 },
   };
-  const blob = await exportReel(project, decoded, (share) => progress(share * 0.8, "Cutting the video on the beat"));
+  const { blob, qa } = await exportReel(project, decoded, (share) => progress(share * 0.8, "Cutting the video on the beat"));
   const file = await uploadFile(blob, `reel-${reel.id}.mp4`, (share) => progress(0.8 + share * 0.2, "Saving the video"));
-  await workerApi("POST", `/v1/reels/${reel.id}/finish`, { video: file.ref });
+  // The export's own measurements (flashes, file tags) become the reel's QA gates on the server.
+  await workerApi("POST", `/v1/reels/${reel.id}/finish`, { video: file.ref, qa: { flash: qa.flash, ...(qa.tags ? { tags: qa.tags } : {}) } });
 }
 
 const unsupported = (what: string) => new ApiError(501, "coming_soon", `${what} comes soon on slopacc.`);

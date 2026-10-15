@@ -9,6 +9,7 @@ import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
 import { completeUpload, listMedia, removeStaleUploads, serveFile, startUpload, uploadPart } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
+import { latestQa } from "./qa.ts";
 import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
 import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
@@ -135,6 +136,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (parts[1] === "reels" && parts.length >= 3) {
     const id = parts[2];
     if (method === "GET" && parts.length === 3) return json(200, { reel: await reelView(env, key, id, origin) });
+    if (method === "GET" && parts[3] === "qa" && parts.length === 4) {
+      if (!(await env.DB.prepare("SELECT 1 FROM reels WHERE id = ? AND key_id = ?").bind(id, key.id).first())) throw new HttpError(404, "not_found", `no reel ${id}`);
+      return json(200, { qa: await latestQa(env, id) });
+    }
     if (method === "POST" && parts[3] === "approve" && parts.length === 4) return json(202, await approve(env, key, id, ((await readJson(request)) as { credits?: unknown }).credits, origin));
     if (method === "POST" && parts[3] === "finish" && parts.length === 4) return json(200, { reel: await finish(env, key, id, await readJson(request), origin) });
     if (method === "POST" && parts[3] === "scenes" && /^\d{1,2}$/.test(parts[4] ?? "") && parts.length === 6) {

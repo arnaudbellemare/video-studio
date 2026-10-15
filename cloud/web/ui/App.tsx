@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Reel, uploadFile } from "../api.ts";
 import { decodeSong } from "../audio.ts";
-import { exportReel } from "../export.ts";
+import { type ExportMeasurements, exportReel } from "../export.ts";
 import { type Clip, clipLength, formatTime, newProject, type Project, splitAt, totalLength } from "../project.ts";
 import { uid, useProject } from "../state.ts";
 import { AccessDialog, Dialog, useAccount } from "./account.tsx";
@@ -226,7 +226,9 @@ function ExportDialog({ project, onClose, onSaved }: { project: Project; onClose
   const { studio, signedIn } = useAccount();
   const [share, setShare] = useState(0);
   const [note, setNote] = useState("Ready");
-  const [file, setFile] = useState<{ blob: Blob; url: string } | null>(null);
+  const [file, setFile] = useState<{ blob: Blob; url: string; qa: ExportMeasurements } | null>(null);
+  // The preview link holds the whole file in memory until it is let go.
+  useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,8 +240,8 @@ function ExportDialog({ project, onClose, onSaved }: { project: Project; onClose
     setError(null);
     try {
       const song = project.song ? await decodeSong(await (await fetch(project.song.url)).arrayBuffer()) : null;
-      const blob = await exportReel(project, song, (s, n) => { setShare(s); setNote(n); });
-      setFile({ blob, url: URL.createObjectURL(blob) });
+      const { blob, qa } = await exportReel(project, song, (s, n) => { setShare(s); setNote(n); });
+      setFile({ blob, url: URL.createObjectURL(blob), qa });
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };
 
@@ -250,7 +252,7 @@ function ExportDialog({ project, onClose, onSaved }: { project: Project; onClose
     try {
       const media = await uploadFile(file.blob, name, (s) => setNote(`Saving… ${Math.round(s * 100)}%`));
       if (reel && reel.status === "approved" && reel.scenes.every((s) => s.take?.status === "succeeded")) {
-        await api("POST", `/v1/reels/${reel.id}/finish`, { video: media.ref });
+        await api("POST", `/v1/reels/${reel.id}/finish`, { video: media.ref, qa: { flash: file.qa.flash, ...(file.qa.tags ? { tags: file.qa.tags } : {}) } });
         setSaved("Saved to your reels.");
       } else setSaved("Saved to your videos.");
       onSaved();
@@ -269,6 +271,10 @@ function ExportDialog({ project, onClose, onSaved }: { project: Project; onClose
       ) : (
         <div className="stack">
           <video className="export-preview" src={file.url} controls playsInline />
+          <p className="muted small" data-testid="export-checks">
+            Checks: {file.qa.flash.worstPerSecond <= 3 ? "no strobing" : `${file.qa.flash.worstPerSecond} flashes in one second (over 3)`}
+            {file.qa.tags ? ` · colour ${file.qa.tags.primaries ?? "untagged"}/${file.qa.tags.transfer ?? "untagged"}, ${file.qa.tags.range ?? "?"} range · ${file.qa.tags.frames ?? "?"} frames · ${file.qa.tags.audio ? "sound" : "no sound"}` : " · the file could not be read back"}
+          </p>
           <div className="row">
             <a className="primary grow center" href={file.url} download={name}>Download</a>
             {signedIn ? <button className="ghost grow" onClick={() => void save()} disabled={busy || Boolean(saved)}>{saved ?? (busy ? note : reel ? "Save to my reels" : "Save to my videos")}</button> : null}

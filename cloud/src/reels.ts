@@ -9,6 +9,7 @@ import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
+import { latestQa, parseMeasurements, qaSummary, recordQa } from "./qa.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -272,7 +273,9 @@ export async function finish(env: Env, key: Key, id: string, input: unknown, ori
   const plan = JSON.parse(row.plan_json) as SlopPlan;
   const done = await env.DB.prepare("SELECT COUNT(DISTINCT scene) AS n FROM takes WHERE reel_id = ? AND status = 'succeeded'").bind(id).first<{ n: number }>();
   if ((done?.n ?? 0) < plan.scenes.length) throw new HttpError(409, "not_ready", "every scene needs its clip before the reel is finished");
+  const measured = parseMeasurements((input as { qa?: unknown })?.qa);
   await env.DB.prepare("UPDATE reels SET status = 'succeeded', video_media = ?, finished_at = ? WHERE id = ?").bind(video.id, now(), id).run();
+  await recordQa(env, key, id, plan, measured);
   return reelView(env, key, id, origin);
 }
 
@@ -298,6 +301,7 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     style: style ? { id: style.id, name: style.name } : null, cast: plan.cast ?? [], scenes,
     quoteExpiresAt: status === "quoted" ? row.quote_expires_at : null, createdAt: row.created_at, finishedAt: row.finished_at,
     video: await linkOf(row.video_media),
+    qa: qaSummary(await latestQa(env, id)),
   };
 }
 
