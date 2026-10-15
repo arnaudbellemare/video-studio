@@ -617,16 +617,31 @@ test("a cast keeps each name bound to its picture in every scene, and the singer
   assert.equal(referenced.length, 2, "both cast scenes go to the reference model");
   assert.equal(sung.length, 0, "a cast scene sings through the reference model, not the prompt-less lip-sync model");
 
-  const [first, second] = referenced;
+  // The two scenes generate side by side, so they are told apart by their compiled scope, not by arrival order.
+  const first = referenced.find((r) => r.prompt.startsWith("Scene 1 of 2")) as (typeof referenced)[number];
+  const second = referenced.find((r) => r.prompt.startsWith("Scene 2 of 2")) as (typeof referenced)[number];
   assert.deepEqual(first.images.map((f) => path.basename(f)), ["cast-0.jpg", "still-0.jpg"], "MAYA first, then the scene's setting");
-  assert.deepEqual(first.prompt.split("\n"), ["Image 1 is MAYA.", "Keep MAYA consistent with that reference image.", "Image 2 sets the setting and framing of this shot.", "MAYA dances on the stage"]);
-  assert.equal(first.audio, null);
+  // The prompt is compiled like slop.cc's: scope and frame, who is who, the scene, then the rules.
+  const blocks = first.prompt.split("\n\n");
+  assert.match(blocks[0], /^Scene 1 of 2, song 00:00\.3\d\d-00:05\.\d{3}\. Output frame 9:16 \(vertical\)/, "its place in the song (the bar grid, to the millisecond)");
+  assert.deepEqual(blocks[1].split("\n").slice(0, 3), ["Who is who:", "Image 1 is MAYA, the character shown in reference image 1; preserve that exact identity whenever MAYA appears.", "Image 2 sets the setting and framing of this shot."]);
+  assert.match(blocks[1], /no face drift, no duplicate characters, no extra limbs/);
+  assert.equal(blocks[2], "Scene:\nMAYA dances on the stage");
+  assert.match(blocks[3], /Never render captions, lyrics, signs, logos/);
+  assert.match(blocks[3], /Nobody sings, speaks or lip-syncs in this shot/, "a scene that does not sing keeps mouths closed");
+  assert.match(blocks[3], /Audio 1 is the only music and timing reference for this shot: follow its beat, energy; never add/);
+  // A scene that does not sing still hears the song, with the voice filtered out, so it moves on the beat.
+  assert.equal(path.basename(first.audio ?? ""), "audio-0-bed.wav");
+  const highs = async (file: string) => Number(/max_volume: (-?[\d.]+) dB/.exec(await new Promise<string>((resolve) => { const c = spawn(settings().ffmpeg, ["-hide_banner", "-i", file, "-af", "highpass=f=1000,volumedetect", "-f", "null", "-"]); let e = ""; c.stderr.on("data", (d: Buffer) => { e += d; }); c.on("close", () => resolve(e)); }))?.[1] ?? "0");
+  const full = path.join(path.dirname(first.audio ?? ""), "audio-0.wav");
+  const [bedHighs, fullHighs] = [await highs(first.audio ?? ""), await highs(full)];
+  assert.ok(bedHighs < fullHighs - 20, `the bed keeps the kick, not the higher sounds a voice lives in (above 1 kHz: bed ${bedHighs} dB, slice ${fullHighs} dB)`);
   assert.equal(first.aspect, "9:16");
   assert.deepEqual(second.images.map((f) => path.basename(f)), ["cast-0.jpg", "cast-1.jpg"], "the same MAYA reference in every scene she is in");
-  assert.ok(second.prompt.includes("Image 2 is RICO.") && second.prompt.includes("RICO sings Audio 1, lips synced to it"), second.prompt);
-  // Scene 2 starts at 0.3 + 4.8 = 5.1 s in the song, so "never stop tonight" is cued from +0.90 s, and nothing outside the clip.
-  assert.ok(second.prompt.includes("+0.90–+2.50 RICO: <d>never stop tonight</d>") && !second.prompt.includes("outro"), second.prompt);
-  assert.ok(!first.prompt.includes("Lyrics"), "a scene that does not sing gets no lyric cues");
+  assert.ok(second.prompt.includes("Image 2 is RICO, the character shown in reference image 2") && second.prompt.includes("RICO is the only performer: RICO visibly sings Audio 1"), second.prompt);
+  // Scene 2 starts at 0.3 + 4.8 = 5.1 s in the song, so "never" is cued from +0.900 s, word by word, and nothing outside the clip.
+  assert.ok(second.prompt.includes("Vocal cues:\n(S1) = RICO") && /\+0\.9\d\d-\+1\.3\d\ds \(S1\) <d>never<\/d>/.test(second.prompt) && /\+1\.9\d\d-\+2\.5\d\ds \(S1\) <d>tonight<\/d>/.test(second.prompt) && !second.prompt.includes("outro"), second.prompt);
+  assert.ok(!first.prompt.includes("Vocal cues"), "a scene that does not sing gets no vocal cues");
   assert.equal(path.basename(second.audio ?? ""), "audio-1.wav", "the singer gets that scene's slice of the song");
   const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", first.images[0]])) as { streams: { width: number; height: number }[] };
   assert.deepEqual([probe.streams[0].width, probe.streams[0].height], [640, 480], "a cast picture is sent whole, never cropped to the reel's shape");
@@ -634,7 +649,7 @@ test("a cast keeps each name bound to its picture in every scene, and the singer
   // Redoing a cast scene keeps the bindings and adds the one-off change.
   await api(key, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 150, change: "under a mirror ball" });
   await studio.whenIdle();
-  assert.ok(referenced[2].prompt.startsWith("Image 1 is MAYA.") && referenced[2].prompt.endsWith("Change for this take: under a mirror ball"), referenced[2].prompt);
+  assert.ok(referenced[2].prompt.includes("Image 1 is MAYA,") && referenced[2].prompt.includes("Scene:\nMAYA dances on the stage\nChange for this take: under a mirror ball"), referenced[2].prompt);
 });
 
 test("plan_reel with a cast puts the names in every scene and gives singing scenes a singer", async () => {

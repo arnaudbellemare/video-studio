@@ -326,6 +326,14 @@ export async function sliceSong(song: string, start: number, seconds: number, ou
   await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", start.toFixed(3), "-i", song, "-vn", "-af", `apad=whole_dur=${seconds}`, "-t", String(seconds), "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", output]);
 }
 
+/**
+ * A song slice with the voice filtered out (two 200 Hz low-passes, as slop.cc does for instrumental windows):
+ * the kick and bass keep the beat for the model to move on, but there are no words to lip-sync to.
+ */
+export async function vocalBed(slice: string, output: string): Promise<void> {
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", slice, "-af", "lowpass=f=200,lowpass=f=200", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", output]);
+}
+
 /** A poster frame one second in (or the first frame of a shorter video). */
 export async function posterFrame(video: string, seconds: number, output: string): Promise<void> {
   await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(Math.min(1, seconds / 2)), "-i", video, "-frames:v", "1", "-q:v", "3", output]);

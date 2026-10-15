@@ -44,24 +44,24 @@ export function sungLine(words: readonly LyricWord[], from: number, seconds: num
 }
 
 /**
- * The lines sung inside a clip, as prompt cues: words from `from` for `seconds`, grouped into
- * phrases at gaps over half a second, times in seconds from the clip's start.
+ * The words sung inside a clip as per-word cues for the one on-screen performer, in the shape slop.cc's compiler
+ * sends to Hailuo 3: a header naming (S1), then "+1.240-+1.680s (S1) <d>word</d>" per word, times from the clip's
+ * start. A word already under way when the clip starts is marked as a carry-in syllable, one running past its end
+ * as cut off. Null when nothing is sung in the clip; stops before `maxChars`.
  */
-export function lyricCues(words: readonly LyricWord[], from: number, seconds: number, singer: string, maxChars = 700): string | null {
+export function wordCues(words: readonly LyricWord[], from: number, seconds: number, singer: string, maxChars = 2400): string | null {
   const inClip = words.filter((w) => w.end > from && w.start < from + seconds);
   if (!inClip.length) return null;
-  const phrases: LyricWord[][] = [];
+  const t = (x: number) => `+${Math.min(seconds, Math.max(0, x - from)).toFixed(3)}`;
+  const lines = [`(S1) = ${singer}, the only on-screen performer; follow Audio 1. Times are seconds from the start of Audio 1:`];
   for (const w of inClip) {
-    const last = phrases[phrases.length - 1];
-    if (last && w.start - last[last.length - 1].end <= 0.5) last.push(w);
-    else phrases.push([w]);
-  }
-  const t = (x: number) => `+${Math.max(0, x - from).toFixed(2)}`;
-  const lines = ["Lyrics in Audio 1 (seconds from the start of this clip):"];
-  for (const p of phrases) {
-    const line = `${t(p[0].start)}–${t(p[p.length - 1].end)} ${singer}: <d>${p.map((w) => w.text).join(" ")}</d>`;
-    if (lines.join("\n").length + line.length + 1 > maxChars) break;
+    const carry = w.start < from ? " (carry-in syllable, already in progress; not a new onset)" : "";
+    const cutoff = w.end > from + seconds ? " <cutoff> (continues beyond this scene)" : "";
+    const line = `${t(w.start)}-${t(w.end)}s (S1) <d>${w.text.replace(/[<>\n]/g, "")}</d>${carry}${cutoff}`;
+    if (lines.join("\n").length + line.length + 200 > maxChars) break;
     lines.push(line);
   }
-  return lines.length > 1 ? lines.join("\n") : null;
+  if (lines.length === 1) return null;
+  lines.push("Keep boundary syllables continuous with Audio 1; do not repeat them or stretch these timings.");
+  return lines.join("\n");
 }

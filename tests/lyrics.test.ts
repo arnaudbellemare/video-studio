@@ -8,16 +8,23 @@ import path from "node:path";
 import { test } from "node:test";
 import { pacedScenes, type SongProfile } from "../pipeline/beats.ts";
 import { run, settings } from "../pipeline/env.ts";
-import { insideWord, lyricCues, sungLine, transcribe } from "../pipeline/lyrics.ts";
+import { insideWord, sungLine, transcribe, wordCues } from "../pipeline/lyrics.ts";
 
 const words = [
   { text: "dancing", start: 1.0, end: 1.5 }, { text: "in", start: 1.55, end: 1.7 }, { text: "neon", start: 1.75, end: 2.2 },
   { text: "light", start: 3.9, end: 4.3 },
 ];
 
-test("lyric cues group words into phrases, timed from the clip's start", () => {
-  assert.equal(lyricCues(words, 0.5, 5, "MAYA"), "Lyrics in Audio 1 (seconds from the start of this clip):\n+0.50–+1.70 MAYA: <d>dancing in neon</d>\n+3.40–+3.80 MAYA: <d>light</d>");
-  assert.equal(lyricCues(words, 10, 5, "MAYA"), null, "no words in the clip, no cues");
+test("vocal cues time each word from the clip's start, marking words that cross its edges", () => {
+  assert.equal(wordCues(words, 0.5, 5, "MAYA"), [
+    "(S1) = MAYA, the only on-screen performer; follow Audio 1. Times are seconds from the start of Audio 1:",
+    "+0.500-+1.000s (S1) <d>dancing</d>", "+1.050-+1.200s (S1) <d>in</d>", "+1.250-+1.700s (S1) <d>neon</d>", "+3.400-+3.800s (S1) <d>light</d>",
+    "Keep boundary syllables continuous with Audio 1; do not repeat them or stretch these timings.",
+  ].join("\n"));
+  const edges = wordCues(words, 1.1, 2.9, "MAYA") ?? "";
+  assert.match(edges, /\+0\.000-\+0\.400s \(S1\) <d>dancing<\/d> \(carry-in syllable/, "a word already under way is a carry-in, timed from 0");
+  assert.match(edges, /<d>light<\/d> <cutoff>/, "a word running past the end is cut off");
+  assert.equal(wordCues(words, 10, 5, "MAYA"), null, "no words in the clip, no cues");
   assert.ok(insideWord(words, 2.0) && !insideWord(words, 2.21) && !insideWord(words, 3.0));
 });
 

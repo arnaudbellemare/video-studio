@@ -8,11 +8,11 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs
 import path from "node:path";
 import { z } from "zod";
 import { analyzeBeats, type CutPlan, planCuts } from "../pipeline/beats.ts";
-import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
+import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
 import { syncOffset } from "../pipeline/sync.ts";
-import { lyricCues, sungLine } from "../pipeline/lyrics.ts";
+import { sungLine, wordCues } from "../pipeline/lyrics.ts";
 import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { recastCredits, sceneCredits } from "./pricing.ts";
 import { RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
@@ -56,23 +56,52 @@ export type SlopPlan = { title: string; aspect: Aspect; song: string | null; sce
 
 /** References a scene may send: the first five are free on the reference model, so a scene never pays for more. */
 export const MAX_SCENE_REFERENCES = 5;
-const KIND_NOTE: Record<CastKind, string> = { character: "", place: " (the place)", prop: " (an object)", style: " (the visual style to match)" };
+/** slop.cc's route limit for one compiled prompt; optional cues are dropped before anything else would be cut. */
+export const PROMPT_LIMIT = 7000;
 
 /**
- * The prompt for a scene with a cast: who each reference image is, the setting picture, who
- * sings the cited audio, then the scene's own direction (and a one-off change for this take).
+ * Where a scene sits and what it hears. `audio`: "sung" (its slice of the song, performed by the singer), "bed" (the
+ * slice with the voice filtered out, so motion follows the beat with nobody singing) or null (no audio sent).
  */
-export function castPrompt(plan: SlopPlan, scene: SlopScene, singing: boolean, change: string | null, lyricCues: string | null = null): string {
+export type SceneContext = { index: number; count: number; songFrom: number | null; plays: number; audio: "sung" | "bed" | null; cues: string | null };
+
+const clock = (t: number) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(3).padStart(6, "0")}`;
+
+/**
+ * The prompt for a scene with a cast, compiled the way slop.cc compiles theirs for Hailuo 3 (client bundle,
+ * claudedocs/slopcannon-bundle-notes.md §1): labelled blocks for the scene's place in the song and the locked
+ * frame; who each reference image is, with an identity-retention rule; the scene's own direction (and a one-off
+ * change for this take); then the text, mouth and music rules, and per-word cues when someone sings. Optional cues
+ * are dropped to stay under PROMPT_LIMIT; the direction itself is never cut.
+ */
+export function castPrompt(plan: SlopPlan, scene: SlopScene, change: string | null, ctx: SceneContext): string {
   const cast = new Map((plan.cast ?? []).map((c) => [c.name.toLowerCase(), c]));
   const names = scene.with ?? [];
-  const lines = names.map((name, k) => `Image ${k + 1} is ${name}${KIND_NOTE[cast.get(name.toLowerCase())?.kind ?? "character"]}.`);
-  if (names.length) lines.push(`Keep ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`} consistent with ${names.length === 1 ? "that reference image" : "their reference images"}.`);
-  if (scene.image) lines.push(`Image ${names.length + 1} sets the setting and framing of this shot.`);
-  if (singing) lines.push(`${scene.singer ?? names[0]} sings Audio 1, lips synced to it; everyone else on screen keeps their mouth closed.`);
-  if (singing && lyricCues) lines.push(lyricCues);
-  lines.push(scene.prompt);
-  if (change) lines.push(`Change for this take: ${change}`);
-  return lines.join("\n");
+  const singer = scene.singer ?? names[0];
+  const orientation = plan.aspect === "9:16" ? "vertical" : plan.aspect === "16:9" ? "horizontal" : "square";
+  const scope = [
+    `Scene ${ctx.index + 1} of ${ctx.count}${ctx.songFrom === null ? "" : `, song ${clock(ctx.songFrom)}-${clock(ctx.songFrom + ctx.plays)}`}.`,
+    `Output frame ${plan.aspect} (${orientation}); this outranks any orientation words below.`,
+  ].join(" ");
+  const who = names.map((name, k) => {
+    const member = cast.get(name.toLowerCase());
+    const kind = member?.kind ?? "character";
+    if (kind === "style") return `Image ${k + 1} is a style reference only: match its palette, lighting and texture, never its people.`;
+    if (kind === "place") return `Image ${k + 1} is the place ${name}; keep it recognisably the same.`;
+    if (kind === "prop") return `Image ${k + 1} is ${name}, an object; keep it identical wherever it appears.`;
+    return `Image ${k + 1} is ${name}, the character shown in reference image ${k + 1}; preserve that exact identity whenever ${name} appears.`;
+  });
+  if (scene.image) who.push(`Image ${names.length + 1} sets the setting and framing of this shot.`);
+  const characters = names.filter((n) => (cast.get(n.toLowerCase())?.kind ?? "character") === "character");
+  if (characters.length) who.push("Copy each named identity exactly from its image: same face, colours, proportions and outfit; no face drift, no duplicate characters, no extra limbs. Create only the characters named here.");
+  const direction = [scene.prompt, change ? `Change for this take: ${change}` : null].filter(Boolean).join("\n");
+  const rules = ["Never render captions, lyrics, signs, logos or any on-screen text."];
+  if (ctx.audio === "sung") rules.push(`${singer} is the only performer: ${singer} visibly sings Audio 1, lips and jaw articulating every word in time with it. Every other mouth stays closed or resting unless it is explicitly given a line.`);
+  else rules.push("Nobody sings, speaks or lip-syncs in this shot: keep every visible mouth naturally closed or resting. Bodies and the camera may still move with the music.");
+  if (ctx.audio) rules.push(`Audio 1 is the only music and timing reference for this shot: follow its beat, energy${ctx.audio === "sung" ? " and vocal entrances" : ""}; never add or change music.`);
+  const blocks = [scope, `Who is who:\n${who.join("\n")}`, `Scene:\n${direction}`, `Rules:\n${rules.join("\n")}`];
+  const withCues = ctx.audio === "sung" && ctx.cues ? [...blocks, `Vocal cues:\n${ctx.cues}`].join("\n\n") : null;
+  return withCues && withCues.length <= PROMPT_LIMIT ? withCues : blocks.join("\n\n");
 }
 export type SlopTakeStatus = "queued" | "running" | "succeeded" | "failed";
 export type SlopTake = {
@@ -522,7 +551,7 @@ export class SlopJobs {
       return existsSync(file) ? { file, type: "video/mp4", name: `${t[1]}-scene${Number(t[2]) + 1}-take${t[3]}.mp4` } : null;
     }
     // Links handed to models end in the file's own extension (providers check it); page links have none.
-    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
+    const m = /^(slp_[0-9a-f]{20})\.(video|cut|source|poster|still-\d{1,2}|audio-\d{1,2}(?:-bed)?|cast-\d|person-\d|recast-piece-\d{1,2})(\.(?:mp4|wav|jpg))?$/.exec(id);
     if (!m) return null;
     const [, job, part, ext] = m;
     if (ext && ext !== `.${partExtension(part)}`) return null;
@@ -769,8 +798,22 @@ export class SlopJobs {
         images.push({ file, url: link(`cast-${k}`) });
       }
       if (still) images.push({ file: still, url: imageUrl });
-      const cues = extra.lipSync && words ? lyricCues(words, songAt[i], scene.seconds, scene.singer ?? scene.with[0]) : null;
-      const request = { images, audio: extra.lipSync ? await slice() : null, prompt: castPrompt(plan, scene, extra.lipSync, extra.change, cues), seconds: scene.seconds, aspect: plan.aspect };
+      // Like slop.cc, every cast scene hears its part of the song when the model can take it: the singer's slice when
+      // singing, otherwise the slice with the voice filtered out, so motion follows the beat and no mouth sings.
+      const canHear = Boolean(song) && provider.referenceAudio !== false && (!provider.referenceAudioNeedsLinks || this.deps.publicLinks);
+      const audioKind: SceneContext["audio"] = extra.lipSync ? "sung" : canHear ? "bed" : null;
+      let audio: { file: string; url: string | null } | null = null;
+      if (audioKind === "sung") audio = await slice();
+      if (audioKind === "bed") {
+        const full = await slice();
+        sungTo = null;
+        const bed = path.join(dir, `audio-${i}-bed.wav`);
+        if (!existsSync(bed)) await vocalBed(full.file, bed);
+        audio = { file: bed, url: link(`audio-${i}-bed`) };
+      }
+      const cues = audioKind === "sung" && words ? wordCues(words, songAt[i], scene.seconds, scene.singer ?? scene.with[0]) : null;
+      const where: SceneContext = { index: i, count: plan.scenes.length, songFrom: song ? songAt[i] : null, plays: ctx.cut.lengths[i] ?? scene.seconds, audio: audioKind, cues };
+      const request = { images, audio, prompt: castPrompt(plan, scene, extra.change, where), seconds: scene.seconds, aspect: plan.aspect };
       const reference = provider.reference;
       make = () => reference(request, out);
     } else if (extra.lipSync) {
