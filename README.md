@@ -174,6 +174,8 @@ Input changes when these templates became generic:
 
 MCP tools: `analyze_video` and `plan_from_video`. Routes: `POST /v1/slop/analyze-video` and `/v1/slop/plan-from-video`.
 
+**Styles ("cannons").** A reel can be made in one look: plush 3D, claymation, anime, 90s VHS, neon night, cinematic or phone lo-fi. Each style is a JSON file in `styles/` (id, name, tagline, the pacing it suits, and a look block); adding a style is adding a file, checked at startup. The look goes into every scene's prompt (its own "Look" section for cast scenes, a `Look:` line for picture scenes), and the style's pacing is used unless one is asked for. On the page it is the style chip; over MCP, `list_styles`, then `style` on `plan_reel` or `plan_from_video`; the director picks one when the customer names a look. Route: `GET /v1/styles`.
+
 **Recast this video.** The same video with new people: the motion, camera, timing, setting and sound stay, and the people become the ones in the user's photos (one photo per person, left to right as they appear, up to 4). It uses fal's `minimax/h3-max/recast` (`STUDIO_FAL_RECAST_MODEL`).
 - **Length:** 5–30 whole seconds from `start`. No single shot may run over 15 s; the plan refuses one that does.
 - **Price:** the recast model's price per second at 768P ($0.30) or 1080P ($0.45, the default), reference photos included, × the multiplier. Override with `STUDIO_VIDEO_PRICES` (`"recast": {"768P": …, "1080P": …}`, `"lipFix": …`).

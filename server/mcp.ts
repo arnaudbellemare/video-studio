@@ -29,6 +29,7 @@ export type Backend = {
   analyzeSong(request: unknown): Promise<unknown>;
   planReel(request: unknown): Promise<unknown>;
   analyzeVideo(request: unknown): Promise<unknown>;
+  listStyles(): Promise<unknown>;
   planFromVideo(request: unknown): Promise<unknown>;
   planRecast(request: unknown): Promise<unknown>;
   quoteReel(plan: unknown): Promise<unknown>;
@@ -182,7 +183,8 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
       seconds: z.number().min(5).max(60).optional().describe("About how long the reel should be (default 15)."),
       aspect: z.enum(["9:16", "16:9", "1:1"]).optional().describe("Default 9:16 (Reels, TikTok, Shorts)."),
       vibe: z.string().max(300).optional().describe("The idea in a sentence; appended to every starter prompt."),
-      pace: z.enum(["calm", "music", "hype"]).optional().describe("calm: 4-bar scenes; music (default): 2 bars when loud, 4 when quiet; hype: 1-2 bars."),
+      pace: z.enum(["calm", "music", "hype"]).optional().describe("calm: 4-bar scenes; music (default): 2 bars when loud, 4 when quiet; hype: 1-2 bars. Default: the style's pace."),
+      style: z.string().optional().describe("A style id from list_styles: its look goes into every scene."),
       title: z.string().max(80).optional(),
     },
     annotations: { readOnlyHint: true },
@@ -191,6 +193,13 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     const { bars: _bars, ...songSummary } = song ?? {};
     return { content: [{ type: "image" as const, data: storyboardJpegBase64, mimeType: "image/jpeg" }, { type: "text" as const, text: JSON.stringify({ ...rest, song: song ? songSummary : null }, null, 2) }] };
   }));
+
+  server.registerTool("list_styles", {
+    title: "List reel styles",
+    description: "Free. The looks a reel can be made in (plush 3D, claymation, anime, 90s VHS…): each style's id, name, a one-line description and the pacing it suits. Pass an id as `style` to plan_reel or plan_from_video.",
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, guard(async () => json(await backend.listStyles())));
 
   server.registerTool("analyze_video", {
     title: "Read a video's recipe",
@@ -213,6 +222,7 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
       use_source_audio: z.boolean().optional().describe("Reuse the video's own sound (the user must own it)."),
       details: z.string().max(300).optional().describe("What the user wants changed or added, in a sentence."),
       aspect: z.enum(["9:16", "16:9", "1:1"]).optional().describe("Default: the source's shape."),
+      style: z.string().optional().describe("A style id from list_styles: its look goes into every scene."),
       title: z.string().max(80).optional(),
     },
     annotations: { readOnlyHint: true },

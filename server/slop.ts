@@ -15,6 +15,7 @@ import { syncOffset } from "../pipeline/sync.ts";
 import { sungLine, wordCues } from "../pipeline/lyrics.ts";
 import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { recastCredits, sceneCredits } from "./pricing.ts";
+import type { ReelStyle } from "./styles.ts";
 import { RECAST_CONSENT_VERSION, recastConsented } from "./rights.ts";
 import { type CreditConfig, CreditError, refund, spend } from "./credits.ts";
 import { type Db, now } from "./db.ts";
@@ -51,8 +52,11 @@ export type RecastSpec = { video: string; start: number; people: { name: string;
 export const RECAST_SECONDS = { min: 5, max: 30 } as const;
 export const RECAST_NEEDS_LINKS = "recasting here sends the video to the model as a link, so the studio must run at a public https address (STUDIO_PUBLIC_URL); add a fal key to recast without one";
 export const MAX_RECAST_PEOPLE = 4;
-/** `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`. */
-export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec };
+/**
+ * `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`.
+ * `style`: a style id from styles/ whose look block goes into every scene's prompt.
+ */
+export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec; style?: string };
 
 /** References a scene may send: the first five are free on the reference model, so a scene never pays for more. */
 export const MAX_SCENE_REFERENCES = 5;
@@ -63,7 +67,7 @@ export const PROMPT_LIMIT = 7000;
  * Where a scene sits and what it hears. `audio`: "sung" (its slice of the song, performed by the singer), "bed" (the
  * slice with the voice filtered out, so motion follows the beat with nobody singing) or null (no audio sent).
  */
-export type SceneContext = { index: number; count: number; songFrom: number | null; plays: number; audio: "sung" | "bed" | null; cues: string | null };
+export type SceneContext = { index: number; count: number; songFrom: number | null; plays: number; audio: "sung" | "bed" | null; cues: string | null; look?: string | null };
 
 const clock = (t: number) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(3).padStart(6, "0")}`;
 
@@ -99,7 +103,7 @@ export function castPrompt(plan: SlopPlan, scene: SlopScene, change: string | nu
   if (ctx.audio === "sung") rules.push(`${singer} is the only performer: ${singer} visibly sings Audio 1, lips and jaw articulating every word in time with it. Every other mouth stays closed or resting unless it is explicitly given a line.`);
   else rules.push("Nobody sings, speaks or lip-syncs in this shot: keep every visible mouth naturally closed or resting. Bodies and the camera may still move with the music.");
   if (ctx.audio) rules.push(`Audio 1 is the only music and timing reference for this shot: follow its beat, energy${ctx.audio === "sung" ? " and vocal entrances" : ""}; never add or change music.`);
-  const blocks = [scope, `Who is who:\n${who.join("\n")}`, `Scene:\n${direction}`, `Rules:\n${rules.join("\n")}`];
+  const blocks = [scope, `Who is who:\n${who.join("\n")}`, ...(ctx.look ? [`Look (the reel's style, for every shot):\n${ctx.look}`] : []), `Scene:\n${direction}`, `Rules:\n${rules.join("\n")}`];
   const withCues = ctx.audio === "sung" && ctx.cues ? [...blocks, `Vocal cues:\n${ctx.cues}`].join("\n\n") : null;
   return withCues && withCues.length <= PROMPT_LIMIT ? withCues : blocks.join("\n\n");
 }
@@ -151,6 +155,8 @@ export type SlopJob = {
   busy: boolean;
   /** For a recast reel: the source video, the part recast, and how. */
   recast: { video: string; start: number; seconds: number; people: { name: string; image: string; imageUrl: string }[]; resolution: RecastResolution; lipFix: boolean; sound: RecastSpec["sound"] } | null;
+  /** The reel's style, when it has one. */
+  style: { id: string; name: string } | null;
 };
 
 export class SlopError extends Error {
@@ -186,6 +192,7 @@ const planSchema = z.object({
   }).strict()).max(6).optional(),
   songStart: z.number().min(0).optional(),
   bpm: z.number().min(40).max(250).optional(),
+  style: z.string().regex(/^[a-z0-9-]{1,40}$/, "style must be a style id").optional(),
   recast: z.object({
     video: z.string().regex(MEDIA_REF, "video must be a media:med_… reference"),
     start: z.number().min(0),
@@ -210,6 +217,8 @@ export type SlopDeps = {
   publicLinks: boolean;
   /** A signed link on the address video models fetch from (default: `signedUrl`). */
   modelUrl?: (kind: "slop", id: string) => string;
+  /** The styles a plan may name (styles/*.json). */
+  styles?: ReelStyle[];
 };
 
 export function ensureSlop(db: Db) {
@@ -301,6 +310,11 @@ export class SlopJobs {
     return this.scenePrices(plan).reduce((a, b) => a + b, 0);
   }
 
+  /** The look block of a plan's style, or null when it has none. */
+  styleLook(plan: SlopPlan): string | null {
+    return plan.style ? (this.deps.styles ?? []).find((s) => s.id === plan.style)?.look ?? null : null;
+  }
+
   scenePrices(plan: SlopPlan): number[] {
     return plan.scenes.map((scene) => this.scenePrice(plan, scene, Boolean(plan.recast ? plan.recast.lipFix : scene.lipSync)));
   }
@@ -360,6 +374,7 @@ export class SlopJobs {
     const plan: SlopPlan = { ...parsed.data, song: parsed.data.song ?? null };
     const durations = this.deps.provider?.durations ?? DEFAULT_DURATIONS;
     const isPicture = (ref: string) => getMedia(this.deps.db, key.id, (MEDIA_REF.exec(ref) as RegExpExecArray)[1])?.kind === "image";
+    if (plan.style && !(this.deps.styles ?? []).some((s) => s.id === plan.style)) throw new SlopError(400, "invalid_plan", `style: ${plan.style} is not one of this studio's styles (${(this.deps.styles ?? []).map((s) => s.id).join(", ")})`);
     if (plan.recast) this.checkRecast(key, plan, plan.recast, isPicture);
     else this.checkScenes(plan, durations, isPicture);
     if (plan.song) {
@@ -634,6 +649,7 @@ export class SlopJobs {
       videoSeconds: done && r.seconds != null ? Number(r.seconds) : null,
       revision,
       busy: Boolean(Number(r.recut)) || scenes.some((s) => s.busy),
+      style: plan.style ? { id: plan.style, name: (this.deps.styles ?? []).find((s) => s.id === plan.style)?.name ?? plan.style } : null,
       recast: plan.recast ? {
         video: plan.recast.video, start: plan.recast.start, seconds: plan.scenes[0].seconds, resolution: plan.recast.resolution, lipFix: plan.recast.lipFix, sound: plan.recast.sound,
         people: plan.recast.people.map((p) => ({ ...p, imageUrl: this.deps.signedUrl("media", (MEDIA_REF.exec(p.image) as RegExpExecArray)[1]) })),
@@ -812,7 +828,7 @@ export class SlopJobs {
         audio = { file: bed, url: link(`audio-${i}-bed`) };
       }
       const cues = audioKind === "sung" && words ? wordCues(words, songAt[i], scene.seconds, scene.singer ?? scene.with[0]) : null;
-      const where: SceneContext = { index: i, count: plan.scenes.length, songFrom: song ? songAt[i] : null, plays: ctx.cut.lengths[i] ?? scene.seconds, audio: audioKind, cues };
+      const where: SceneContext = { index: i, count: plan.scenes.length, songFrom: song ? songAt[i] : null, plays: ctx.cut.lengths[i] ?? scene.seconds, audio: audioKind, cues, look: this.styleLook(plan) };
       const request = { images, audio, prompt: castPrompt(plan, scene, extra.change, where), seconds: scene.seconds, aspect: plan.aspect };
       const reference = provider.reference;
       make = () => reference(request, out);
@@ -825,7 +841,8 @@ export class SlopJobs {
     } else {
       // A change applies to this take only; the scene's own prompt stays as written.
       if (!still) throw new GenerationError(`scene ${i + 1}: a scene without a cast needs a picture`, true);
-      const prompt = extra.change ? `${scene.prompt}\nChange for this take: ${extra.change}` : scene.prompt;
+      const look = this.styleLook(plan);
+      const prompt = [scene.prompt, extra.change ? `Change for this take: ${extra.change}` : null, look ? `Look: ${look}` : null].filter(Boolean).join("\n");
       const request = { imageFile: still, imageUrl, prompt, seconds: scene.seconds };
       make = () => provider.clip(request, out);
     }

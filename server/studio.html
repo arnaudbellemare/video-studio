@@ -426,7 +426,7 @@ function writeKey(k) { try { k ? localStorage.setItem('vs.key', k) : localStorag
 /* -------------------------------------------------------------------- state */
 const S = {
   key: null, data: null, loaded: false,
-  thread: [], chips: [], aspect: null, aspectTouched: false, pace: 'music', length: 15,
+  thread: [], chips: [], aspect: null, aspectTouched: false, pace: 'music', length: 15, style: null,
   sending: false, tab: 'chat',
   approving: new Set(), notes: new Map(), prevStatus: new Map(),
   fastUntil: 0, inflight: false, again: false, timer: 0, pollFailed: false,
@@ -831,6 +831,7 @@ function buildComposer() {
   ui.paceBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cyclePace });
   ui.soundBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.useSound = !S.useSound; updateSoundChip(); } });
   ui.lengthBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cycleLength });
+  ui.styleBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: cycleStyle });
   ui.modeBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: () => { S.videoMode = S.videoMode === 'recast' ? 'remake' : 'recast'; updateSoundChip(); } });
   ui.resBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, title: '1080P looks sharper; 768P costs less', onclick: () => { S.recastRes = S.recastRes === '1080P' ? '768P' : '1080P'; updateSoundChip(); } });
   ui.lipBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.lipFix = !S.lipFix; updateSoundChip(); } });
@@ -842,7 +843,7 @@ function buildComposer() {
   const picVideo = el('input', { type: 'file', accept: 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
   picVideo.addEventListener('change', () => { addFiles(picVideo.files); picVideo.value = ''; });
   ui.videoBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, title: 'A video to make one like it', onclick: () => picVideo.click() }, '▶', 'Video');
-  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.modelChip, ui.send, picImg, picSong, picVideo);
+  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.styleBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.modelChip, ui.send, picImg, picSong, picVideo);
   updatePaceBtns();
 
   ui.rightsHost = el('div', { class: 'rights-host' });
@@ -898,8 +899,23 @@ const PACES = [['calm', 'Long takes'], ['music', 'On the beat'], ['hype', 'Rapid
 const LENGTHS = [10, 15, 30];
 function cyclePace() { const i = PACES.findIndex((p) => p[0] === S.pace); S.pace = PACES[(i + 1) % PACES.length][0]; updatePaceBtns(); }
 function cycleLength() { const i = LENGTHS.indexOf(S.length); S.length = LENGTHS[(i + 1) % LENGTHS.length]; updatePaceBtns(); }
+/* style ("cannon"): the look every scene is made in; picking one also picks the pacing it suits */
+function styles() { return (S.data && S.data.styles) || []; }
+function cycleStyle() {
+  const list = [null, ...styles().map((x) => x.id)];
+  S.style = list[(list.indexOf(S.style) + 1) % list.length];
+  const st = styles().find((x) => x.id === S.style);
+  if (st) S.pace = st.pace;
+  updatePaceBtns();
+}
 function updatePaceBtns() {
   if (!ui) return;
+  const st = styles().find((x) => x.id === S.style) || null;
+  if (S.style && !st) S.style = null;
+  ui.styleBtn.hidden = !styles().length || recastMode();
+  ui.styleBtn.replaceChildren(st ? st.name : 'No style', icon('down', 12));
+  ui.styleBtn.title = st ? st.tagline : 'Pick a look for every scene';
+  ui.styleBtn.setAttribute('aria-label', 'Style: ' + (st ? st.name + ', ' + st.tagline : 'none') + '. Activate to change.');
   const pace = PACES.find((p) => p[0] === S.pace) || PACES[1];
   ui.paceBtn.replaceChildren(pace[1], icon('down', 12));
   ui.paceBtn.setAttribute('aria-label', 'Pace: ' + pace[1] + '. Activate to change.');
@@ -1007,6 +1023,7 @@ function updateSoundChip() {
     ui.lipBtn.title = 'Re-sync mouths to the sound after recasting (+' + rc.lipFixPerSecond + ' cr/s). Turn it on with a new song: otherwise mouths follow the original sound.';
   }
   renderConsent();
+  updatePaceBtns();
   if (recast) { ui.soundBtn.hidden = true; return; }
   ui.soundBtn.hidden = !video || song;
   ui.soundBtn.setAttribute('aria-pressed', String(Boolean(S.useSound)));
@@ -1046,6 +1063,7 @@ function renderNotices() {
   const aspList = aspects();
   if (!aspList.includes(S.aspect)) { S.aspect = aspList[0]; updateAspectBtn(); }
   updateSoundChip();   // the recast chips and consent follow the server's recast settings
+  updatePaceBtns();    // the style chip appears once the server lists its styles
 }
 
 /* ----------------------------------------------------------- recast consent */
@@ -1217,7 +1235,7 @@ async function send() {
   if (!raw && !ready.length) return;
   const m = {
     role: 'user', shown: raw,
-    text: (raw || 'Please look at what I attached.') + (S.aspectTouched ? ' (aspect ' + S.aspect + ')' : ''),
+    text: (raw || 'Please look at what I attached.') + (S.aspectTouched ? ' (aspect ' + S.aspect + ')' : '') + (S.style ? ' (style ' + S.style + ')' : ''),
     attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url }))
   };
   const savedChips = S.chips.slice();
@@ -1293,8 +1311,8 @@ async function planDirect() {
     const planned = recasting
       ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix && S.data.recast.lipFix !== false, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
       : source
-      ? await api('/v1/slop/plan-from-video', { method: 'POST', body: { video: source, pictures, ...(song ? { song } : {}), useSourceAudio: !song && Boolean(S.useSound), details: raw.slice(0, 300), ...(S.aspectTouched ? { aspect: S.aspect } : {}) } })
-      : await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect: S.aspect || aspects()[0], vibe: raw.slice(0, 300), pace: S.pace, title } });
+      ? await api('/v1/slop/plan-from-video', { method: 'POST', body: { video: source, pictures, ...(song ? { song } : {}), useSourceAudio: !song && Boolean(S.useSound), details: raw.slice(0, 300), ...(S.aspectTouched ? { aspect: S.aspect } : {}), ...(S.style ? { style: S.style } : {}) } })
+      : await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect: S.aspect || aspects()[0], vibe: raw.slice(0, 300), pace: S.pace, title, ...(S.style ? { style: S.style } : {}) } });
     const quoted = await api('/v1/slop/quotes', { method: 'POST', body: { plan: planned.plan } });
     typing.remove();
     if (ui !== U) return;
@@ -1344,7 +1362,7 @@ function quoteCard(job) {
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
-  const total = el('div', { class: 'q-total' }, plural((job.scenes || []).length, 'scene') + ' · ' + length + (job.song ? ' · with music' : ''));
+  const total = el('div', { class: 'q-total' }, plural((job.scenes || []).length, 'scene') + ' · ' + length + (job.song ? ' · with music' : '') + (job.style ? ' · ' + job.style.name : ''));
   return el('div', { class: 'quote' }, head, strip, total, actionsFor(job));
 }
 

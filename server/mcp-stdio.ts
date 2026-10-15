@@ -63,6 +63,7 @@ const backend: Backend = {
   analyzeSong: async (request) => (await call("POST", "/v1/slop/analyze", request)).json(),
   planReel: async (request) => (await call("POST", "/v1/slop/plan", request)).json(),
   analyzeVideo: async (request) => (await call("POST", "/v1/slop/analyze-video", request)).json(),
+  listStyles: () => get("/v1/styles"),
   planFromVideo: async (request) => (await call("POST", "/v1/slop/plan-from-video", request)).json(),
   planRecast: async (request) => (await call("POST", "/v1/slop/plan-recast", request)).json(),
   quoteReel: async (plan) => (await call("POST", "/v1/slop/quotes", { plan })).json(),

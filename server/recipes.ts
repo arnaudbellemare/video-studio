@@ -163,6 +163,7 @@ const fromVideoInput = z.object({
   details: z.string().trim().max(300).optional(),
   aspect: z.enum(ASPECTS as [Aspect, ...Aspect[]]).optional(),
   title: z.string().trim().min(1).max(80).optional(),
+  style: z.string().regex(/^[a-z0-9-]{1,40}$/).nullable().optional(),
 }).strict();
 
 export type VideoPlan = {
@@ -196,6 +197,8 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
     if (getMedia(deps.slop.deps.db, key.id, (MEDIA_REF.exec(ref) as RegExpExecArray)[1])?.kind !== "image") throw new SlopError(400, "invalid_request", `${ref} is not one of your pictures`);
   }
   if (parsed.data.song && useSourceAudio) throw new SlopError(400, "invalid_request", "use either your song or the video's own sound, not both");
+  const style = parsed.data.style ? (deps.slop.deps.styles ?? []).find((s) => s.id === parsed.data.style) : null;
+  if (parsed.data.style && !style) throw new SlopError(400, "invalid_request", `style: ${parsed.data.style} is not one of this studio's styles`);
   const recipe = await recipeFor(deps, key, video);
   const durations = deps.slop.deps.provider?.durations ?? DEFAULT_DURATIONS;
   const longest = Math.max(...durations);
@@ -260,6 +263,7 @@ export async function planFromVideo(deps: PlanDeps & { signedUrl: (kind: "recipe
     song,
     scenes,
     ...(cast.length ? { cast: cast as CastMember[] } : {}),
+    ...(style ? { style: style.id } : {}),
     ...(song ? { songStart: songStart ?? 0 } : {}),
     ...(bpm ? { bpm } : {}),
   };

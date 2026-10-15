@@ -169,9 +169,10 @@ const TOOLS: Tool[] = [
         aspect: { type: "string", enum: ["9:16", "16:9", "1:1"] },
         vibe: { type: "string", description: "The idea in one sentence; added to each starter prompt." },
         pace: { type: "string", enum: ["calm", "music", "hype"], description: "calm: long shots; music: fast when loud; hype: fast cuts." },
+        style: { type: ["string", "null"], description: "A style id from the system prompt's list (its look goes into every scene), or null for none." },
       },
       additionalProperties: false,
-      required: ["pictures", "cast", "song", "seconds", "aspect", "vibe", "pace"],
+      required: ["pictures", "cast", "song", "seconds", "aspect", "vibe", "pace", "style"],
     },
     strict: true,
   },
@@ -227,15 +228,16 @@ const TOOLS: Tool[] = [
         },
         songStart: { type: ["number", "null"], description: "From plan_reel: where the reel starts in the song. null otherwise." },
         bpm: { type: ["number", "null"], description: "From plan_reel. null otherwise." },
+        style: { type: ["string", "null"], description: "From plan_reel: the reel's style id. null for none." },
       },
       additionalProperties: false,
-      required: ["title", "aspect", "song", "scenes", "cast", "songStart", "bpm"],
+      required: ["title", "aspect", "song", "scenes", "cast", "songStart", "bpm", "style"],
     },
     strict: true,
   },
 ];
 
-function systemPrompt(o: { durations: readonly number[]; perSecond: number; balance: number | null; generation: boolean }): string {
+function systemPrompt(o: { durations: readonly number[]; perSecond: number; balance: number | null; generation: boolean; styles: { id: string; name: string; tagline: string }[] }): string {
   return `You are the director in Video Studio. Customers make short, playful AI music videos ("slop reels") from their own pictures: each scene starts from one of their pictures, a video model animates it for a few seconds from your prompt, and the clips are cut together over their song.
 
 How a reel works:
@@ -250,7 +252,8 @@ How to work:
 - A video to copy: when the customer attaches a video and wants one like it, call plan_from_video with their pictures (or a cast). Look at the source's shots and rewrite each scene's prompt so it does what that shot does (action, camera move, framing, energy) with the customer's people and their details. Re-create the type of video; never copy logos, text, watermarks or recognisable people from the source. Only reuse its sound (useSourceAudio) when they say the video is theirs.
 - Recast: when the customer wants their own video redone with other people in it (same moves, same sound), call recast_video with one photo per person, left to right as they appear. Never recast a video of, or put in the face of, a public figure, celebrity or politician, or anyone the customer does not say agreed; refuse instead. The customer must tick the recast consent on the page themselves; you cannot. With a new song, tell them mouths follow the original sound unless lip-fix is on.
 - Consistent people: when the customer's pictures show the same people across scenes, or they name someone ("this is Maya"), make a cast: one clear front-facing picture per person, with a short name in capitals (MAYA). Pass it to plan_reel; scenes then list who is in them and keep their faces the same. Use the names in prompts ("MAYA spins, RICO laughs"). A singing scene with a cast names its singer.
-- Act out the song: a scene's \`line\` is what is sung while it plays. Unless the scene sings (lipSync), write its prompt to show what the line says with the customer's people: the place, action or feeling it describes (a line about being somewhere shows them there; a line about leaving shows them walking away), not someone singing at the camera. Keep each scene's own camera move and energy, and never put the words on screen.
+${o.styles.length ? `- Styles: a reel can be made in one look. When the customer names a look or picks one (${o.styles.map((s) => `${s.id}: ${s.name}, ${s.tagline.toLowerCase()}`).join("; ")}), pass its id as plan_reel's style; the look is added to every scene, so do not repeat it in prompts. Keep the plan's style when you quote it.
+` : ""}- Act out the song: a scene's \`line\` is what is sung while it plays. Unless the scene sings (lipSync), write its prompt to show what the line says with the customer's people: the place, action or feeling it describes (a line about being somewhere shows them there; a line about leaving shows them walking away), not someone singing at the camera. Keep each scene's own camera move and energy, and never put the words on screen.
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
 - You never spend credit and never start a render. After quote_reel, tell them to check the quote card and press Approve if it looks right.
@@ -324,7 +327,7 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
     }
 
     const provider = deps.slop.deps.provider;
-    const system = systemPrompt({ durations: provider?.durations ?? DEFAULT_DURATIONS, perSecond: plainRate(provider, deps.slop.deps.credits), balance: deps.balance(key), generation: Boolean(provider) });
+    const system = systemPrompt({ durations: provider?.durations ?? DEFAULT_DURATIONS, perSecond: plainRate(provider, deps.slop.deps.credits), balance: deps.balance(key), generation: Boolean(provider), styles: deps.slop.deps.styles ?? [] });
     const runTool = async (name: string, input: unknown): Promise<ToolResult["content"]> => {
       if (name === "list_library") {
         const items = listMedia(deps.db, key.id, 48).filter((m) => m.kind !== "video");
@@ -370,6 +373,7 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
       if (name === "plan_reel") {
         const request = { ...(input as Record<string, unknown>) };
         if (request.cast === null) delete request.cast;
+        if (request.style === null) delete request.style;
         const { storyboardJpegBase64, song, plan, credits, scenes } = await planReel({ slop: deps.slop, dataDir: deps.dataDir }, key, request);
         return [
           { type: "text", text: JSON.stringify({ plan, credits, scenes, song: song && { bpm: song.bpm, drop: song.drop, window: song.window, sections: song.sections } }) },
@@ -378,11 +382,12 @@ export async function chat(deps: ChatDeps, key: ApiKey, body: unknown): Promise<
       }
       if (name === "quote_reel") {
         // Strict tool schemas send nulls for the timing a plan does not have; the plan schema wants them absent.
-        const raw = input as { songStart?: number | null; bpm?: number | null; cast?: unknown[] | null; scenes?: Record<string, unknown>[] } & Record<string, unknown>;
+        const raw = input as { songStart?: number | null; bpm?: number | null; style?: string | null; cast?: unknown[] | null; scenes?: Record<string, unknown>[] } & Record<string, unknown>;
         const plan = {
           ...raw,
           songStart: raw.songStart ?? undefined,
           bpm: raw.bpm ?? undefined,
+          style: raw.style ?? undefined,
           cast: raw.cast?.length ? raw.cast : undefined,
           scenes: (raw.scenes ?? []).map((sc) => Object.fromEntries(Object.entries(sc).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)))),
         };

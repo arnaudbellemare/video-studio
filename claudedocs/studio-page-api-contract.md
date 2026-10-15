@@ -148,3 +148,9 @@ The job gains `revision` (bumped on each re-cut; the `video` and `poster` links 
    - `tradeoff` is a sentence to show, e.g. that with a new song mouths follow the original sound unless lip-fix is on.
 3. Quote and approve the `plan` as usual. A recast job has one scene and `job.recast = { video, start, seconds, people: [{ name, image, imageUrl }], resolution, lipFix, sound: "source" | "song" | "none" }` (null for other reels).
 4. **Redo** works as for any scene; for a recast, `lipSync` in the redo body means lip-fix.
+
+## Styles
+
+- `GET /v1/studio` includes `styles: [{ id, name, tagline, pace }]` in picker order. The same list is at `GET /v1/styles`.
+- `POST /v1/slop/plan` and `/v1/slop/plan-from-video` take `style: "<id>"`. Without a `pace`, the style's pace is used. The plan carries `style`, and a quote with an unknown style is `400`.
+- A job has `style: { id, name } | null`.

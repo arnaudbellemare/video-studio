@@ -652,6 +652,40 @@ test("a cast keeps each name bound to its picture in every scene, and the singer
   assert.ok(referenced[2].prompt.includes("Image 1 is MAYA,") && referenced[2].prompt.includes("Scene:\nMAYA dances on the stage\nChange for this take: under a mirror ball"), referenced[2].prompt);
 });
 
+test("a style's look goes into every scene's prompt, and its pacing into the plan", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const beat = await upload(key, path.join(fixtures, "beat.wav"));
+  const { styles } = (await (await api(key, "GET", "/v1/styles")).json()) as { styles: { id: string; name: string; pace: string }[] };
+  const clay = styles.find((x) => x.id === "claymation");
+  assert.ok(clay && ((await snapshot(key)) as unknown as { styles: unknown[] }).styles.length === styles.length, "the page gets the same list");
+
+  const res = await api(key, "POST", "/v1/slop/plan", { pictures: [cat.ref], cast: [{ name: "MAYA", image: cat.ref }], song: beat.ref, seconds: 10, style: "claymation" });
+  assert.equal(res.status, 200, await res.clone().text());
+  const { plan } = (await res.json()) as { plan: { style: string; scenes: Record<string, unknown>[] } & Record<string, unknown> };
+  assert.equal(plan.style, "claymation");
+  assert.equal((await api(key, "POST", "/v1/slop/plan", { pictures: [cat.ref], song: beat.ref, style: "no-such-look" })).status, 400);
+  const sceneCount = async (style: string) => ((await (await api(key, "POST", "/v1/slop/plan", { pictures: [cat.ref], song: beat.ref, seconds: 20, style })).json()) as { plan: { scenes: unknown[] } }).plan.scenes.length;
+  assert.ok(await sceneCount("anime") > await sceneCount("cinematic"), "anime cuts fast (hype), cinematic holds long takes (calm), when no pace is asked for");
+  assert.equal((await api(key, "POST", "/v1/slop/quotes", { plan: { ...plan, style: "no-such-look" } })).status, 400, "a quote names a real style");
+
+  // One scene with the cast (compiled prompt) and one plain picture scene, both in the style.
+  const scenes = [{ ...plan.scenes[0], with: ["MAYA"], image: undefined, lipSync: false }, { image: cat.ref, prompt: "the cat leaps", seconds: 5 }].map((sc) => JSON.parse(JSON.stringify(sc)));
+  const custom = { title: "Clay", aspect: "9:16", song: beat.ref, style: "claymation", cast: [{ name: "MAYA", image: cat.ref }], scenes: scenes.map(({ cut: _c, line: _l, ...sc }) => sc) };
+  const quoted = await api(key, "POST", "/v1/slop/quotes", { plan: custom });
+  assert.equal(quoted.status, 201, await quoted.clone().text());
+  const { job } = (await quoted.json()) as { job: { id: string; credits: number; style: { name: string } | null } };
+  assert.equal(job.style?.name, "Claymation");
+  referenced.length = 0;
+  generated.length = 0;
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  assert.equal((await waitForJob(key, job.id)).status, "succeeded");
+  const look = "Stop-motion claymation: handmade clay figures";
+  assert.ok(referenced[0].prompt.includes(`Look (the reel's style, for every shot):\n${look}`), referenced[0].prompt);
+  assert.ok(generated.some((g) => g.prompt.startsWith("the cat leaps") && g.prompt.includes(`Look: ${look}`)), "a plain scene carries the look too");
+});
+
 test("plan_reel with a cast puts the names in every scene and gives singing scenes a singer", async () => {
   const { key } = await newAccount();
   const maya = await upload(key, path.join(fixtures, "cat.jpg"));

@@ -134,6 +134,7 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     analyzeSong: async (request) => studio.analyzeSong(key, request),
     planReel: async (request) => studio.planReel(key, request),
     analyzeVideo: async (request) => studio.analyzeVideo(key, request),
+    listStyles: async () => ({ styles: studio.styles() }),
     planFromVideo: async (request) => studio.planFromVideo(key, request),
     planRecast: async (request) => studio.planRecast(key, request),
     quoteReel: async (plan) => studio.slopQuote(key, plan),
@@ -354,6 +355,7 @@ export function createHandler(studio: Studio) {
       }
       if (method === "GET" && parts[1] === "studio" && parts.length === 2) return send(res, 200, studio.studio(key));
       if (method === "GET" && parts[1] === "rights" && parts.length === 2) return send(res, 200, studio.rights(key));
+      if (method === "GET" && parts[1] === "styles" && parts.length === 2) return send(res, 200, { styles: studio.styles() });
       if (method === "POST" && parts[1] === "rights" && parts.length === 2) {
         const body = (await readJson(req)) as { version?: unknown };
         return send(res, 200, studio.acceptRights(key, body.version, clientIp(req)));

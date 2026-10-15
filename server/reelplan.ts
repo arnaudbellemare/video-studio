@@ -41,6 +41,7 @@ const planInput = z.object({
   vibe: z.string().trim().max(300).optional(),
   pace: z.enum(["calm", "music", "hype"]).optional(),
   title: z.string().trim().min(1).max(80).optional(),
+  style: z.string().regex(/^[a-z0-9-]{1,40}$/).nullable().optional(),
 }).strict();
 
 export type SongSummary = {
@@ -155,7 +156,11 @@ export type ReelPlan = {
 export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Promise<ReelPlan> {
   const parsed = planInput.safeParse(input);
   if (!parsed.success) throw new SlopError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "plan"}: ${i.message}`).join("; "));
-  const { pictures = [], cast = [], song = null, seconds = 15, aspect = "9:16", vibe = "", pace = "music" } = parsed.data;
+  const { pictures = [], cast = [], song = null, seconds = 15, aspect = "9:16", vibe = "" } = parsed.data;
+  // A style sets the look of every scene and, unless a pace is asked for, the pacing it suits.
+  const style = parsed.data.style ? (deps.slop.deps.styles ?? []).find((s) => s.id === parsed.data.style) : null;
+  if (parsed.data.style && !style) throw new SlopError(400, "invalid_request", `style: ${parsed.data.style} is not one of this studio's styles`);
+  const pace = parsed.data.pace ?? style?.pace ?? "music";
   if (!pictures.length && !cast.length) throw new SlopError(400, "invalid_request", "give pictures, a cast, or both");
   for (const ref of [...pictures, ...cast.map((c) => c.image)]) {
     const item = getMedia(deps.slop.deps.db, key.id, (MEDIA_REF.exec(ref) as RegExpExecArray)[1]);
@@ -188,6 +193,7 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
         return { ...sceneFor(i, s.seconds, s.role, s.lipSync, s.cut), ...(line ? { line } : {}) };
       }),
       ...(cast.length ? { cast } : {}),
+      ...(style ? { style: style.id } : {}),
     };
   } else {
     // No song, or no steady beat: even scenes that add up to about the length asked (about 6 s each,
@@ -196,7 +202,7 @@ export async function planReel(deps: PlanDeps, key: ApiKey, input: unknown): Pro
     const each = durations.find((d) => d >= seconds / count - 0.001) ?? durations[durations.length - 1];
     const roles: ShotRole[] = Array.from({ length: count }, (_, i) => (count === 1 ? "hook" : i === 0 ? "establish" : i === count - 1 ? "payoff" : i % 2 ? "peak" : "build"));
     scenes = roles.map((role) => ({ role, start: null, cut: null, seconds: each, energy: null, vocal: false }));
-    plan = { title: parsed.data.title ?? "My reel", aspect, song, scenes: roles.map((role, i) => sceneFor(i, each, role, false)), ...(cast.length ? { cast } : {}) };
+    plan = { title: parsed.data.title ?? "My reel", aspect, song, scenes: roles.map((role, i) => sceneFor(i, each, role, false)), ...(cast.length ? { cast } : {}), ...(style ? { style: style.id } : {}) };
   }
   return {
     plan,

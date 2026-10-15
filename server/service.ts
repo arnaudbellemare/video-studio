@@ -35,6 +35,7 @@ import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from 
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
+import { loadStyles } from "./styles.ts";
 import { plainRate, recastCredits } from "./pricing.ts";
 import { planFromVideo, planRecast, recipeFile, recipeFor, sourceSheet } from "./recipes.ts";
 import { acceptRights, consentToRecast, ensureRecastConsent, ensureRights, RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION, recastConsented, RIGHTS_TEXT, RIGHTS_VERSION, rightsAccepted } from "./rights.ts";
@@ -99,6 +100,8 @@ export type ServiceOptions = {
   upstream?: { url: string; key: string } | null;
   /** Local installs: where Takeframe (the recorder) runs, e.g. https://takeframe.example.com. */
   takeframeUrl?: string | null;
+  /** Where the style files live (default: the repo's styles/). */
+  stylesDir?: string;
   /** Local installs: where Takeframe exports land (default ~/Downloads). */
   downloadsDir?: string;
   /** Opens a URL in the user's browser (replaceable in tests). */
@@ -159,6 +162,7 @@ export class Studio {
       provider: options.videoProvider === undefined ? providerFromEnv(options.fetcher) : options.videoProvider,
       signedUrl: (kind, id) => this.signedResource(kind, id),
       modelUrl: (kind, id) => this.signedResource(kind, id, modelBase),
+      styles: loadStyles(options.stylesDir ?? path.join(settings().root, "styles")),
       publicLinks: modelBase.startsWith("https://") && !/^(localhost|127\.|\[?::1)/.test(host) && !host.endsWith(".localhost"),
     });
     if (options.local && options.licencePublicKey) {
@@ -960,6 +964,11 @@ export class Studio {
     return { video: parsed.data.video, version: RECAST_CONSENT_VERSION, consented: recastConsented(this.db, key, mediaId) };
   }
 
+  /** The looks a reel can be made in, in picker order. */
+  styles() {
+    return (this.slop.deps.styles ?? []).map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace }));
+  }
+
   /** One of the user's videos with new people (same motion, camera, timing and sound): a plan ready to quote. Free. */
   planRecast(key: ApiKey, body: unknown) {
     return asStudioErrorAsync(() => planRecast({ slop: this.slop, dataDir: this.options.dataDir, signedUrl: (kind, id) => this.signedResource(kind, id) }, key, body));
@@ -999,6 +1008,7 @@ export class Studio {
       },
       chat: { available: talk.available, reason: talk.reason, model: this.chatConfig.model },
       takeframe: { available: Boolean(this.options.takeframeUrl) },
+      styles: this.styles(),
       recast: {
         available: Boolean(provider?.recast) && !(provider?.recastNeedsLinks && !this.slop.deps.publicLinks),
         reason: !provider?.recast ? "Recasting needs a video model on this server." : provider.recastNeedsLinks && !this.slop.deps.publicLinks ? "Recasting here needs the studio on a public https address, or a fal key." : null,
