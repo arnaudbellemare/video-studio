@@ -125,7 +125,7 @@ Input changes when these templates became generic:
   - OpenRouter reports its cost. Anthropic is priced from tokens (`STUDIO_CHAT_USD_PER_MTOK`, built-in for claude-opus-5-5).
   - The cost shows under each reply.
 
-**Video through OpenRouter.** Set `STUDIO_VIDEO_PROVIDER=openrouter` with `OPENROUTER_API_KEY`. The model is `STUDIO_OPENROUTER_VIDEO_MODEL`, default `minimax/hailuo-3` (2K only, $0.13/s listed).
+**Video through OpenRouter.** Set `STUDIO_VIDEO_PROVIDER=openrouter` with `OPENROUTER_API_KEY`. The studio picks the model itself: at start and every 6 hours it reads OpenRouter's public model list and uses the newest Hailuo version that can make a reel (first-frame pictures, priced reference pictures, 9:16, 16:9 and 1:1, 5–10 s clips) at its highest resolution, with that model's listed prices. Today that is `minimax/hailuo-3` (2K, $0.13/s). Other families are only used once added to `VIDEO_MODEL_FAMILIES` after a test. `STUDIO_OPENROUTER_VIDEO_MODEL` pins a model instead. The page does not show the model.
 - OpenRouter documents no audio input for Hailuo 3, so lip-sync comes from fal when `STUDIO_FAL_KEY` is also set.
 - Without fal, singing (including a singing cast) is refused at the quote.
 

@@ -135,7 +135,6 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 10px 10px; }
 .chipbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px solid transparent; color: var(--muted); border-radius: 7px; padding: 4px 8px; font-size: 12px; }
 .chipbtn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
-.chipbtn.static { cursor: default; font-family: var(--mono); font-size: 11px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
 .chipbtn:disabled { opacity: .45; }
 .rights { margin: 8px 12px 0; padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px; font-size: 12px; }
 .rights:focus-visible { outline-offset: 0; }
@@ -836,14 +835,13 @@ function buildComposer() {
   ui.resBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, title: '1080P looks sharper; 768P costs less', onclick: () => { S.recastRes = S.recastRes === '1080P' ? '768P' : '1080P'; updateSoundChip(); } });
   ui.lipBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.lipFix = !S.lipFix; updateSoundChip(); } });
   ui.consentHost = el('div', { class: 'rights-host' });
-  ui.modelChip = el('span', { class: 'chipbtn static', hidden: true });
   ui.send = el('button', { class: 'send', type: 'button', 'aria-label': 'Send', onclick: send }, icon('send', 16));
   ui.picBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, onclick: () => picImg.click() }, icon('clip'), 'Pictures');
   ui.songBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, onclick: () => picSong.click() }, '♪', 'Song');
   const picVideo = el('input', { type: 'file', accept: 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
   picVideo.addEventListener('change', () => { addFiles(picVideo.files); picVideo.value = ''; });
   ui.videoBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, title: 'A video to make one like it', onclick: () => picVideo.click() }, '▶', 'Video');
-  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.styleBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.modelChip, ui.send, picImg, picSong, picVideo);
+  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.styleBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.send, picImg, picSong, picVideo);
   updatePaceBtns();
 
   ui.rightsHost = el('div', { class: 'rights-host' });
@@ -1058,8 +1056,6 @@ function renderNotices() {
     if (!gen.available) kids.push(el('div', { class: 'gate muted', role: 'status' }, gen.reason || 'Video generation is not available.'));
     ui.notices.replaceChildren(...kids);
   }
-  ui.modelChip.hidden = !gen.model;
-  if (gen.model) { ui.modelChip.textContent = gen.model; ui.modelChip.title = 'Video model' + (gen.provider ? ' (' + gen.provider + ')' : ''); }
   const aspList = aspects();
   if (!aspList.includes(S.aspect)) { S.aspect = aspList[0]; updateAspectBtn(); }
   updateSoundChip();   // the recast chips and consent follow the server's recast settings

@@ -118,6 +118,8 @@ export type VideoProvider = {
   recastLipFix?: boolean;
   /** True when the recast model fetches the video itself, so the studio needs a public https address. */
   recastNeedsLinks?: boolean;
+  /** Settles once the provider has read its live model listing (prices, and the chosen model where it picks one). */
+  ready?: Promise<void>;
 };
 
 export class GenerationError extends Error {

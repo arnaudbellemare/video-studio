@@ -52,22 +52,72 @@ export function recastPieces(seconds: number, cuts: readonly number[], max = REC
   return pieces.map(([a, b]) => [Math.round(a * 1000) / 1000, Math.round(b * 1000) / 1000]);
 }
 
-/**
- * The model's current prices from GET /api/v1/videos/models (no key needed): `duration_seconds` per second and
- * `reference_images` per picture. Null when the model is not listed or has no per-second price.
- */
-export async function fetchOpenRouterVideoPrices(model: string, fetcher: typeof fetch = fetch): Promise<VideoPrices | null> {
+/** One entry of GET /api/v1/videos/models (public, no key). */
+export type ListedVideoModel = {
+  id: string; created?: number; supported_resolutions?: string[] | null; supported_aspect_ratios?: string[] | null;
+  supported_durations?: number[] | null; supported_frame_images?: string[] | null; pricing_skus?: Record<string, string> | null;
+};
+
+async function listVideoModels(fetcher: typeof fetch): Promise<ListedVideoModel[]> {
   const response = await fetcher(`${BASE}/api/v1/videos/models`, { signal: AbortSignal.timeout(10_000) });
-  if (!response.ok) return null;
-  const body = (await response.json()) as { data?: { id: string; pricing_skus?: Record<string, string> }[] };
-  const skus = body.data?.find((m) => m.id === model)?.pricing_skus;
-  const perSecond = Number(skus?.duration_seconds);
+  if (!response.ok) return [];
+  return ((await response.json()) as { data?: ListedVideoModel[] }).data ?? [];
+}
+
+/**
+ * A model's prices from its listing, at `resolution` when it is priced per resolution: per second (`duration_seconds`)
+ * and per reference picture (`reference_images`). Null when it has no per-second price.
+ */
+export function listedPrices(entry: ListedVideoModel | undefined, resolution?: string): VideoPrices | null {
+  const skus = entry?.pricing_skus ?? {};
+  const perSecond = Number((resolution && skus[`duration_seconds_${resolution.toLowerCase()}`]) || skus.duration_seconds);
   if (!(perSecond > 0)) return null;
-  const perImage = Number(skus?.reference_images);
+  const perImage = Number(skus.reference_images);
   return { clip: perSecond, reference: perSecond, ...(perImage > 0 ? { referenceImage: perImage } : {}) };
 }
 
-export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recastModel = "black-forest-labs/flux-video-edit", audioReferences = false, fetcher = fetch, pollMs = 5000, timeoutMs = 20 * 60_000 }: { key: string; model?: string; recastModel?: string; audioReferences?: boolean; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number }): VideoProvider {
+/** The model's current prices from GET /api/v1/videos/models, or null when it is not listed or has no per-second price. */
+export async function fetchOpenRouterVideoPrices(model: string, fetcher: typeof fetch = fetch): Promise<VideoPrices | null> {
+  return listedPrices((await listVideoModels(fetcher)).find((m) => m.id === model));
+}
+
+/**
+ * Model families the studio's prompts, cast references and audio references are proven on, best first. Within a
+ * family the newest listed version that can make a reel wins, so a new Hailuo version is used as soon as OpenRouter
+ * lists it. Quality across unrelated families cannot be measured automatically, so another family is only used when
+ * it is added here after a test.
+ */
+export const VIDEO_MODEL_FAMILIES = ["minimax/hailuo-"];
+const RESOLUTION_RANK = ["4k", "2k", "1080p", "768p", "720p", "480p"];
+const rank = (r: string) => { const i = RESOLUTION_RANK.indexOf(r.toLowerCase()); return i < 0 ? RESOLUTION_RANK.length : i; };
+
+/**
+ * The best listed model that can make a reel: it takes a first-frame picture and priced reference pictures (cast
+ * scenes), renders every reel shape (9:16, 16:9, 1:1) and every clip length 5–10 s. Returns it at its highest
+ * resolution, or null when nothing listed qualifies.
+ */
+export function chooseVideoModel(models: readonly ListedVideoModel[]): { id: string; resolution: string } | null {
+  const fits = (m: ListedVideoModel) =>
+    Boolean(m.supported_frame_images?.includes("first_frame")) &&
+    Number(m.pricing_skus?.reference_images) > 0 &&
+    ["9:16", "16:9", "1:1"].every((a) => m.supported_aspect_ratios?.includes(a)) &&
+    [5, 6, 7, 8, 9, 10].every((d) => m.supported_durations?.includes(d)) &&
+    Boolean(m.supported_resolutions?.length);
+  for (const family of VIDEO_MODEL_FAMILIES) {
+    const best = models.filter((m) => m.id.startsWith(family) && fits(m)).sort((a, b) => (b.created ?? 0) - (a.created ?? 0))[0];
+    if (!best) continue;
+    return { id: best.id, resolution: [...(best.supported_resolutions as string[])].sort((a, b) => rank(a) - rank(b))[0] };
+  }
+  return null;
+}
+
+/**
+ * `model` pins a model; without it the provider picks the best listed one (chooseVideoModel) at start and every
+ * `refreshMs`, starting on Hailuo 3 until the listing answers. Prices follow the chosen model's listing.
+ */
+export function openRouterVideoProvider({ key, model, recastModel = "black-forest-labs/flux-video-edit", audioReferences = false, fetcher = fetch, pollMs = 5000, timeoutMs = 20 * 60_000, refreshMs = 6 * 3600_000 }: { key: string; model?: string; recastModel?: string; audioReferences?: boolean; fetcher?: typeof fetch; pollMs?: number; timeoutMs?: number; refreshMs?: number }): VideoProvider {
+  // The model and resolution clips are made at; replaced when a better listed model is found.
+  const current = { model: model ?? "minimax/hailuo-3", resolution: "2K" };
   const auth = { authorization: `Bearer ${key}` };
   const fail = async (response: Response, what: string) => {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
@@ -78,7 +128,7 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
   const imageUrl = async (file: string, url: string | null) => url ?? `data:image/jpeg;base64,${(await readFile(file)).toString("base64")}`;
 
   /** `input` is the whole request body after the model (Hailuo's settings are added by its callers). */
-  const generate = async (input: Record<string, unknown>, outFile: string, signal?: AbortSignal, useModel = model) => {
+  const generate = async (input: Record<string, unknown>, outFile: string, signal?: AbortSignal, useModel = current.model) => {
     const submitted = await fetcher(`${BASE}/api/v1/videos`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ model: useModel, ...input }), signal });
     if (!submitted.ok) await fail(submitted, "the submit");
     let job = (await submitted.json()) as Job;
@@ -108,14 +158,14 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
 
   const provider: VideoProvider = {
     name: "openrouter",
-    model,
+    model: current.model,
     durations: [5, 6, 7, 8, 9, 10],
     prices: pricesFromEnv(OPENROUTER_HAILUO3_PRICES),
     clip: async (request, outFile, signal) => generate({
-      resolution: "2K", generate_audio: false, prompt: request.prompt, duration: request.seconds,
+      resolution: current.resolution, generate_audio: false, prompt: request.prompt, duration: request.seconds,
       frame_images: [{ type: "image_url", image_url: { url: await imageUrl(request.imageFile, request.imageUrl) }, frame_type: "first_frame" }],
     }, outFile, signal),
-    referenceModel: model,
+    referenceModel: current.model,
     referenceAudio: audioReferences,
     referenceAudioNeedsLinks: true,
     reference: async (request, outFile, signal) => {
@@ -125,7 +175,7 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
       // Images and audio are numbered per type, so the slice is "Audio 1" whatever the number of pictures.
       const audio = request.audio ? [{ type: "audio_url", audio_url: { url: request.audio.url as string } }] : [];
       return generate({
-        resolution: "2K", generate_audio: false, prompt: request.prompt, duration: request.seconds, aspect_ratio: request.aspect,
+        resolution: current.resolution, generate_audio: false, prompt: request.prompt, duration: request.seconds, aspect_ratio: request.aspect,
         input_references: [...images, ...audio],
       }, outFile, signal);
     },
@@ -164,7 +214,21 @@ export function openRouterVideoProvider({ key, model = "minimax/hailuo-3", recas
       }
     },
   };
-  // Prices follow OpenRouter's live listing unless the operator pinned them (the recast price stays as listed above).
-  if (!process.env.STUDIO_VIDEO_PRICES) void fetchOpenRouterVideoPrices(model, fetcher).then((live) => { if (live) provider.prices = { ...provider.prices, ...live }; }).catch(() => null);
+  /** Reads the listing: picks the best model (unless pinned) and takes its prices (unless the operator pinned them). */
+  const refresh = async () => {
+    const listed = await listVideoModels(fetcher);
+    const pick = model ? null : chooseVideoModel(listed);
+    if (pick) {
+      current.model = pick.id;
+      current.resolution = pick.resolution;
+      provider.model = pick.id;
+      provider.referenceModel = pick.id;
+    }
+    const live = listedPrices(listed.find((m) => m.id === current.model), current.resolution);
+    // The recast price is FLUX's and stays as set above.
+    if (live && !process.env.STUDIO_VIDEO_PRICES) provider.prices = { ...provider.prices, ...live };
+  };
+  provider.ready = refresh().catch(() => undefined);
+  if (refreshMs > 0) setInterval(() => void refresh().catch(() => null), refreshMs).unref();
   return provider;
 }

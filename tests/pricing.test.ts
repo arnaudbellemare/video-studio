@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { run, settings } from "../pipeline/env.ts";
 import { falPrices, GenerationError, providerFromEnv, type VideoProvider } from "../pipeline/generate.ts";
-import { fetchOpenRouterVideoPrices, openRouterVideoProvider, recastPieces } from "../pipeline/openrouter-video.ts";
+import { chooseVideoModel, fetchOpenRouterVideoPrices, listedPrices, openRouterVideoProvider, recastPieces } from "../pipeline/openrouter-video.ts";
 import { balance, type CreditConfig, creditsForUsd, grant } from "../server/credits.ts";
 import { openDb } from "../server/db.ts";
 import { authenticate } from "../server/keys.ts";
@@ -119,6 +119,32 @@ test("the OpenRouter video provider submits, polls the relative URL, downloads w
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("the studio picks the newest listed Hailuo that can make a reel, at its highest resolution", () => {
+  const reelReady = { supported_frame_images: ["first_frame", "last_frame"], supported_aspect_ratios: ["21:9", "16:9", "1:1", "9:16"], supported_durations: [5, 6, 7, 8, 9, 10, 11, 12], pricing_skus: { duration_seconds: "0.13", reference_images: "0.04" } };
+  const listing = [
+    { id: "minimax/hailuo-3", created: 1785366648, supported_resolutions: ["2K"], ...reelReady },
+    { id: "minimax/hailuo-3-max", created: 1788313310, supported_resolutions: ["768p", "480p"], ...reelReady, pricing_skus: { duration_seconds: "0.08" } },
+    { id: "minimax/hailuo-2.3", created: 1776702740, supported_resolutions: ["1080p"], ...reelReady, supported_aspect_ratios: ["16:9"] },
+    { id: "google/veo-9", created: 1799999999, supported_resolutions: ["4K"], ...reelReady },
+  ];
+  assert.deepEqual(chooseVideoModel(listing), { id: "minimax/hailuo-3", resolution: "2K" }, "H3 Max takes no reference pictures, 2.3 only 16:9, and another family is not trusted untested");
+  const newer = { id: "minimax/hailuo-3.5", created: 1795000000, supported_resolutions: ["1080p", "4K", "720p"], ...reelReady };
+  assert.deepEqual(chooseVideoModel([...listing, newer]), { id: "minimax/hailuo-3.5", resolution: "4K" }, "a newer Hailuo that can make a reel is used, at its best resolution");
+  assert.equal(chooseVideoModel([listing[1], listing[2]]), null, "nothing qualifies: keep what the provider has");
+  assert.deepEqual(listedPrices({ id: "x", pricing_skus: { duration_seconds: "0.1", duration_seconds_4k: "0.2", reference_images: "0.05" } }, "4K"), { clip: 0.2, reference: 0.2, referenceImage: 0.05 }, "priced at the chosen resolution");
+});
+
+test("without a pinned model the OpenRouter provider switches to the listing's pick and its prices", async () => {
+  const listing = { data: [{ id: "minimax/hailuo-3.5", created: 2, supported_resolutions: ["4K"], supported_frame_images: ["first_frame"], supported_aspect_ratios: ["9:16", "16:9", "1:1"], supported_durations: [5, 6, 7, 8, 9, 10], pricing_skus: { duration_seconds_4k: "0.2", reference_images: "0.05" } }] };
+  const fetcher = (async (url: string | URL | Request) => String(url).endsWith("/api/v1/videos/models") ? Response.json(listing) : new Response("unexpected", { status: 500 })) as typeof fetch;
+  const auto = openRouterVideoProvider({ key: "sk-or", fetcher, refreshMs: 0 });
+  await auto.ready;
+  assert.deepEqual([auto.model, auto.referenceModel, auto.prices?.clip, auto.prices?.referenceImage], ["minimax/hailuo-3.5", "minimax/hailuo-3.5", 0.2, 0.05]);
+  const pinned = openRouterVideoProvider({ key: "sk-or", fetcher, refreshMs: 0, model: "minimax/hailuo-3" });
+  await pinned.ready;
+  assert.equal(pinned.model, "minimax/hailuo-3", "an operator's pin is kept");
 });
 
 test("a recast is edited in pieces of at most 15 s that end where the video already cuts", () => {
