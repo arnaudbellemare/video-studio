@@ -50,8 +50,8 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
   const credits = packCredits(env, pack.cents);
   const session = await stripe(env, "POST", "/v1/checkout/sessions", {
     mode: "payment",
-    success_url: `${origin}/?purchase={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/?purchase=cancelled`,
+    success_url: `${origin}/?credits=success`,
+    cancel_url: `${origin}/?credits=cancel`,
     client_reference_id: key.accountId,
     "metadata[account]": key.accountId,
     "metadata[pack]": pack.id,

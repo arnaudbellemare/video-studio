@@ -1,0 +1,1929 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>slopacc · Video Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f3f86'/%3E%3Cpath d='M6 4l6 4-6 4z' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #16171a;
+  --surface: #1b1c1f;
+  --surface-2: #222327;
+  --surface-3: #2b2c31;
+  --line: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .16);
+  --text: #e8e9ec;
+  --muted: #8d9098;
+  --faint: #5f626a;
+  --blue: #4c8dff;
+  --blue-strong: #2f6fe0;
+  --blue-dim: #28477f;
+  --green: #3fb950;
+  --red: #f2564d;
+  --amber: #e0a030;
+  --radius: 10px;
+  --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; overflow-x: hidden; min-height: 100vh; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* hero */
+.hero { position: relative; height: clamp(300px, 46vh, 440px); overflow: hidden; background: #0b1530; }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(to bottom, rgba(22, 23, 26, 0), var(--bg)); pointer-events: none; }
+.hero h1 { position: absolute; left: 16px; right: 16px; bottom: 26px; z-index: 2; margin: 0; text-align: center; font-size: clamp(20px, 3.4vw, 26px); font-weight: 600; letter-spacing: -.01em; color: #fff; text-shadow: 0 2px 14px rgba(0, 0, 24, .85), 0 0 3px rgba(0, 0, 24, .9); }
+.topbar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; }
+.topbar .right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.glass { display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 18, 24, .62); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 10px; color: var(--text); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 12px; white-space: nowrap; }
+button.glass:hover { background: rgba(32, 36, 46, .75); }
+.email { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.pill-bal b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+main { padding: 0 16px 96px; }
+.wrap { max-width: 960px; margin: 0 auto; }
+
+/* composer */
+.composer { position: relative; max-width: 720px; margin: -4px auto 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 44px rgba(0, 0, 0, .4); }
+.composer.drag { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(76, 141, 255, .25), 0 12px 44px rgba(0, 0, 0, .4); }
+.drop-hint { position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; background: rgba(27, 28, 31, .88); border-radius: 12px; color: var(--blue); font-weight: 500; pointer-events: none; }
+.composer.drag .drop-hint { display: flex; }
+.tabs { display: flex; gap: 4px; padding: 8px 10px 0; }
+.tab { background: none; border: 0; color: var(--muted); padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); background: var(--surface-2); }
+.count { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.count.live { color: var(--amber); }
+.pane { padding: 0; }
+.thread { max-height: 45vh; overflow-y: auto; padding: 10px 12px 4px; display: flex; flex-direction: column; gap: 10px; overscroll-behavior: contain; }
+.thread-hint { color: var(--faint); font-size: 12px; padding: 6px 2px 2px; }
+.msg { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+.msg.user { align-items: flex-end; }
+.bubble { max-width: 92%; border-radius: 10px; padding: 7px 10px; overflow-wrap: anywhere; white-space: pre-line; }
+.bubble p { margin: 0 0 6px; }
+.bubble p:last-child, .bubble ul:last-child { margin-bottom: 0; }
+.bubble ul { margin: 0 0 6px; padding-left: 18px; }
+.user .bubble { background: var(--blue-dim); color: #fff; }
+.bot .bubble { background: var(--surface-2); border: 1px solid var(--line); }
+.bubble.err { background: rgba(242, 86, 77, .1); border: 1px solid rgba(242, 86, 77, .35); color: #ffb4af; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 92%; }
+.thumb { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; background: var(--surface-3); border: 1px solid var(--line); display: grid; place-items: center; color: var(--blue); font-size: 18px; }
+.typing { display: inline-flex; gap: 4px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+.typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: blink 1.1s infinite ease-in-out; }
+.typing i:nth-child(2) { animation-delay: .15s; }
+.typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.quote { width: min(100%, 560px); background: var(--bg); border: 1px solid var(--line-2); border-radius: 9px; padding: 10px; display: flex; flex-direction: column; gap: 8px; white-space: normal; }
+.q-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.q-head strong { font-weight: 600; font-size: 13px; }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 0 5px; }
+.scenes { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; }
+.scene { flex: 0 0 128px; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.scene img, .scene .ph { display: block; width: 100%; height: 72px; object-fit: cover; background: var(--surface-3); }
+.scene p { margin: 0; padding: 4px 6px 0; font-size: 11px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.scene span { display: block; padding: 2px 6px 5px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-total { font-size: 12px; color: var(--muted); }
+.q-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.note { flex-basis: 100%; font-size: 12px; border-radius: 7px; padding: 6px 8px; background: var(--surface-2); }
+.note.err { color: #ffb4af; background: rgba(242, 86, 77, .1); }
+.note .packs { margin-top: 6px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 500; color: var(--text); }
+.btn:hover:not(:disabled) { background: var(--surface-3); }
+.btn.primary { background: var(--blue-strong); border-color: var(--blue-strong); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: #3a7bf0; }
+.btn:disabled { opacity: .55; }
+.packs { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.pack { flex-direction: column; gap: 0; padding: 5px 12px; line-height: 1.25; }
+.btn.pack small { color: var(--muted); font-weight: 400; font-size: 11px; }
+
+.notices { padding: 6px 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.gate { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.gate .packs { margin-top: 8px; }
+.gate-label { display: block; margin-bottom: 6px; color: var(--muted); }
+.pending { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px 0; }
+.pending:empty { display: none; }
+.pchip { position: relative; display: flex; align-items: center; gap: 6px; max-width: 190px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 3px 24px 3px 3px; }
+.pchip .thumb { width: 30px; height: 30px; flex: none; font-size: 15px; }
+.pchip .nm { min-width: 0; font-size: 11px; line-height: 1.25; }
+.pchip .nm span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pchip .st { color: var(--muted); }
+.pchip.error .st { color: var(--red); }
+.pchip .prog { height: 2px; margin-top: 2px; background: var(--line-2); border-radius: 2px; overflow: hidden; }
+.pchip .prog i { display: block; height: 100%; width: 0; background: var(--blue); transition: width .15s; }
+.pchip .rm { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; display: grid; place-items: center; background: none; border: 0; border-radius: 50%; color: var(--muted); padding: 0; }
+.pchip .rm:hover { background: var(--surface-3); color: var(--text); }
+textarea.input { display: block; width: 100%; resize: none; background: transparent; border: 0; outline: 0; padding: 10px 14px 4px; min-height: 52px; max-height: 160px; line-height: 1.5; font-size: 13px; }
+textarea.input::placeholder { color: var(--faint); }
+.msg-cost { font-size: 11px; margin-top: 4px; }
+textarea.input:disabled { opacity: .5; cursor: not-allowed; }
+.tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 10px 10px; }
+.chipbtn { display: inline-flex; align-items: center; gap: 5px; background: none; border: 1px solid transparent; color: var(--muted); border-radius: 7px; padding: 4px 8px; font-size: 12px; }
+.chipbtn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.chipbtn:disabled { opacity: .45; }
+.rights { margin: 8px 12px 0; padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px; font-size: 12px; }
+.rights:focus-visible { outline-offset: 0; }
+.rights.nudge { animation: flash 1.2s ease-out; }
+.rights h3 { margin: 0; font-size: 12px; font-weight: 600; }
+.rights-text { max-height: 140px; overflow-y: auto; padding-right: 4px; color: var(--muted); overscroll-behavior: contain; }
+.rights-text p { margin: 0 0 6px; white-space: pre-line; overflow-wrap: anywhere; }
+.rights-text p:last-child { margin-bottom: 0; }
+.rights-act { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.check { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; cursor: pointer; }
+.check input { width: 15px; height: 15px; margin: 0; accent-color: var(--blue-strong); }
+.rights-ok { position: absolute; left: 0; right: 0; top: 100%; margin-top: 6px; text-align: center; font-size: 11px; color: var(--faint); pointer-events: none; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); display: inline-block; flex: none; }
+.dot.green { background: var(--green); } .dot.red { background: var(--red); } .dot.amber { background: var(--amber); } .dot.blue { background: var(--blue); }
+.send { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--blue-strong); color: #fff; display: grid; place-items: center; padding: 0; }
+.send:hover:not(:disabled) { background: #3a7bf0; }
+.send:disabled { background: var(--surface-3); color: var(--faint); }
+.making-pane { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
+
+/* dashboard */
+.dash { display: flex; flex-direction: column; gap: 12px; }
+.col { display: contents; }
+.card { order: var(--o, 0); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px 14px; min-width: 0; }
+.card.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(76, 141, 255, .3); } to { border-color: var(--line); box-shadow: none; } }
+.card h2 { margin: 0 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.badge { font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 8px; background: rgba(224, 160, 48, .16); color: var(--amber); font-variant-numeric: tabular-nums; }
+.empty { color: var(--faint); font-size: 12px; padding: 4px 0; }
+.job { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.job:first-child { border-top: 0; padding-top: 2px; }
+.job .spin { margin-top: 3px; }
+.spin { flex: none; width: 13px; height: 13px; border: 2px solid var(--line-2); border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; }
+.job .grow { flex: 1; min-width: 0; }
+.job .t { display: flex; justify-content: space-between; gap: 8px; }
+.job .t strong { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .t span { color: var(--amber); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.job .stage { color: var(--muted); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+.bar { height: 3px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--blue); border-radius: 3px; transition: width .4s; }
+
+.bigrow { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.big { font-size: 28px; font-weight: 500; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.bigrow .muted { font-size: 12px; }
+.bigrow .rate { margin-left: auto; font-size: 11px; color: var(--faint); }
+.bars { display: flex; gap: 4px; align-items: stretch; height: 74px; margin: 12px 0 6px; }
+.bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.bar-area { position: relative; flex: 1; width: 100%; display: flex; align-items: flex-end; }
+.bar-area .b { width: 100%; background: var(--blue-dim); border-radius: 2px 2px 0 0; min-height: 2px; }
+.bar-area .b.now { background: var(--blue); }
+.bar-area .added { position: absolute; top: 0; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--green); }
+.dow { font-size: 9px; color: var(--faint); line-height: 1; }
+.legend { display: flex; gap: 12px; font-size: 11px; color: var(--faint); margin-bottom: 10px; }
+.legend i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 5px; background: var(--blue-dim); }
+.legend i.g { background: var(--green); border-radius: 50%; }
+.buy-label { font-size: 11px; color: var(--muted); margin: 4px 0 6px; }
+.events { list-style: none; margin: 12px 0 0; padding: 0; }
+.events li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.events .d { width: 52px; flex: none; text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.events .d.pos { color: var(--green); } .events .d.neg { color: var(--red); }
+.events .w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.events time { color: var(--faint); font-size: 11px; white-space: nowrap; }
+
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.vid { display: block; background: none; border: 0; padding: 0; text-align: left; min-width: 0; }
+.vid .poster { position: relative; aspect-ratio: 3 / 4; border-radius: 7px; overflow: hidden; background: var(--surface-3); border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); }
+.vid .poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vid .play { position: relative; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .55); display: grid; place-items: center; color: #fff; }
+.vid:hover .poster { border-color: var(--blue); }
+.vid .cap { margin-top: 4px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vid .sub { font-size: 11px; color: var(--faint); }
+.vid .sub.work { display: flex; align-items: center; gap: 4px; color: var(--amber); }
+
+.row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; padding-top: 0; }
+.row .dot { margin-top: 6px; }
+.row .grow { flex: 1; min-width: 0; }
+.row .nm { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .why { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.row time { color: var(--faint); font-size: 11px; white-space: nowrap; }
+.wait { padding: 8px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.wait:first-child { border-top: 0; padding-top: 0; }
+.wait .hd { display: flex; align-items: center; gap: 8px; }
+.wait .hd strong { font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini { display: flex; gap: 4px; }
+.mini img, .mini .ph { width: 34px; height: 34px; object-fit: cover; border-radius: 5px; background: var(--surface-3); border: 1px solid var(--line); }
+
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; }
+.tile { position: relative; aspect-ratio: 1; padding: 0; background: var(--surface-3); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; display: grid; place-items: center; color: var(--blue); }
+.tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile.audio { flex-direction: column; font-size: 20px; gap: 0; align-content: center; }
+.tile.audio span { font-size: 10px; color: var(--muted); max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile:hover { border-color: var(--line-2); }
+.tile[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(76, 141, 255, .45); }
+.tile .ck { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--blue); color: #fff; display: none; place-items: center; }
+.tile[aria-pressed="true"] .ck { display: grid; }
+
+/* overlays */
+.loop { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: inline-flex; align-items: center; gap: 7px; background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+.toasts { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 6px; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; background: var(--surface-3); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); overflow-wrap: anywhere; }
+.toast.ok { border-color: rgba(63, 185, 80, .5); }
+.toast.err { border-color: rgba(242, 86, 77, .55); color: #ffc2be; }
+.lb { position: fixed; inset: 0; z-index: 50; background: rgba(6, 7, 10, .86); display: grid; place-items: center; padding: 16px; }
+.lb-box { max-width: min(92vw, 720px); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.lb-box.ed { width: min(92vw, 720px); }
+.lb-stage { position: relative; }
+.lb-stage video { display: block; max-width: 100%; max-height: 74vh; margin: 0 auto; border-radius: 8px; background: #000; }
+.lb-box.ed .lb-stage video { max-height: 50vh; }
+.lb-flash { position: absolute; top: 8px; right: 8px; padding: 2px 9px; border-radius: 999px; background: rgba(16, 18, 24, .78); border: 1px solid rgba(63, 185, 80, .55); color: #b8f0c1; font-size: 11px; pointer-events: none; animation: lbflash 2.2s ease-out; }
+.lb-flash:empty { display: none; }
+@keyframes lbflash { 0% { opacity: 0; transform: translateY(-4px); } 12%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.lb-foot { display: flex; align-items: center; gap: 8px; }
+.lb-foot strong { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb a.btn { text-decoration: none; }
+
+/* scene editor (inside the video lightbox) */
+.sed { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sed-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.sed-h .st { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--amber); }
+.sstrip { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; }
+.sstrip li { flex: 0 0 auto; scroll-snap-align: start; }
+.stile { display: block; width: 92px; padding: 0; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.stile:hover { border-color: var(--line-2); }
+.stile[aria-pressed="true"] { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(76, 141, 255, .4); }
+.stile .pic { position: relative; height: 54px; background: var(--surface-3); }
+.stile .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stile .sb { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: rgba(0, 0, 0, .62); display: grid; place-items: center; }
+.stile .nm { display: block; padding: 3px 6px 0; font-size: 11px; font-weight: 500; }
+.stile .mt { display: block; padding: 0 6px 4px; font-size: 10.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.spin.sm { width: 10px; height: 10px; border-width: 2px; }
+.spanel { background: var(--bg); border: 1px solid var(--line-2); border-radius: 9px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.spanel:focus-visible { outline-offset: 0; }
+.sp-h { display: flex; align-items: center; gap: 8px; }
+.sp-h h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
+.sp-line { margin: 0; font-size: 12px; font-style: italic; color: var(--text); overflow-wrap: anywhere; }
+.sp-line b { font-style: normal; font-weight: 600; color: var(--muted); margin-right: 4px; }
+.scene .ln { display: block; font-style: italic; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-prompt { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sp-sub { font-size: 11px; color: var(--muted); }
+.takes { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.take { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.take.cur { border-color: rgba(63, 185, 80, .45); }
+.take-h { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.take-h strong { font-weight: 500; }
+.schip { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 6px; font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; }
+.cur-tag { margin-left: auto; font-size: 11px; color: var(--green); }
+.take-note { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.take .err-text { overflow-wrap: anywhere; }
+.take video { display: block; width: min(100%, 260px); max-height: 220px; border-radius: 6px; background: #000; }
+.take .use { align-self: flex-start; }
+.sp-form { display: flex; flex-direction: column; gap: 6px; }
+.sp-l { font-size: 12px; font-weight: 500; }
+.sp-form textarea { display: block; width: 100%; min-height: 54px; max-height: 140px; resize: vertical; background: var(--surface); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 9px; font-size: 13px; line-height: 1.45; }
+.sp-form textarea::placeholder { color: var(--faint); }
+.sp-form textarea:focus-visible { outline-offset: 0; border-color: var(--blue); }
+.sp-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sp-hint { margin: 0; font-size: 11px; color: var(--faint); }
+.sp-count { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.sp-notes { display: flex; flex-direction: column; gap: 6px; }
+.sp-notes .note .btn { margin-left: 6px; }
+
+/* sign-in */
+.signin { max-width: 400px; margin: -4px auto 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: 0 12px 44px rgba(0, 0, 0, .4); display: flex; flex-direction: column; gap: 12px; }
+.signin h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.seg { display: flex; gap: 4px; padding: 3px; background: var(--bg); border-radius: 8px; }
+.seg button { flex: 1; background: none; border: 0; border-radius: 6px; padding: 5px; color: var(--muted); font-size: 12px; }
+.seg button[aria-selected="true"] { background: var(--surface-3); color: var(--text); }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.field input { background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 13px; width: 100%; }
+.field input:focus-visible { outline-offset: 0; border-color: var(--blue); }
+.form { display: flex; flex-direction: column; gap: 10px; }
+.err-text { color: #ffb4af; font-size: 12px; margin: 0; }
+.keybox { display: flex; gap: 6px; align-items: stretch; }
+.keybox code { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.warn { margin: 0; font-size: 12px; color: var(--amber); background: rgba(224, 160, 48, .09); border-radius: 8px; padding: 8px 10px; }
+
+@media (min-width: 860px) {
+  .dash { flex-direction: row; align-items: flex-start; }
+  .col { display: flex; flex-direction: column; gap: 12px; flex: 1 1 0; min-width: 0; }
+  .card { order: 0; }
+}
+@media (max-width: 560px) {
+  .email { display: none; }
+  .hero { height: 280px; }
+  .hero h1 { bottom: 20px; }
+  .bubble { max-width: 96%; }
+  .big { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+<script type="module" src="/studio-cloud.js"></script>
+</head>
+<body>
+<div class="hero" id="hero">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <header class="topbar" id="topbar"></header>
+  <h1 id="heroTitle">What should we make?</h1>
+</div>
+<main id="view"><noscript><p class="muted" style="text-align:center">Video Studio needs JavaScript.</p></noscript></main>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="loopHost"></div>
+
+<script>
+(function () {
+'use strict';
+
+/* ------------------------------------------------------------------ helpers */
+const $ = (s, r) => (r || document).querySelector(s);
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'dataset') Object.assign(n.dataset, v);
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, '');
+    else n.setAttribute(k, String(v));
+  }
+  for (const c of kids.flat(2)) {
+    if (c == null || c === false) continue;
+    n.append(c instanceof Node ? c : String(c));
+  }
+  return n;
+}
+
+const ICONS = {
+  home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  clip: 'M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3',
+  send: 'M12 19V5M5 12l7-7 7 7',
+  play: 'M8 5l11 7-11 7z',
+  x: 'M6 6l12 12M18 6L6 18',
+  check: 'M5 12l5 5 9-10',
+  down: 'M6 9l6 6 6-6',
+  dl: 'M12 4v11m-5-5l5 5 5-5M5 20h14'
+};
+function icon(name, size) {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('width', size || 14);
+  s.setAttribute('height', size || 14);
+  s.setAttribute('fill', name === 'play' ? 'currentColor' : 'none');
+  s.setAttribute('stroke', 'currentColor');
+  s.setAttribute('stroke-width', '2');
+  s.setAttribute('stroke-linecap', 'round');
+  s.setAttribute('stroke-linejoin', 'round');
+  s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVGNS, 'path');
+  p.setAttribute('d', ICONS[name]);
+  s.append(p);
+  return s;
+}
+
+const nf = new Intl.NumberFormat('en-US');
+const fmt = (n) => nf.format(Math.round(Number(n) || 0));
+const MINUS = '−';
+function ago(iso) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!isFinite(s)) return '';
+  if (s < 45) return 'just now';
+  const m = s / 60;
+  if (m < 60) return Math.max(1, Math.round(m)) + 'm ago';
+  const h = m / 60;
+  if (h < 24) return Math.round(h) + 'h ago';
+  return Math.round(h / 24) + 'd ago';
+}
+function safeUrl(u) {
+  if (typeof u !== 'string') return '';
+  return /^(https?:|blob:|data:image\/|\/(?!\/))/i.test(u) ? u : '';
+}
+function setSrc(node, u) { const s = safeUrl(u); if (s) node.setAttribute('src', s); return node; }
+const plural = (n, w, many) => n + ' ' + (n === 1 ? w : many || w + 's');
+
+function toast(msg, kind) {
+  const host = $('#toasts');
+  while (host.children.length >= 4) host.firstChild.remove();
+  const t = el('div', { class: 'toast ' + (kind || ''), role: kind === 'err' ? 'alert' : 'status' }, msg);
+  host.append(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 7000 : 4500);
+}
+
+function readKey() { try { return localStorage.getItem('slopacc.key') || null; } catch (_) { return null; } }
+function writeKey(k) { try { k ? localStorage.setItem('slopacc.key', k) : localStorage.removeItem('slopacc.key'); } catch (_) { /* storage blocked */ } }
+
+/* -------------------------------------------------------------------- state */
+const S = {
+  key: null, data: null, loaded: false,
+  thread: [], chips: [], aspect: null, aspectTouched: false, pace: 'music', length: 15, style: null,
+  sending: false, tab: 'chat',
+  approving: new Set(), notes: new Map(), prevStatus: new Map(),
+  fastUntil: 0, inflight: false, again: false, timer: 0, pollFailed: false,
+  wantRights: false, rightsBusy: false, takeStatus: new Map(),
+  // With a video attached: re-create its type with new pictures, or recast it (same video, new people).
+  videoMode: 'remake', recastRes: '1080P', lipFix: false, recastOk: new Set(), consentBusy: false
+};
+const RIGHTS_HINT = 'Agree to the rights statement first';
+let ui = null;           // refs to the app view, null when signed out
+let lbCur = null;        // the open video lightbox: { close, sync }
+const syncs = new Set(); // quote action areas that follow live job state
+const painted = {};
+
+/* ---------------------------------------------------------------------- api */
+class ApiError extends Error {
+  constructor(status, code, message, details) { super(message); this.status = status; this.code = code; this.details = details; }
+}
+function errFrom(status, body, fallback) {
+  const e = body && body.error;
+  return new ApiError(status, (e && e.code) || 'http_' + status, (e && e.message) || fallback || 'Request failed', e && e.details);
+}
+/* The one fetch helper: bearer, JSON body, {error} parsing, 401 handling. */
+async function api(path, opts) {
+  const o = opts || {};
+  // On slopacc.com every call goes through window.cloud (web/studio/cloud.ts): the Worker's API plus the work
+  // the local studio did on its server (song analysis, running scenes, the final cut) done in this browser.
+  if (o.key) S.key = o.key;
+  try { return await window.cloud.call(path, o.method || 'GET', o.body); }
+  catch (e) {
+    const err = e instanceof ApiError ? e : new ApiError(e.status || 0, e.code || 'network', e.message || 'Could not reach the server. Check your connection.', e.details);
+    if (err.status === 401 && !o.key) onUnauthorized();
+    throw err;
+  }
+}
+function uploadFile(file, onProgress) {
+  let aborted = false;
+  const promise = window.cloud.upload(file, (s) => { if (!aborted) onProgress(s); }).catch((e) => {
+    if (e.status === 401) onUnauthorized();
+    throw new ApiError(e.status || 0, e.code || 'upload_failed', e.message || 'Upload failed', e.details);
+  });
+  return { promise, abort: () => { aborted = true; } };
+}
+function onUnauthorized() {
+  if (!S.key) return;
+  signOut('That key was not accepted. Sign in again.', true);
+}
+
+/* ---------------------------------------------------------------- hero sky */
+/* Value-noise fBm clouds, 4x4 Bayer dither to a 6-colour navy palette, low-res buffer scaled up. */
+function startSky() {
+  const cv = $('#sky');
+  const ctx = cv.getContext('2d', { alpha: false });
+  if (!ctx) return;
+  const pack = (r, g, b) => (255 << 24) | (b << 16) | (g << 8) | r;
+  const PAL = [[5, 9, 24], [12, 25, 62], [24, 50, 108], [50, 90, 158], [128, 163, 214], [232, 238, 250]].map((c) => pack(c[0], c[1], c[2]));
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + .5) / 16);
+  const T = new Float32Array(65536);
+  let seed = 1337;
+  for (let i = 0; i < T.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; T[i] = seed / 4294967296; }
+  function vn(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const x0 = xi & 255, x1 = (xi + 1) & 255, y0 = (yi & 255) << 8, y1 = ((yi + 1) & 255) << 8;
+    const a = T[y0 | x0], b = T[y0 | x1], c = T[y1 | x0], d = T[y1 | x1];
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+  function fbm(x, y, oct) {
+    let amp = .5, f = 1, sum = 0, norm = 0;
+    for (let i = 0; i < oct; i++) { sum += amp * vn(x * f, y * f); norm += amp; amp *= .5; f *= 2.03; x += 17.3; }
+    return sum / norm;
+  }
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const quant = (v, x, y) => {
+    if (v <= 0) return PAL[0];
+    const f = v * 5;
+    const i = f | 0;
+    if (i >= 5) return PAL[5];
+    return PAL[(f - i) > BAYER[((y & 3) << 2) | (x & 3)] ? i + 1 : i];
+  };
+
+  let W = 0, H = 0, hy = 0, img = null, px = null, moonX = 0, moonY = 0;
+  let plateau = 0, cx = 0, cannon = null, muzzle = null;
+  const headW = () => W * .4;
+  function landTop(x, noPlateau) {
+    const tx = x / headW();
+    if (tx >= 1) return 1e9;
+    let top = hy - H * .3 * Math.pow(1 - tx, .9) * (.8 + .4 * vn(x * .12, 7));
+    if (vn(x * .55, 11) > .55) top -= 2;
+    if (!noPlateau && Math.abs(x - cx) < 9) top = plateau;
+    return Math.floor(top);
+  }
+  function landBottom(x) { return hy + Math.floor(H * .06 * (1 - x / headW())); }
+  function buildCannon() {
+    const w = 30, h = 18, m = new Uint8Array(w * h);
+    const put = (x, y) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < w && y < h) m[y * w + x] = 1; };
+    const ox = 9, gy = h - 1;
+    for (let y = gy - 5; y <= gy - 1; y++) for (let x = ox - 7; x <= ox + 5; x++) put(x, y);   // carriage
+    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (x * x + y * y <= 15) put(ox + x, gy - 4 + y); // wheel
+    const ang = 34 * Math.PI / 180, cs = Math.cos(ang), sn = Math.sin(ang);
+    for (let s = 0; s <= 17; s += .5) {
+      const bx = ox + cs * s, by = gy - 7 - sn * s, t = s < 4 ? 2.2 : s > 15 ? 2.2 : 1.5; // breech, barrel, muzzle lip
+      for (let dy = -t; dy <= t; dy++) for (let dx = -t; dx <= t; dx++) put(bx + dx, by + dy);
+    }
+    cannon = { m, w, h, ox: ox, gy: gy, mx: Math.round(ox + cs * 18), my: Math.round(gy - 7 - sn * 18) };
+  }
+  function resize() {
+    const r = $('#hero').getBoundingClientRect();
+    const scale = r.width < 600 ? 3 : 4;
+    W = Math.max(60, Math.ceil(r.width / scale));
+    H = Math.max(50, Math.ceil(r.height / scale));
+    cv.width = W; cv.height = H;
+    img = ctx.createImageData(W, H);
+    px = new Uint32Array(img.data.buffer);
+    hy = Math.floor(H * .6);
+    moonX = W * .7; moonY = hy * .3;
+    cx = Math.floor(W * .17);
+    plateau = Math.floor(landTop(cx, true));
+    buildCannon();
+  }
+  function skyV(x, y, t, oct) {
+    const d = hy - y;
+    const u = x / H * 3 + t * .08, v = Math.pow(Math.max(y, 0) / hy, .8) * 5.5;
+    const dn = 1 - d / hy;
+    const mdx = x - moonX, mdy = (y - moonY) * 1.3;
+    const glow = .3 * Math.exp(-(mdx * mdx + mdy * mdy) / (2 * W * W * .0144));
+    let g = .1 + .4 * Math.pow(dn < 0 ? 0 : dn, 1.5) + glow;
+    const f = fbm(u, v, oct);
+    const cl = smooth(.46, .72, f);
+    if (cl > 0) {
+      const sh = Math.min(1, Math.max(0, .55 + (f - fbm(u, v + .12, oct - 1)) * 4));
+      const lit = (.3 + .5 * sh + glow * .9) * (.78 + .22 * dn);
+      g = g * (1 - cl) + lit * cl;
+    } else if (d > hy * .22 && T[((y & 255) << 8) | (x & 255)] > .9965) {
+      g = .95;
+    }
+    if (mdx * mdx + mdy * mdy < 9 && cl < .5) g = 1.1;
+    return g;
+  }
+  function draw(t) {
+    if (!px) return;
+    const wh = H - hy;
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      if (y < hy) {
+        for (let x = 0; x < W; x++) {
+          let v = skyV(x, y, t, 5);
+          if (cannon) {
+            const gx = x - (cx - cannon.ox + cannon.mx), gy2 = y - (plateau - cannon.h + 1 + cannon.my);
+            const d2 = gx * gx + gy2 * gy2;
+            if (d2 < 256) { const q = 1 - d2 / 256; v += .4 * q * q * (.8 + .2 * Math.sin(t * 1.6)); }
+          }
+          px[row + x] = quant(v, x, y);
+        }
+      } else {
+        const yw = y - hy, r = yw / wh;
+        const ym = Math.max(2, hy - yw * .85 - 1);
+        for (let x = 0; x < W; x++) {
+          const xs = x + Math.sin(yw * .8 + t * 1.3 + x * .07) * (1 + r * 2.5);
+          let v = skyV(xs, ym, t, 3) * .62;
+          v += (vn(x * .12 + t * .2, yw * 1.4) - .5) * .35;
+          const dx = (x - moonX) / (W * .035 * (1 + r * 2));
+          v += .55 * Math.exp(-dx * dx) * (.4 + .6 * vn(x * .3, yw * 2.2 - t * 1.2));
+          v *= 1 - .55 * r;
+          if (x < headW() && hy - yw * .9 > landTop(x)) v *= .25;
+          px[row + x] = quant(v, x, y);
+        }
+      }
+    }
+    // distant hills along the horizon
+    for (let x = 0; x < W; x++) {
+      const rh = Math.floor((vn(x * .05 + 5, 2) * .6 + vn(x * .15, 9) * .4) * H * .07) + 1;
+      for (let y = hy - rh; y < hy; y++) px[y * W + x] = y === hy - rh ? PAL[2] : PAL[1];
+    }
+    // headland silhouette
+    for (let x = 0, hw = headW(); x < hw; x++) {
+      const top = landTop(x), bot = landBottom(x);
+      for (let y = Math.max(0, top); y <= bot && y < H; y++) {
+        px[y * W + x] = y === top ? PAL[1] : (vn(x * 1.3, y * 1.3) > .82 ? PAL[1] : PAL[0]);
+      }
+    }
+    // cannon with a faint pulsing ember at the muzzle
+    if (cannon) {
+      const x0 = cx - cannon.ox, y0 = plateau - cannon.h + 1;
+      const { m, w, h } = cannon;
+      for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+        if (!m[yy * w + xx]) continue;
+        const X = x0 + xx, Y = y0 + yy;
+        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        px[Y * W + X] = (yy === 0 || !m[(yy - 1) * w + xx]) ? PAL[3] : PAL[0];
+      }
+      const ex = x0 + cannon.mx + 1, ey = y0 + cannon.my - 1;
+      if (ex >= 0 && ey >= 0 && ex < W && ey < H) px[ey * W + ex] = Math.sin(t * 2.2) > 0 ? pack(255, 196, 110) : pack(214, 140, 70);
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let raf = 0, last = 0, inView = true;
+  const loop = (ts) => { raf = requestAnimationFrame(loop); if (ts - last < 33) return; last = ts; draw(ts / 1000); };
+  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; };
+  const play = () => { if (!raf && !mq.matches && !document.hidden && inView) raf = requestAnimationFrame(loop); };
+  const still = () => { stop(); draw(12); play(); };
+  resize(); still();
+  if ('ResizeObserver' in window) new ResizeObserver(() => { resize(); still(); }).observe($('#hero'));
+  if ('IntersectionObserver' in window) new IntersectionObserver((e) => { inView = e[0].isIntersecting; inView ? play() : stop(); }).observe($('#hero'));
+  document.addEventListener('visibilitychange', () => (document.hidden ? stop() : play()));
+  const onMq = () => (mq.matches ? (stop(), draw(12)) : play());
+  mq.addEventListener ? mq.addEventListener('change', onMq) : mq.addListener(onMq);
+}
+
+/* ----------------------------------------------------------------- top bar */
+function renderTopbar(signedIn) {
+  const bar = $('#topbar');
+  const brand = el('button', { class: 'glass', type: 'button', 'aria-label': 'Video Studio home', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, icon('home'), 'Video Studio');
+  if (!signedIn || !S.data) return bar.replaceChildren(brand);
+  const c = S.data.credits, a = S.data.account;
+  const pill = el('button', { class: 'glass pill-bal', type: 'button', title: 'Credits', onclick: goCredits }, el('b', null, fmt(c.balance)), ' credits');
+  const right = el('div', { class: 'right' }, pill);
+  if (a && a.email) right.append(el('span', { class: 'glass email', title: a.email }, a.email));
+  right.append(el('button', { class: 'glass', type: 'button', onclick: () => signOut() }, 'Sign out'));
+  bar.replaceChildren(brand, right);
+}
+function goCredits() {
+  const c = $('#card-credits');
+  if (!c) return;
+  c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+}
+
+/* ----------------------------------------------------------------- sign in */
+function showSignIn(msg) {
+  ui = null;
+  $('#heroTitle').textContent = 'Make a video from your pictures';
+  renderTopbar(false);
+  const box = el('section', { class: 'signin', 'aria-labelledby': 'si-h' });
+  const errP = el('p', { class: 'err-text', role: 'alert', hidden: !msg }, msg || '');
+  const panel = el('div');
+  const setErr = (t) => { errP.textContent = t || ''; errP.hidden = !t; };
+  // Sign-in by emailed code (no passwords, no keys to keep): email -> bot check -> six-digit code -> key.
+  let config = null;
+  let token = null;
+  function emailForm() {
+    const input = el('input', { type: 'email', id: 'si-email', autocomplete: 'email', required: true, placeholder: 'you@example.com' });
+    const btn = el('button', { class: 'btn primary', type: 'submit' }, 'Email me a code');
+    const check = el('div', { class: 'turnstile' });
+    if (config && config.turnstileSiteKey) mountTurnstile(check, config.turnstileSiteKey, (t) => { token = t; });
+    return el('form', {
+      class: 'form', novalidate: true,
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const email = input.value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setErr('Enter a valid email address.');
+        if (config && config.turnstileSiteKey && !token) return setErr('Finish the check that you are not a bot.');
+        btn.disabled = true; btn.textContent = 'Sending…'; setErr('');
+        try {
+          await api('/v1/auth/code', { method: 'POST', body: { email, turnstile: token } });
+          panel.replaceChildren(codeForm(email));
+        } catch (er) {
+          setErr(er.message); btn.disabled = false; btn.textContent = 'Email me a code';
+          token = null; if (window.turnstile) window.turnstile.reset();
+        }
+      }
+    }, el('label', { class: 'field', for: 'si-email' }, 'Email', input), check, btn);
+  }
+  function codeForm(email) {
+    const input = el('input', { type: 'text', id: 'si-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', required: true, placeholder: '000000' });
+    const btn = el('button', { class: 'btn primary', type: 'submit' }, 'Sign in');
+    return el('form', {
+      class: 'form',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const code = input.value.replace(/\D/g, '');
+        if (code.length !== 6) return setErr('Enter the six digits from the email.');
+        btn.disabled = true; btn.textContent = 'Checking…'; setErr('');
+        try {
+          const r = await api('/v1/auth/verify', { method: 'POST', body: { email, code } });
+          writeKey(r.apiKey); S.key = r.apiKey; enterApp();
+        } catch (er) { setErr(er.message); btn.disabled = false; btn.textContent = 'Sign in'; }
+      }
+    }, el('p', { class: 'muted' }, 'We sent a code to ' + email + '. It works for 15 minutes.'),
+      el('label', { class: 'field', for: 'si-code' }, 'Code', input), btn,
+      el('button', { class: 'btn', type: 'button', onclick: () => { setErr(''); token = null; panel.replaceChildren(emailForm()); } }, 'Use another email'));
+  }
+  box.append(el('h2', { id: 'si-h' }, 'Sign in'), errP, panel);
+  $('#view').replaceChildren(el('div', { class: 'wrap' }, box));
+  $('#loopHost').replaceChildren();
+  fetch('/v1/public').then((r) => r.json()).then((c) => {
+    config = c;
+    if (!c.signupsOpen) panel.replaceChildren(el('p', { class: 'muted' }, 'slopacc opens soon. Sign-in is not open yet.'));
+    else panel.replaceChildren(emailForm());
+  }).catch(() => panel.replaceChildren(emailForm()));
+}
+function mountTurnstile(host, sitekey, onToken) {
+  const render = () => window.turnstile.render(host, { sitekey, theme: 'dark', callback: onToken, 'expired-callback': () => onToken(null), 'error-callback': () => onToken(null) });
+  if (window.turnstile) return render();
+  const s = document.createElement('script');
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.async = true; s.onload = render;
+  document.head.append(s);
+}
+
+function signOut(msg, silent) {
+  clearTimeout(S.timer);
+  writeKey(null);
+  S.key = null; S.data = null; S.loaded = false; S.thread = []; S.chips = [];
+  S.aspect = null; S.aspectTouched = false; S.sending = false; S.tab = 'chat';
+  S.approving.clear(); S.notes.clear(); S.prevStatus.clear(); S.takeStatus.clear(); syncs.clear();
+  S.wantRights = false; S.rightsBusy = false;
+  for (const k of Object.keys(painted)) delete painted[k];
+  if (lbCur) lbCur.close(true);
+  document.querySelectorAll('.lb').forEach((n) => n.remove());
+  showSignIn(msg);
+  if (!silent && !msg) window.scrollTo({ top: 0 });
+}
+
+/* ---------------------------------------------------------------- app shell */
+function enterApp(preloaded) {
+  S.thread = []; S.chips = []; S.loaded = false;
+  buildApp();
+  if (preloaded) { applyData(preloaded); schedule(); } else refresh();
+}
+
+function card(id, title, order) {
+  const body = el('div', { class: 'card-body' }, el('p', { class: 'empty' }, 'Loading…'));
+  const badge = el('span', { class: 'badge', hidden: true });
+  ui.body[id] = body; ui.badge[id] = badge;
+  return el('section', { class: 'card', id: 'card-' + id, style: '--o:' + order, 'aria-labelledby': 'h-' + id }, el('h2', { id: 'h-' + id }, title, badge), body);
+}
+function setBadge(id, n) { const b = ui.badge[id]; b.textContent = n; b.hidden = !n; }
+
+function buildApp() {
+  ui = { body: {}, badge: {}, quoteNodes: new Set() };
+  $('#heroTitle').textContent = 'What should we make?';
+  const view = $('#view');
+  const composer = buildComposer();
+  const left = el('div', { class: 'col' }, card('making', 'Making now', 1), card('videos', 'Recent videos', 4), card('media', 'Your pictures and songs', 6));
+  const right = el('div', { class: 'col' }, card('credits', 'Credits', 3), card('quotes', 'Quotes waiting', 2), card('failed', 'Failed / expired', 5));
+  view.replaceChildren(el('div', { class: 'wrap' }, composer, el('div', { class: 'dash' }, left, right)));
+  ui.loop = el('button', { class: 'loop', type: 'button', hidden: true, onclick: () => { setTab('making'); composer.scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+  $('#loopHost').replaceChildren(ui.loop);
+  renderTopbar(false);
+  renderChips();
+}
+
+/* ----------------------------------------------------------------- composer */
+function buildComposer() {
+  const tabChat = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-chat', 'aria-controls': 'pane-chat', onclick: () => setTab('chat') }, 'Chat');
+  ui.makingCount = el('span', { class: 'count' }, '0');
+  const tabMaking = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-making', 'aria-controls': 'pane-making', onclick: () => setTab('making') }, 'Making', ui.makingCount);
+  ui.tabs = { chat: tabChat, making: tabMaking };
+  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Composer' }, tabChat, tabMaking);
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const t = S.tab === 'chat' ? 'making' : 'chat'; setTab(t); ui.tabs[t].focus(); }
+  });
+
+  ui.thread = el('div', { class: 'thread', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation with the director', tabindex: '0' },
+    el('p', { class: 'thread-hint' }, 'Add pictures and a song, describe the vibe, pick the pace and length, and send. You get scenes cut on the beat and a price. Nothing is spent until you approve.'));
+  ui.notices = el('div', { class: 'notices' });
+  ui.pending = el('div', { class: 'pending', 'aria-label': 'Attachments' });
+  ui.input = el('textarea', { class: 'input', rows: '2', placeholder: 'Describe the video, drop in pictures and a song…', 'aria-label': 'Message to the director' });
+  ui.input.addEventListener('input', () => { autosize(); updateSend(); });
+  ui.input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  });
+
+  const picImg = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+  const picSong = el('input', { type: 'file', accept: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+  picImg.addEventListener('change', () => { addFiles(picImg.files); picImg.value = ''; });
+  picSong.addEventListener('change', () => { addFiles(picSong.files); picSong.value = ''; });
+  ui.aspectBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cycleAspect });
+  ui.paceBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cyclePace });
+  ui.soundBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.useSound = !S.useSound; updateSoundChip(); } });
+  ui.lengthBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cycleLength });
+  ui.styleBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: cycleStyle });
+  ui.modeBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: () => { S.videoMode = S.videoMode === 'recast' ? 'remake' : 'recast'; updateSoundChip(); } });
+  ui.resBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, title: '1080P looks sharper; 768P costs less', onclick: () => { S.recastRes = S.recastRes === '1080P' ? '768P' : '1080P'; updateSoundChip(); } });
+  ui.lipBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.lipFix = !S.lipFix; updateSoundChip(); } });
+  ui.consentHost = el('div', { class: 'rights-host' });
+  ui.send = el('button', { class: 'send', type: 'button', 'aria-label': 'Send', onclick: send }, icon('send', 16));
+  ui.picBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, onclick: () => picImg.click() }, icon('clip'), 'Pictures');
+  ui.songBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, onclick: () => picSong.click() }, '♪', 'Song');
+  const picVideo = el('input', { type: 'file', accept: 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm', hidden: true, 'aria-hidden': 'true', tabindex: '-1' });
+  picVideo.addEventListener('change', () => { addFiles(picVideo.files); picVideo.value = ''; });
+  ui.videoBtn = el('button', { class: 'chipbtn', type: 'button', disabled: true, title: 'A video to make one like it', onclick: () => picVideo.click() }, '▶', 'Video');
+  const tools = el('div', { class: 'tools' }, ui.picBtn, ui.songBtn, ui.videoBtn, ui.aspectBtn, ui.styleBtn, ui.paceBtn, ui.lengthBtn, ui.soundBtn, ui.modeBtn, ui.resBtn, ui.lipBtn, ui.send, picImg, picSong, picVideo);
+  updatePaceBtns();
+
+  ui.rightsHost = el('div', { class: 'rights-host' });
+  ui.rightsOk = el('div', { class: 'rights-ok', hidden: true }, 'Rights statement accepted');
+  const chatPane = el('div', { class: 'pane', id: 'pane-chat', role: 'tabpanel', 'aria-labelledby': 'tab-chat' }, ui.thread, ui.notices, ui.rightsHost, ui.consentHost, ui.pending, ui.input, tools);
+  ui.makingPane = el('div', { class: 'making-pane', id: 'pane-making', role: 'tabpanel', 'aria-labelledby': 'tab-making', hidden: true });
+  ui.panes = { chat: chatPane, making: ui.makingPane };
+  const root = el('section', { class: 'composer', 'aria-label': 'Director chat' }, tabs, chatPane, ui.makingPane, el('div', { class: 'drop-hint' }, 'Drop pictures or a song'), ui.rightsOk);
+  wireDrop(root);
+  root.addEventListener('paste', (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (files && files.length) { e.preventDefault(); addFiles(files); }
+  });
+  setTab(S.tab);
+  updateAspectBtn();
+  updateSend();
+  return root;
+}
+
+function setTab(t) {
+  S.tab = t;
+  if (!ui) return;
+  for (const k of ['chat', 'making']) {
+    ui.tabs[k].setAttribute('aria-selected', String(k === t));
+    ui.tabs[k].tabIndex = k === t ? 0 : -1;
+    ui.panes[k].hidden = k !== t;
+  }
+}
+function autosize() { ui.input.style.height = 'auto'; ui.input.style.height = Math.min(160, ui.input.scrollHeight) + 'px'; }
+function wireDrop(root) {
+  let depth = 0;
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  // Files are always swallowed so the browser does not navigate to them; addFiles ignores them until the rights statement is accepted.
+  root.addEventListener('dragenter', (e) => { if (hasFiles(e)) { e.preventDefault(); depth++; if (rightsOk()) root.classList.add('drag'); } });
+  root.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  root.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) root.classList.remove('drag'); });
+  root.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; root.classList.remove('drag');
+    setTab('chat'); addFiles(e.dataTransfer.files);
+  });
+}
+
+function aspects() { const g = S.data && S.data.generation; return (g && g.aspects && g.aspects.length) ? g.aspects : ['9:16', '16:9', '1:1']; }
+function cycleAspect() {
+  const list = aspects(), i = list.indexOf(S.aspect);
+  S.aspect = list[(i + 1) % list.length];
+  S.aspectTouched = true;
+  updateAspectBtn();
+}
+/* pace and length: how the song is cut, and about how long the reel runs */
+const PACES = [['calm', 'Long takes'], ['music', 'On the beat'], ['hype', 'Rapid fire']];
+const LENGTHS = [10, 15, 30];
+function cyclePace() { const i = PACES.findIndex((p) => p[0] === S.pace); S.pace = PACES[(i + 1) % PACES.length][0]; updatePaceBtns(); }
+function cycleLength() { const i = LENGTHS.indexOf(S.length); S.length = LENGTHS[(i + 1) % LENGTHS.length]; updatePaceBtns(); }
+/* style ("cannon"): the look every scene is made in; picking one also picks the pacing it suits */
+function styles() { return (S.data && S.data.styles) || []; }
+function cycleStyle() {
+  const list = [null, ...styles().map((x) => x.id)];
+  S.style = list[(list.indexOf(S.style) + 1) % list.length];
+  const st = styles().find((x) => x.id === S.style);
+  if (st) S.pace = st.pace;
+  updatePaceBtns();
+}
+function updatePaceBtns() {
+  if (!ui) return;
+  const st = styles().find((x) => x.id === S.style) || null;
+  if (S.style && !st) S.style = null;
+  ui.styleBtn.hidden = !styles().length || recastMode();
+  ui.styleBtn.replaceChildren(st ? st.name : 'No style', icon('down', 12));
+  ui.styleBtn.title = st ? st.tagline : 'Pick a look for every scene';
+  ui.styleBtn.setAttribute('aria-label', 'Style: ' + (st ? st.name + ', ' + st.tagline : 'none') + '. Activate to change.');
+  const pace = PACES.find((p) => p[0] === S.pace) || PACES[1];
+  ui.paceBtn.replaceChildren(pace[1], icon('down', 12));
+  ui.paceBtn.setAttribute('aria-label', 'Pace: ' + pace[1] + '. Activate to change.');
+  ui.lengthBtn.replaceChildren(S.length + ' s', icon('down', 12));
+  ui.lengthBtn.setAttribute('aria-label', 'Length about ' + S.length + ' seconds. Activate to change.');
+}
+function updateAspectBtn() {
+  if (!ui) return;
+  if (!S.aspect) S.aspect = aspects()[0];
+  ui.aspectBtn.replaceChildren(S.aspect, icon('down', 12));
+  ui.aspectBtn.setAttribute('aria-label', 'Aspect ratio ' + S.aspect + '. Activate to change.');
+}
+
+/* attachments */
+const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|flac)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif)$/i;
+const VIDEO_EXT = /\.(mp4|mov|webm)$/i;
+const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+let chipSeq = 0;
+
+function addFiles(list) {
+  if (!rightsOk()) { toast(RIGHTS_HINT); return; }   // drops and pastes are ignored until the statement is accepted
+  for (const f of Array.from(list || [])) {
+    const kind = f.type.startsWith('image/') || IMAGE_EXT.test(f.name) ? 'image'
+      : f.type.startsWith('audio/') || AUDIO_EXT.test(f.name) ? 'audio'
+      : f.type.startsWith('video/') || VIDEO_EXT.test(f.name) ? 'video' : null;
+    if (!kind) { toast('Only pictures, songs and videos work here: ' + (f.name || 'that file'), 'err'); continue; }
+    if (f.size > (kind === 'video' ? MAX_VIDEO_BYTES : MAX_BYTES)) { toast((f.name || 'File') + ' is over ' + (kind === 'video' ? '200' : '25') + ' MB.', 'err'); continue; }
+    // One song and one video to copy at a time.
+    if (kind === 'audio' || kind === 'video') for (const c of S.chips.filter((c) => c.kind === kind)) removeChip(c);
+    const chip = { id: ++chipSeq, name: f.name || 'upload', kind, status: 'uploading', pct: 0, ref: null, url: kind === 'image' ? URL.createObjectURL(f) : null, local: true };
+    S.chips.push(chip);
+    renderChips();
+    const up = uploadFile(f, (p) => { chip.pct = p; if (chip.bar) chip.bar.style.width = Math.round(p * 100) + '%'; });
+    chip.abort = up.abort;
+    up.promise.then((m) => {
+      chip.status = 'ready'; chip.ref = m.ref; chip.kind = m.kind || chip.kind;
+      renderChips(); refreshMedia();
+      refresh();
+    }).catch((e) => {
+      if (e.code === 'aborted') return;
+      if (e.code === 'rights_required') { chip.status = 'error'; removeChip(chip); onRightsRequired(); toast(RIGHTS_HINT, 'err'); return; }
+      chip.status = 'error'; chip.error = e.message; renderChips();
+      toast(chip.name + ': ' + e.message, 'err');
+    });
+  }
+  setTab('chat');
+}
+function removeChip(c) {
+  if (c.abort && c.status === 'uploading') c.abort();
+  if (c.local && c.url && c.url.startsWith('blob:') && !c.sent) URL.revokeObjectURL(c.url);
+  S.chips = S.chips.filter((x) => x !== c);
+  renderChips(); refreshMedia();
+}
+function thumbNode(kind, url, name) {
+  if (kind === 'image' && safeUrl(url)) return setSrc(el('img', { class: 'thumb', alt: name || '', loading: 'lazy' }), url);
+  return el('div', { class: 'thumb', 'aria-label': name || kind }, kind === 'video' ? '▶' : '♪');
+}
+function renderChips() {
+  if (!ui) return;
+  ui.pending.replaceChildren(...S.chips.map((c) => {
+    const st = c.status === 'uploading' ? Math.round(c.pct * 100) + '%' : c.status === 'error' ? 'Failed' : 'Ready';
+    const bar = el('i');
+    c.bar = bar; bar.style.width = Math.round((c.status === 'ready' ? 1 : c.pct) * 100) + '%';
+    const n = el('div', { class: 'pchip ' + c.status, title: c.error || c.name },
+      thumbNode(c.kind, c.url, c.name),
+      el('div', { class: 'nm' }, el('span', null, c.name), el('span', { class: 'st' }, st), c.status === 'uploading' ? el('div', { class: 'prog' }, bar) : null),
+      el('button', { class: 'rm', type: 'button', 'aria-label': 'Remove ' + c.name, onclick: () => removeChip(c) }, icon('x', 11)));
+    return n;
+  }));
+  updateSend(); updateSoundChip();
+}
+function toggleMedia(m) {
+  const have = S.chips.find((c) => c.ref === m.ref);
+  if (have) { removeChip(have); return; }
+  if (m.kind === 'audio' || m.kind === 'video') for (const c of S.chips.filter((c) => c.kind === m.kind)) removeChip(c);
+  S.chips.push({ id: ++chipSeq, name: m.name, kind: m.kind, status: 'ready', pct: 1, ref: m.ref, url: m.url });
+  renderChips(); refreshMedia(); setTab('chat');
+}
+
+/*
+ * With a video attached: choose re-create (its type, with your pictures; optionally its own sound) or recast
+ * (the same video with the people in your photos). Recast shows its resolution, lip-fix and consent.
+ */
+function recastMode() {
+  return S.videoMode === 'recast' && Boolean(S.data && S.data.recast && S.data.recast.available) && S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
+}
+function updateSoundChip() {
+  if (!ui) return;
+  const video = S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
+  const song = S.chips.some((c) => c.kind === 'audio' && c.status !== 'error');
+  const rc = S.data && S.data.recast, recast = Boolean(video && rc && rc.available && S.videoMode === 'recast');
+  ui.modeBtn.hidden = !video || !rc || !rc.available;
+  ui.modeBtn.replaceChildren(recast ? 'Recast: same video, new people' : 'Re-create its style');
+  ui.modeBtn.title = recast ? 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)' : 'Makes a new video like it with your pictures';
+  ui.resBtn.hidden = !recast || (rc && rc.pictures === false);   // one resolution when the edit model sets it
+  ui.lipBtn.hidden = !recast || (rc && rc.lipFix === false);
+  // A recast keeps the source's shape and length window; pace, length and aspect do not apply.
+  ui.paceBtn.hidden = ui.lengthBtn.hidden = ui.aspectBtn.hidden = recast;
+  if (rc && rc.perSecond) {
+    ui.resBtn.replaceChildren(S.recastRes + ' · ' + rc.perSecond[S.recastRes] + ' cr/s');
+    ui.lipBtn.replaceChildren(S.lipFix ? 'Lip-fix: on' : 'Lip-fix: off');
+    ui.lipBtn.setAttribute('aria-pressed', String(S.lipFix));
+    ui.lipBtn.title = 'Re-sync mouths to the sound after recasting (+' + rc.lipFixPerSecond + ' cr/s). Turn it on with a new song: otherwise mouths follow the original sound.';
+  }
+  renderConsent();
+  updatePaceBtns();
+  if (recast) { ui.soundBtn.hidden = true; return; }
+  ui.soundBtn.hidden = !video || song;
+  ui.soundBtn.setAttribute('aria-pressed', String(Boolean(S.useSound)));
+  ui.soundBtn.replaceChildren(S.useSound ? 'Its sound: on' : 'Its sound: off');
+  ui.soundBtn.title = 'Reuse the video’s own sound. Only if the video is yours.';
+}
+
+function updateSend() {
+  if (!ui) return;
+  const uploading = S.chips.some((c) => c.status === 'uploading');
+  const hasContent = ui.input.value.trim() || S.chips.some((c) => c.status === 'ready');
+  ui.send.disabled = !S.data || S.sending || uploading || !hasContent;
+  ui.send.setAttribute('aria-label', uploading ? 'Send (waiting for uploads)' : directorOn() ? 'Send to the director' : 'Plan my video');
+  ui.input.disabled = !S.data;
+}
+
+/* gating notices (chat / generation availability) */
+function renderNotices() {
+  const d = S.data, chat = d.chat, gen = d.generation, c = d.credits;
+  const sig = JSON.stringify([chat.available, chat.reason, gen.available, gen.reason, c.canBuy, c.packs]);
+  if (ui.noticeSig !== sig) {
+    ui.noticeSig = sig;
+    const kids = [];
+    // Without the director the composer plans on its own; only missing credit needs saying.
+    if (c.balance <= 0 && c.canBuy && d.account && d.account.plan !== 'operator') {
+      kids.push(el('div', { class: 'gate', role: 'status' },
+        el('span', { class: 'gate-label' }, 'Add credit to make videos'),
+        el('span', null, 'Planning and quotes are free; approving a video spends credit.'),
+        el('div', { class: 'packs' }, ...c.packs.map((p) => packBtn(p)))));
+    }
+    if (!gen.available) kids.push(el('div', { class: 'gate muted', role: 'status' }, gen.reason || 'Video generation is not available.'));
+    ui.notices.replaceChildren(...kids);
+  }
+  const aspList = aspects();
+  if (!aspList.includes(S.aspect)) { S.aspect = aspList[0]; updateAspectBtn(); }
+  updateSoundChip();   // the recast chips and consent follow the server's recast settings
+  updatePaceBtns();    // the style chip appears once the server lists its styles
+}
+
+/* ----------------------------------------------------------- recast consent */
+/* Recasting asks its own consent per video: a separate tick, never pre-ticked, recorded on the server. */
+function renderConsent() {
+  if (!ui) return;
+  const rc = S.data && S.data.recast;
+  const video = (S.chips.find((c) => c.kind === 'video' && c.status === 'ready') || {}).ref || null;
+  const show = Boolean(rc && rc.available && video && S.videoMode === 'recast' && !S.recastOk.has(video));
+  const sig = show ? video + rc.consent.version : '';
+  if (ui.consentSig === sig) return;
+  ui.consentSig = sig;
+  if (!show) { ui.consentHost.replaceChildren(); return; }
+  const tick = el('input', { type: 'checkbox', id: 'recast-tick' });
+  tick.addEventListener('change', async () => {
+    if (!tick.checked || S.consentBusy) return;
+    S.consentBusy = true; tick.disabled = true;
+    try {
+      await api('/v1/recast/consent', { method: 'POST', body: { video, version: rc.consent.version } });
+      S.recastOk.add(video); ui.consentSig = null; renderConsent();
+      toast('Consent recorded for this video');
+    } catch (e) {
+      tick.checked = false; tick.disabled = false;
+      if (e.code === 'consent_changed') refresh();
+      if (e.code === 'rights_required') onRightsRequired(); else toast(e.message, 'err');
+    } finally { S.consentBusy = false; }
+  });
+  ui.consentHost.replaceChildren(el('div', { class: 'rights', id: 'recast-box', role: 'group', 'aria-labelledby': 'recast-h', tabindex: '-1' },
+    el('h3', { id: 'recast-h' }, 'Before you recast this video'),
+    el('div', { class: 'rights-text' }, el('p', null, rc.consent.text)),
+    el('div', { class: 'rights-act' }, el('label', { class: 'check', for: 'recast-tick' }, tick, 'I confirm, for this video'))));
+}
+function focusConsent() {
+  ui.consentSig = null; renderConsent();
+  const b = $('#recast-box');
+  if (!b) return;
+  setTab('chat');
+  b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  b.focus({ preventScroll: true });
+  b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
+}
+
+/* ------------------------------------------------------------------- rights */
+/* Nothing can be uploaded or spent until the current rights statement is accepted. */
+function rightsOk() {
+  if (!S.data) return false;
+  const r = S.data.rights;
+  return !r || r.accepted === true;
+}
+function rightsParas(text) {
+  return String(text || '').replace(/\r/g, '').split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
+}
+function buildRightsNotice(r) {
+  const tick = el('input', { type: 'checkbox', id: 'rights-tick' });   // never pre-ticked
+  const btn = el('button', { class: 'btn primary', type: 'button', disabled: true }, 'I agree');
+  ui.rightsTick = tick; ui.rightsBtn = btn;
+  tick.addEventListener('change', () => { btn.disabled = !tick.checked || S.rightsBusy; });
+  btn.addEventListener('click', () => acceptRights(r.version));
+  return el('div', { class: 'rights', id: 'rights-box', role: 'group', 'aria-labelledby': 'rights-h', tabindex: '-1' },
+    el('h3', { id: 'rights-h' }, 'Before you add pictures or a song'),
+    el('div', { class: 'rights-text', role: 'region', 'aria-label': 'Rights statement', tabindex: '0' }, ...rightsParas(r.text).map((p) => el('p', null, p))),
+    el('div', { class: 'rights-act' },
+      el('label', { class: 'check', for: 'rights-tick' }, tick, 'I have read this and agree'), btn));
+}
+function renderRights() {
+  const r = S.data.rights, ok = rightsOk();
+  for (const b of [ui.picBtn, ui.songBtn, ui.videoBtn]) {
+    b.disabled = !ok;
+    if (!ok) b.setAttribute('title', RIGHTS_HINT); else if (b === ui.videoBtn) b.title = 'A video to make one like it'; else b.removeAttribute('title');
+  }
+  ui.rightsOk.hidden = !(r && r.accepted === true);
+  const show = Boolean(r) && !ok;
+  const sig = show ? JSON.stringify([r.version, r.text]) : '';
+  if (ui.rightsSig !== sig) {
+    ui.rightsSig = sig;
+    ui.rightsHost.replaceChildren(...(show ? [buildRightsNotice(r)] : []));
+  }
+  if (show && S.wantRights) { S.wantRights = false; focusRights(); }
+  if (!show) S.wantRights = false;
+}
+function focusRights() {
+  const b = $('#rights-box');
+  if (!b) return;
+  setTab('chat');
+  b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  b.focus({ preventScroll: true });
+  b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge');
+}
+/* A 428 rights_required (or a stale page) brings the notice back and focuses it. */
+function onRightsRequired() {
+  if (!S.data) return;
+  if (S.data.rights) S.data.rights.accepted = false;
+  if (!lbCur) S.wantRights = true;   // under the video lightbox the scene panel explains it instead
+  renderAll();
+  refresh();
+}
+async function acceptRights(version) {
+  if (S.rightsBusy || !ui) return;
+  const U = ui, btn = ui.rightsBtn;
+  S.rightsBusy = true; btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await api('/v1/rights', { method: 'POST', body: { version } });
+    if (ui !== U) return;
+    S.data.rights = Object.assign({}, S.data.rights, r, { accepted: true });
+    S.rightsBusy = false;
+    renderAll();
+    U.picBtn.focus();
+    toast('Thanks. You can add pictures and a song now.', 'ok');
+    refresh();
+  } catch (e) {
+    if (ui !== U) return;
+    if (e.status !== 401) toast(e.message, 'err');
+    if (e.code === 'rights_changed') { U.rightsSig = null; refresh(); }
+  } finally {
+    S.rightsBusy = false;
+    if (ui === U && btn.isConnected) { btn.textContent = 'I agree'; btn.disabled = !(U.rightsTick && U.rightsTick.checked); }
+  }
+}
+
+/* ----------------------------------------------------------------- chat flow */
+function renderText(parent, text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  let para = [], list = null;
+  const flush = () => { if (para.length) { parent.append(el('p', null, para.join('\n'))); para = []; } };
+  for (const ln of lines) {
+    const m = /^\s*[-*•]\s+(.*)$/.exec(ln);
+    if (m) { flush(); if (!list) { list = el('ul'); parent.append(list); } list.append(el('li', null, m[1])); }
+    else if (!ln.trim()) { flush(); list = null; }
+    else { list = null; para.push(ln.trim()); }
+  }
+  flush();
+}
+function scrollThread() { ui.thread.scrollTop = ui.thread.scrollHeight; }
+function clearHint() { const h = ui.thread.querySelector('.thread-hint'); if (h) h.remove(); }
+
+function appendMessage(m) {
+  clearHint();
+  const n = el('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'bot') });
+  if (m.role === 'user') {
+    if (m.attachments && m.attachments.length) n.append(el('div', { class: 'thumbs' }, ...m.attachments.map((a) => thumbNode(a.kind, a.url, a.name))));
+    if (m.shown) { const b = el('div', { class: 'bubble' }); renderText(b, m.shown); n.append(b); }
+  } else {
+    const b = el('div', { class: 'bubble' });
+    renderText(b, m.text);
+    if (b.childNodes.length) n.append(b);
+    if (m.quote) n.append(quoteCard(m.quote));
+    if (m.credits) n.append(el('div', { class: 'msg-cost muted', title: 'What this message to the director cost' }, m.credits + ' credit' + (m.credits === 1 ? '' : 's')));
+  }
+  m.node = n;
+  ui.thread.append(n);
+  scrollThread();
+  return n;
+}
+
+function typingNode() {
+  return el('div', { class: 'msg bot', role: 'status', 'aria-label': 'The director is thinking' }, el('div', { class: 'typing' }, el('i'), el('i'), el('i')));
+}
+
+/* The director (an LLM on the server) is optional: without it, the composer plans directly. */
+function directorOn() { const chat = S.data && S.data.chat; return Boolean(chat && chat.available); }
+
+async function send() {
+  if (S.sending || !S.data) return;
+  // Recasting is planned directly (no director needed): the photos are the new people, left to right.
+  if (!directorOn() || recastMode()) return planDirect();
+  if (S.chips.some((c) => c.status === 'uploading')) return toast('Wait for uploads to finish.');
+  const raw = ui.input.value.trim();
+  const ready = S.chips.filter((c) => c.status === 'ready');
+  if (!raw && !ready.length) return;
+  const m = {
+    role: 'user', shown: raw,
+    text: (raw || 'Please look at what I attached.') + (S.aspectTouched ? ' (aspect ' + S.aspect + ')' : '') + (S.style ? ' (style ' + S.style + ')' : ''),
+    attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url }))
+  };
+  const savedChips = S.chips.slice();
+  ready.forEach((c) => { c.sent = true; });
+  S.thread.push(m);
+  appendMessage(m);
+  S.chips = [];
+  ui.input.value = ''; autosize();
+  renderChips(); refreshMedia();
+  S.sending = true; updateSend();
+  ui.thread.setAttribute('aria-busy', 'true');
+  const typing = typingNode();
+  ui.thread.append(typing); scrollThread();
+  const U = ui;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 120000);
+  try {
+    const r = await api('/v1/chat', {
+      method: 'POST', signal: ctl.signal,
+      body: { messages: S.thread.map((x) => ({ role: x.role, text: x.text, attachments: (x.attachments || []).map((a) => a.ref) })) }
+    });
+    typing.remove();
+    if (ui !== U) return;
+    const reply = { role: 'assistant', text: (r && r.reply) || '', quote: (r && r.quote) || null, credits: (r && r.credits) || 0 };
+    S.thread.push(reply);
+    if (reply.quote) mergeJob(reply.quote);
+    appendMessage(reply);
+    refresh();
+  } catch (e) {
+    typing.remove();
+    if (ui !== U) return;
+    S.thread.pop();
+    m.node.remove();
+    for (const c of savedChips) { c.sent = false; if (c.status !== 'error') S.chips.push(c); }
+    ui.input.value = raw; autosize();
+    renderChips(); refreshMedia();
+    const b = el('div', { class: 'msg bot' }, el('div', { class: 'bubble err', role: 'alert' }, e.message));
+    ui.thread.append(b); scrollThread();
+    setTimeout(() => b.remove(), 12000);
+    if (e.status !== 401) { if (e.code === 'chat_needs_credit' || e.code === 'chat_unavailable') refresh(); else toast(e.message, 'err'); }
+  } finally {
+    clearTimeout(timer);
+    if (ui !== U) return;
+    S.sending = false;
+    ui.thread.removeAttribute('aria-busy');
+    updateSend();
+    ui.input.focus();
+  }
+}
+
+/* Planning without the director: the server cuts the attached song on its bars (plan_reel) and quotes it. */
+async function planDirect() {
+  if (S.chips.some((c) => c.status === 'uploading')) return toast('Wait for uploads to finish.');
+  const raw = ui.input.value.trim();
+  const ready = S.chips.filter((c) => c.status === 'ready');
+  const pictures = ready.filter((c) => c.kind === 'image').map((c) => c.ref);
+  const song = (ready.find((c) => c.kind === 'audio') || {}).ref || null;
+  const source = (ready.find((c) => c.kind === 'video') || {}).ref || null;
+  const recasting = Boolean(source) && recastMode();
+  if (!pictures.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
+  if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + ((S.data.recast && S.data.recast.maxPeople) || 4) + ' people.');
+  if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
+  if (recasting && S.data.recast.pictures === false && raw.length < 10) { ui.input.focus(); return toast('Describe the new character in the message box: this server’s recast model cannot see photos.'); }
+  const m = { role: 'user', shown: raw, text: raw || 'Plan a video from what I attached.', attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };
+  const savedChips = S.chips.slice();
+  S.thread.push(m); appendMessage(m);
+  S.chips = []; ui.input.value = ''; autosize(); renderChips(); refreshMedia();
+  S.sending = true; updateSend();
+  const typing = typingNode(); ui.thread.append(typing); scrollThread();
+  const U = ui;
+  try {
+    const title = (raw.split(/[.!?\n]/)[0] || 'My video').trim().slice(0, 60) || 'My video';
+    const planned = recasting
+      ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix && S.data.recast.lipFix !== false, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
+      : source
+      ? await api('/v1/slop/plan-from-video', { method: 'POST', body: { video: source, pictures, ...(song ? { song } : {}), useSourceAudio: !song && Boolean(S.useSound), details: raw.slice(0, 300), ...(S.aspectTouched ? { aspect: S.aspect } : {}), ...(S.style ? { style: S.style } : {}) } })
+      : await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect: S.aspect || aspects()[0], vibe: raw.slice(0, 300), pace: S.pace, title, ...(S.style ? { style: S.style } : {}) } });
+    const quoted = await api('/v1/slop/quotes', { method: 'POST', body: { plan: planned.plan } });
+    typing.remove();
+    if (ui !== U) return;
+    const n = planned.plan.scenes.length, sg = planned.song;
+    let text;
+    if (recasting) {
+      const w = planned.window, people = planned.plan.recast.people.length;
+      text = 'I’ll recast ' + w.seconds + ' s of your video' + (w.start ? ' from ' + w.start + ' s' : '') + ' with ' + plural(people, 'new person', 'new people') + ' at ' + planned.plan.recast.resolution
+        + (planned.plan.recast.sound === 'source' ? ', keeping its own sound' : planned.plan.recast.sound === 'song' ? ', over your song' : '') + (planned.plan.recast.lipFix ? ', with lip-fix' : '') + '.'
+        + (planned.tradeoff ? ' ' + planned.tradeoff : '') + ' Approve when it looks right.';
+    } else if (source) {
+      const r = planned.recipe, shots = r.shots.length;
+      const how = planned.timing === 'source' ? (planned.plan.song ? ', in sync with its own sound' : ', on its own timing') : ' and moved the cuts onto your song’s ' + (planned.timing === 'song-bars' ? 'bars' : 'beats');
+      text = 'I read ' + plural(shots, 'shot') + ' in your video' + (r.audio ? ' (cut on its ' + (r.audio.rhythm === 'free' ? 'own rhythm' : r.audio.rhythm + 's') + ' at ' + Math.round(r.audio.bpm) + ' BPM)' : '') + ' and re-made it as ' + plural(n, 'scene') + ' with your pictures' + how + '. Check the scenes, then approve when it looks right.';
+    } else {
+      const timing = sg ? ' on the song’s bars (' + Math.round(sg.bpm) + ' BPM' + (sg.window && sg.window.hooksOnDrop ? ', opening on the drop' : '') + ')' : '';
+      const sings = planned.plan.scenes.filter((x) => x.lipSync).length;
+      text = 'I planned ' + plural(n, 'scene') + timing + '.' + (sings ? ' ' + plural(sings, 'scene') + ' will sing along.' : '') + ' Check the scenes, then approve when it looks right.';
+    }
+    const reply = { role: 'assistant', text, quote: quoted.job };
+    S.thread.push(reply); mergeJob(quoted.job); appendMessage(reply); refresh();
+  } catch (e) {
+    typing.remove();
+    if (ui !== U) return;
+    S.thread.pop(); m.node.remove();
+    for (const c of savedChips) { if (c.status !== 'error') S.chips.push(c); }
+    ui.input.value = raw; autosize(); renderChips(); refreshMedia();
+    if (e.code === 'recast_consent_required') { if (source) S.recastOk.delete(source); focusConsent(); toast('Tick the recast consent for this video first.'); }
+    else if (e.code === 'rights_required') onRightsRequired(); else if (e.status !== 401) toast(e.message, 'err');
+  } finally {
+    if (ui !== U) return;
+    S.sending = false; updateSend(); ui.input.focus();
+  }
+}
+
+/* ------------------------------------------------------------ quotes / approve */
+function secs(job) { return job.scenes && job.scenes.length ? job.scenes.reduce((a, s) => a + (s.seconds || 0), 0) : (job.seconds || 0); }
+
+function quoteCard(job) {
+  const head = el('div', { class: 'q-head' }, el('strong', null, job.title || 'Untitled video'), el('span', { class: 'tag' }, job.aspect || ''));
+  const strip = el('ol', { class: 'scenes', 'aria-label': 'Scenes' }, ...(job.scenes || []).map((s, i) =>
+    el('li', { class: 'scene' },
+      s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
+      el('p', { title: s.prompt }, s.prompt),
+      s.line ? el('span', { class: 'ln', title: 'Sung here: ' + s.line }, '♪ ' + s.line) : null,
+      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '')))));
+  // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
+  const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
+  const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
+  const total = el('div', { class: 'q-total' }, plural((job.scenes || []).length, 'scene') + ' · ' + length + (job.song ? ' · with music' : '') + (job.style ? ' · ' + job.style.name : ''));
+  return el('div', { class: 'quote' }, head, strip, total, actionsFor(job));
+}
+
+function actionsFor(job) {
+  const ent = { job, root: el('div', { class: 'q-actions' }), key: '', built: false };
+  syncs.add(ent);
+  syncEnt(ent);
+  return ent.root;
+}
+function latestJob(job) { return (S.data && S.data.jobs.find((j) => j.id === job.id)) || job; }
+function syncEnt(ent) {
+  if (ent.built && !ent.root.isConnected) { syncs.delete(ent); return; }
+  const j = latestJob(ent.job);
+  const note = S.notes.get(j.id) || null;
+  const bal = S.data ? S.data.credits.balance : null;
+  const busy = S.approving.has(j.id);
+  const rOk = rightsOk();
+  const key = JSON.stringify([j.status, j.credits, j.stage, busy, note, bal, S.data && S.data.credits.canBuy, rOk]);
+  if (key === ent.key) return;
+  ent.key = key; ent.built = true;
+  const kids = [];
+  if (j.status === 'quoted') {
+    kids.push(el('button', { class: 'btn primary', type: 'button', disabled: busy || !rOk, onclick: () => approve(j) }, busy ? 'Approving…' : 'Approve ' + fmt(j.credits) + ' credits'));
+    if (!rOk) kids.push(el('span', { class: 'muted' }, RIGHTS_HINT));
+    if (bal != null) kids.push(el('span', { class: 'muted' }, 'Balance ' + fmt(bal)));
+    if (j.quoteExpiresAt) { const cd = el('span', { class: 'cd muted', dataset: { exp: j.quoteExpiresAt } }); tickOne(cd); kids.push(cd); }
+    if (note) kids.push(noteNode(note));
+  } else if (j.status === 'queued' || j.status === 'running') {
+    kids.push(el('span', { class: 'spin', role: 'img', 'aria-label': 'In progress' }), el('span', null, j.stage || (j.status === 'queued' ? 'Queued' : 'Making it')),
+      el('button', { class: 'btn', type: 'button', onclick: () => setTab('making') }, 'See progress'));
+  } else if (j.status === 'succeeded') {
+    kids.push(el('span', { class: 'dot green' }), el('span', null, 'Done'), j.video ? el('button', { class: 'btn', type: 'button', onclick: () => openLightbox(j) }, 'Watch') : null);
+  } else if (j.status === 'failed') {
+    kids.push(el('span', { class: 'dot red' }), el('span', { class: 'err-text' }, j.error || 'This one failed.'));
+  } else {
+    kids.push(el('span', { class: 'dot amber' }), el('span', { class: 'muted' }, 'This quote expired. Ask the director for a new one.'));
+  }
+  ent.root.replaceChildren(...kids);
+}
+function noteNode(n) {
+  if (n.kind === 'short') {
+    const c = S.data && S.data.credits;
+    const bal = n.balance != null ? n.balance : (c ? c.balance : 0);
+    const kids = [el('div', null, 'Not enough credit: you have ' + fmt(bal) + ', this needs ' + fmt(n.needed) + '.')];
+    if (c && c.canBuy) kids.push(el('div', { class: 'packs' }, ...c.packs.map((p) => packBtn(p))));
+    return el('div', { class: 'note err', role: 'alert' }, ...kids);
+  }
+  return el('div', { class: 'note err', role: 'alert' }, n.text);
+}
+function syncQuotes() { for (const e of Array.from(syncs)) syncEnt(e); }
+
+async function approve(job) {
+  if (S.approving.has(job.id) || !rightsOk()) return;
+  S.approving.add(job.id); S.notes.delete(job.id); syncQuotes();
+  try {
+    const r = await api('/v1/slop/' + encodeURIComponent(job.id) + '/approve', { method: 'POST', body: { credits: job.credits } });
+    if (r && r.job) mergeJob(r.job, r.balance);
+    toast('Approved. Your video is on its way.', 'ok');
+    setTab('making');
+  } catch (e) {
+    if (e.code === 'insufficient_credits') {
+      const d = e.details || {};
+      S.notes.set(job.id, { kind: 'short', balance: d.balance, needed: d.needed != null ? d.needed : job.credits });
+    } else if (e.code === 'rights_required') {
+      onRightsRequired();
+      toast(RIGHTS_HINT, 'err');
+    } else if (e.status !== 401) {
+      S.notes.set(job.id, { kind: 'err', text: e.message });
+      toast(e.message, 'err');
+    }
+  } finally {
+    S.approving.delete(job.id);
+    if (S.data) renderAll();
+    refresh();
+  }
+}
+function mergeJob(job, balance) {
+  if (!S.data) return;
+  trackTakes(job, false);
+  const i = S.data.jobs.findIndex((j) => j.id === job.id);
+  if (i >= 0) S.data.jobs[i] = job; else S.data.jobs.unshift(job);
+  if (typeof balance === 'number') S.data.credits.balance = balance;
+  renderAll();
+}
+
+/* countdown */
+function tickOne(n) {
+  const left = new Date(n.dataset.exp).getTime() - Date.now();
+  if (!isFinite(left)) return;
+  if (left <= 0) { n.textContent = 'expired'; if (!n.dataset.done) { n.dataset.done = '1'; refresh(); } return; }
+  const s = Math.ceil(left / 1000);
+  n.textContent = 'expires in ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+setInterval(() => { document.querySelectorAll('.cd').forEach(tickOne); }, 1000);
+
+/* ------------------------------------------------------------------- credits */
+function packBtn(p) {
+  return el('button', { class: 'btn pack', type: 'button', onclick: (e) => buy(p.id, e.currentTarget) }, p.label, el('small', null, fmt(p.credits) + ' credits'));
+}
+async function buy(pack, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/v1/credits/checkout', { method: 'POST', body: { pack } });
+    if (r && typeof r.url === 'string' && /^https:\/\//i.test(r.url)) { location.href = r.url; return; }
+    throw new ApiError(0, 'bad_checkout', 'Checkout did not return a valid link.');
+  } catch (e) { if (btn) btn.disabled = false; if (e.status !== 401) toast(e.message, 'err'); }
+}
+
+/* ---------------------------------------------------------- dashboard cards */
+const stripUrls = (k, v) => (k === 'url' || k === 'imageUrl' || k === 'video' || k === 'poster' ? undefined : v);
+function paint(name, sig, build) {
+  const s = JSON.stringify(sig, stripUrls), now = Date.now(), p = painted[name];
+  if (p && p.s === s && now - p.t < 240000) return;
+  painted[name] = { s, t: now };
+  const node = build();
+  ui.body[name].replaceChildren(...(Array.isArray(node) ? node : [node]));
+}
+const jobsOf = (st) => S.data.jobs.filter((j) => st.includes(j.status));
+const emptyP = (t) => el('p', { class: 'empty' }, t);
+
+function jobRow(j) {
+  const pct = Math.max(2, Math.min(100, Math.round((j.progress || 0) * 100)));
+  const bar = el('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': pct }, el('i'));
+  bar.firstChild.style.width = pct + '%';
+  return el('div', { class: 'job' }, el('span', { class: 'spin', role: 'img', 'aria-label': j.status }),
+    el('div', { class: 'grow' },
+      el('div', { class: 't' }, el('strong', null, j.title || 'Untitled video'), el('span', null, fmt(j.credits) + ' cr')),
+      el('div', { class: 'stage' }, (j.stage || (j.status === 'queued' ? 'Queued' : 'Starting')) + ' · ' + pct + '%'), bar));
+}
+function renderMaking() {
+  const act = jobsOf(['queued', 'running']);
+  ui.makingCount.textContent = String(act.length);
+  ui.makingCount.classList.toggle('live', act.length > 0);
+  ui.loop.hidden = !act.length;
+  ui.loop.replaceChildren(el('span', { class: 'spin' }), act.length + ' making');
+  setBadge('making', act.length);
+  paint('making', act, () => act.length ? act.map(jobRow) : emptyP('Nothing is rendering. Ask the director for a video.'));
+  const sig = JSON.stringify(act, stripUrls);
+  if (ui.makingSig !== sig) {
+    ui.makingSig = sig;
+    ui.makingPane.replaceChildren(...(act.length ? act.map(jobRow) : [emptyP('Nothing is rendering. Approve a quote and it shows up here.')]));
+  }
+}
+
+function chart(activity) {
+  const max = Math.max(1, ...activity.map((a) => a.spent));
+  const spent = activity.reduce((a, b) => a + b.spent, 0);
+  const wrap = el('div', { class: 'bars', role: 'img', 'aria-label': 'Credits spent per day over the last 14 days, ' + fmt(spent) + ' in total' });
+  activity.forEach((a, i) => {
+    const d = new Date(a.day + 'T00:00:00');
+    const b = el('span', { class: 'b' + (i === activity.length - 1 ? ' now' : '') });
+    b.style.height = (a.spent ? Math.max(8, a.spent / max * 100) : 0) + '%';
+    wrap.append(el('div', { class: 'bar-col', title: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ': spent ' + fmt(a.spent) + ', added ' + fmt(a.added) },
+      el('div', { class: 'bar-area' }, a.added > 0 ? el('span', { class: 'added' }) : null, b),
+      el('span', { class: 'dow' }, isNaN(d) ? '' : 'SMTWTFS'[d.getDay()])));
+  });
+  return wrap;
+}
+function jobTitle(ref) { const j = S.data.jobs.find((x) => x.id === ref); return j ? j.title : ''; }
+function renderCredits() {
+  const c = S.data.credits;
+  paint('credits', [c, S.data.jobs.map((j) => [j.id, j.title])], () => {
+    const kids = [
+      el('div', { class: 'bigrow' }, el('span', { class: 'big' }, fmt(c.balance)), el('span', { class: 'muted' }, 'credits'),
+        c.perSecond ? el('span', { class: 'rate' }, fmt(c.perSecond) + ' credits per second of video') : null),
+      chart(c.activity || []),
+      el('div', { class: 'legend' }, el('span', null, el('i'), 'Spent'), el('span', null, el('i', { class: 'g' }), 'Added'))
+    ];
+    if (c.canBuy && c.packs.length) kids.push(el('div', { class: 'buy-label' }, 'Add credit'), el('div', { class: 'packs' }, ...c.packs.map(packBtn)));
+    const ev = c.events || [];
+    kids.push(ev.length ? el('ul', { class: 'events', 'aria-label': 'Recent credit activity' }, ...ev.slice(0, 6).map((e) => {
+      const lbl = e.reason === 'purchase' ? 'Purchase' : e.reason === 'refund' ? 'Refund' : e.reason === 'spend' ? 'Spent' : e.reason;
+      const t = jobTitle(e.ref);
+      return el('li', null, el('span', { class: 'd ' + (e.delta >= 0 ? 'pos' : 'neg') }, (e.delta >= 0 ? '+' : MINUS) + fmt(Math.abs(e.delta))),
+        el('span', { class: 'w' }, lbl + (t ? ' · ' + t : '')), el('time', { datetime: e.at }, ago(e.at)));
+    })) : emptyP('No credit activity yet.'));
+    return kids;
+  });
+}
+
+function renderVideos() {
+  const v = jobsOf(['succeeded']);
+  setBadge('videos', 0);
+  paint('videos', v, () => v.length ? el('div', { class: 'vgrid' }, ...v.map((j) => {
+    const poster = el('div', { class: 'poster' }, j.poster && safeUrl(j.poster) ? setSrc(el('img', { alt: '', loading: 'lazy' }), j.poster) : null, el('span', { class: 'play' }, icon('play', 12)));
+    const nScenes = (j.scenes || []).length, nTakes = (j.scenes || []).reduce((a, s) => a + (s.takes || []).length, 0);
+    const work = j.busy ? el('div', { class: 'sub work' }, el('span', { class: 'spin sm', 'aria-hidden': 'true' }), ' redoing…')
+      : nTakes > nScenes ? el('div', { class: 'sub' }, plural(nTakes, 'take')) : null;
+    return el('button', { class: 'vid', type: 'button', 'aria-label': 'Play ' + (j.title || 'video') + (j.busy ? ' (being redone)' : ''), onclick: (e) => openLightbox(j, e.currentTarget) },
+      poster, el('div', { class: 'cap' }, j.title || 'Untitled video'), el('div', { class: 'sub' }, (j.finishedAt ? ago(j.finishedAt) : '') + (j.videoSeconds || j.seconds ? ' · ' + Math.round(j.videoSeconds || j.seconds) + ' s' : '') + (j.bpm ? ' · on the beat, ' + Math.round(j.bpm) + ' BPM' : '')), work);
+  })) : emptyP('No videos yet.'));
+}
+
+function renderFailed() {
+  const f = jobsOf(['failed', 'expired']);
+  setBadge('failed', f.length);
+  paint('failed', f, () => f.length ? f.map((j) => el('div', { class: 'row' },
+    el('span', { class: 'dot ' + (j.status === 'failed' ? 'red' : 'amber') }),
+    el('div', { class: 'grow' }, el('div', { class: 'nm' }, j.title || 'Untitled video'), el('div', { class: 'why' }, j.status === 'failed' ? (j.error || 'Failed') : 'Quote expired. Ask the director to quote it again.')),
+    el('time', { datetime: j.finishedAt || j.createdAt }, ago(j.finishedAt || j.createdAt)))) : emptyP('Nothing failed or expired.'));
+}
+
+function renderQuotes() {
+  const q = jobsOf(['quoted']);
+  setBadge('quotes', q.length);
+  paint('quotes', q, () => q.length ? q.map((j) => el('div', { class: 'wait' },
+    el('div', { class: 'hd' }, el('strong', null, j.title || 'Untitled video'), el('span', { class: 'tag' }, j.aspect || ''), el('span', { class: 'muted' }, secs(j) + ' s' + ((j.scenes || []).some((x) => x.lipSync) ? ' · ' + (j.scenes || []).filter((x) => x.lipSync).length + ' sings' : ''))),
+    el('div', { class: 'mini' }, ...(j.scenes || []).slice(0, 6).map((s) => s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: '', loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }))),
+    actionsFor(j))) : emptyP('No quotes waiting. The director prices a video before anything is spent.'));
+}
+
+function refreshMedia() { if (ui && S.data) renderMedia(); }
+function renderMedia() {
+  const items = S.data.media.filter((m) => m.kind === 'image' || m.kind === 'audio' || (m.kind === 'video' && m.source === 'upload'));
+  const sel = S.chips.map((c) => c.ref).filter(Boolean);
+  paint('media', [items, sel], () => items.length ? el('div', { class: 'mgrid' }, ...items.map((m) => {
+    const on = sel.includes(m.ref);
+    const t = el('button', { class: 'tile' + (m.kind === 'audio' ? ' audio' : ''), type: 'button', 'aria-pressed': String(on), 'aria-label': (on ? 'Remove ' : 'Attach ') + m.name, title: m.name, onclick: () => toggleMedia(m) },
+      m.kind === 'image' ? setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url) : [m.kind === 'video' ? '▶' : '♪', el('span', null, m.name)],
+      el('span', { class: 'ck' }, icon('check', 10)));
+    return t;
+  })) : emptyP('No pictures yet. Drop some in the composer.'));
+}
+
+/* ---------------------------------------------------------------- takeframe */
+async function editInTakeframe(job, button) {
+  // Open the tab inside the click so pop-up blockers allow it, then point it at the editor.
+  const tab = window.open('about:blank', '_blank');
+  button.disabled = true;
+  try {
+    const res = await api('/v1/takeframe/open', { method: 'POST', body: { video: job.id, open: false } });
+    const url = res && res.opened && safeUrl(res.opened);
+    if (!url) throw new ApiError(0, 'bad_link', 'Takeframe did not return a link.');
+    if (tab) { tab.opener = null; tab.location.href = url; } else window.open(url, '_blank', 'noopener');
+  } catch (e) {
+    if (tab) tab.close();
+    toast(e.message || 'Could not open Takeframe.', 'err');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/* ----------------------------------------------------------------- lightbox */
+const FOCUSABLE = 'a[href], button, input, textarea, select, video[controls], [tabindex="0"]';
+const focusables = (root) => Array.from(root.querySelectorAll(FOCUSABLE)).filter((n) => !n.disabled && (n.tabIndex >= 0 || n.matches('video[controls]')) && n.getClientRects().length > 0);
+
+function openLightbox(job0, opener) {
+  const job = latestJob(job0);
+  if (!job.video || !safeUrl(job.video)) return toast('This video is not available right now.', 'err');
+  if (lbCur) lbCur.close(true);
+  const prev = opener || document.activeElement;
+  let cur = job, rev = job.revision, flashT = 0;
+  const video = setSrc(el('video', { controls: true, playsinline: true, preload: 'metadata', 'aria-label': job.title || 'Video' }), job.video);
+  if (job.poster && safeUrl(job.poster)) video.setAttribute('poster', job.poster);
+  const flashEl = el('div', { class: 'lb-flash', role: 'status' });
+  const close = el('button', { class: 'btn', type: 'button', onclick: () => closeLb() }, 'Close');
+  const dl = el('a', { class: 'btn', href: safeUrl(job.video), download: (job.title || 'video') + '.mp4', target: '_blank', rel: 'noopener' }, icon('dl', 13), 'Download');
+  // Takeframe opens in a new tab with the cut and the song as separate tracks (only when this server has it).
+  const canEdit = Boolean(S.data && S.data.takeframe && S.data.takeframe.available);
+  const edit = canEdit ? el('button', { class: 'btn', type: 'button', onclick: () => editInTakeframe(cur, edit) }, 'Edit in Takeframe') : null;
+  const ed = hasTakes(job) ? sceneEditor(job, () => { closeLb(); S.wantRights = true; renderAll(); }) : null;
+  const box = el('div', { class: 'lb-box' + (ed ? ' ed' : '') },
+    el('div', { class: 'lb-stage' }, video, flashEl),
+    el('div', { class: 'lb-foot' }, el('strong', null, job.title || 'Untitled video'), ...(edit ? [edit] : []), dl, close),
+    ...(ed ? [ed.root] : []));
+  const lb = el('div', { class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': job.title || 'Video' }, box);
+
+  function flash() {
+    clearTimeout(flashT);
+    flashEl.textContent = ''; void flashEl.offsetWidth;   // restart the animation
+    flashEl.textContent = 'Updated';
+    flashT = setTimeout(() => { flashEl.textContent = ''; }, 2300);
+  }
+  /* A re-cut finished: swap the picture in place and keep the playhead. */
+  function swap(j) {
+    rev = j.revision;
+    const t = video.currentTime || 0, resume = !video.paused && !video.ended;
+    video.addEventListener('loadedmetadata', () => {
+      try { if (t > 0) video.currentTime = Math.min(t, Math.max(0, (video.duration || t) - .1)); } catch (_) { /* not seekable yet */ }
+      if (resume) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
+    }, { once: true });
+    setSrc(video, j.video);
+    if (j.poster && safeUrl(j.poster)) video.setAttribute('poster', j.poster);
+    dl.setAttribute('href', safeUrl(j.video));
+    flash();
+  }
+  function sync() {
+    cur = latestJob(cur);
+    if (cur.revision !== rev && cur.video && safeUrl(cur.video)) swap(cur);
+    if (ed) ed.sync(cur);
+  }
+  function closeLb(quiet) {
+    clearTimeout(flashT);
+    video.pause(); video.removeAttribute('src'); video.load();
+    lb.remove(); document.removeEventListener('keydown', onKey);
+    if (lbCur && lbCur.close === closeLb) lbCur = null;
+    if (!quiet && prev && prev.focus) prev.focus();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') return closeLb();
+    if (e.key !== 'Tab') return;
+    const f = focusables(lb);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement), last = f.length - 1;
+    if (i === -1 || (e.shiftKey && i === 0) || (!e.shiftKey && i === last)) { e.preventDefault(); f[e.shiftKey ? last : 0].focus(); }
+  }
+  lb.addEventListener('click', (e) => { if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', onKey);
+  document.body.append(lb);
+  lbCur = { close: closeLb, sync };
+  close.focus();
+}
+
+/* -------------------------------------------------------------- scene editor */
+const TAKE_WORD = { queued: 'queued', running: 'making', succeeded: 'ready', failed: 'failed' };
+const TAKE_DOT = { queued: 'amber', running: 'blue', succeeded: 'green', failed: 'red' };
+const hasTakes = (job) => Array.isArray(job.scenes) && job.scenes.some((s) => Array.isArray(s.takes));
+const urlBase = (u) => u.split('?')[0];
+
+/* Toast each take once when it finishes or fails; the first sight of a job stays quiet. */
+function trackTakes(job, quiet) {
+  (job.scenes || []).forEach((s, i) => (s.takes || []).forEach((t) => {
+    const k = job.id + ':' + i + ':' + t.take, prev = S.takeStatus.get(k);
+    if (!quiet && (prev === 'queued' || prev === 'running')) {
+      if (t.status === 'succeeded') toast('Scene ' + (i + 1) + ', take ' + t.take + ' is ready.', 'ok');
+      else if (t.status === 'failed') toast('Scene ' + (i + 1) + ', take ' + t.take + ' failed' + (t.error ? ': ' + t.error : '.') + (t.credits ? ' Your credits were refunded.' : ''), 'err');
+    }
+    S.takeStatus.set(k, t.status);
+  }));
+}
+
+/* Strip of scene tiles plus one panel (takes, change note, redo). Tiles and the form update in place so typing and focus survive polling. */
+function sceneEditor(job0, leave) {
+  let job = job0, sel = -1, panel = null;
+  const drafts = new Map(), sending = new Set(), selecting = new Map(), notes = new Map(), tiles = [];
+  const strip = el('ol', { class: 'sstrip', 'aria-label': 'Scenes' });
+  const state = el('span', { class: 'st', role: 'status' });
+  const host = el('div');
+  const root = el('section', { class: 'sed', 'aria-label': 'Scene editor' },
+    el('div', { class: 'sed-h' }, 'Scenes', el('span', null, 'Pick one to see its takes or redo it.'), state), strip, host);
+
+  function makeTile(i) {
+    const pic = el('div', { class: 'pic' });
+    const sb = el('span', { class: 'sb', hidden: true }, el('span', { class: 'spin', 'aria-hidden': 'true' }));
+    const mt = el('span', { class: 'mt' });
+    const btn = el('button', { class: 'stile', type: 'button', 'aria-pressed': 'false', onclick: () => pick(i) }, pic, el('span', { class: 'nm' }, 'Scene ' + (i + 1)), mt);
+    pic.append(sb);
+    return { li: el('li', null, btn), btn, pic, sb, mt, img: null, base: '' };
+  }
+  function syncTiles() {
+    const sc = job.scenes || [];
+    while (tiles.length < sc.length) { const t = makeTile(tiles.length); tiles.push(t); strip.append(t.li); }
+    while (tiles.length > sc.length) tiles.pop().li.remove();
+    sc.forEach((s, i) => {
+      const t = tiles[i], take = s.selectedTake != null ? s.selectedTake : 1;
+      t.mt.textContent = (s.seconds != null ? s.seconds + ' s · ' : '') + 'take ' + take + (s.spentCredits ? ' · ' + s.spentCredits + ' cr' : '');
+      t.mt.title = s.spentCredits ? 'This scene has cost ' + s.spentCredits + ' credits so far' : '';
+      t.sb.hidden = !s.busy;
+      t.btn.setAttribute('aria-pressed', String(i === sel));
+      t.btn.setAttribute('aria-label', 'Scene ' + (i + 1) + (s.seconds != null ? ', ' + s.seconds + ' seconds' : '') + ', take ' + take + (s.busy ? ', being redone' : ''));
+      const u = safeUrl(s.imageUrl);
+      if (u && urlBase(u) !== t.base) {
+        t.base = urlBase(u);
+        if (!t.img) { t.img = el('img', { alt: '', loading: 'lazy' }); t.pic.prepend(t.img); }
+        t.img.setAttribute('src', u);
+      }
+    });
+  }
+  function syncState() {
+    const sc = job.scenes || [];
+    const txt = sc.some((s) => s.busy) ? 'Making a new take…' : job.busy ? 'Putting the video back together…' : '';
+    if (state.dataset.t === txt) return;
+    state.dataset.t = txt;
+    state.replaceChildren(...(txt ? [el('span', { class: 'spin sm', 'aria-hidden': 'true' }), txt] : []));
+  }
+  function syncAll(j) {
+    if (j) job = j;
+    if (sel >= (job.scenes || []).length) { sel = -1; panel = null; host.replaceChildren(); }
+    syncTiles(); syncState();
+    if (panel) panel.sync();
+  }
+  function pick(i) {
+    if (sel === i) return closePanel(true);
+    sel = i; panel = makePanel(i);
+    host.replaceChildren(panel.root);
+    syncTiles(); panel.sync();
+    panel.root.focus();
+  }
+  function closePanel(focusTile) {
+    const i = sel;
+    sel = -1; panel = null; host.replaceChildren(); syncTiles();
+    if (focusTile && tiles[i]) tiles[i].btn.focus();
+  }
+
+  function takeItem(t, s, i) {
+    const n = i + 1, picking = selecting.get(i) === t.take;
+    const kids = [el('div', { class: 'take-h' },
+      el('strong', null, 'Take ' + t.take),
+      el('span', { class: 'schip' }, el('i', { class: 'dot ' + (TAKE_DOT[t.status] || '') }), TAKE_WORD[t.status] || String(t.status)),
+      t.lipSync ? el('span', { class: 'tag' }, 'sings') : null,
+      t.credits ? el('span', { class: 'muted', title: t.take === 1 ? 'Part of the approved quote' : t.status === 'failed' ? 'Refunded' : 'Redo' }, t.status === 'failed' ? t.credits + ' cr · refunded' : t.credits + ' cr' + (t.take === 1 ? ' · in quote' : '')) : null,
+      t.selected ? el('span', { class: 'cur-tag' }, 'In the video') : null)];
+    if (t.status === 'failed' && t.error) kids.push(el('p', { class: 'err-text' }, t.error));
+    if (t.change) kids.push(el('p', { class: 'take-note' }, 'Change: ' + t.change));
+    if (t.status === 'succeeded' && safeUrl(t.url)) kids.push(setSrc(el('video', { controls: true, playsinline: true, preload: 'none', 'aria-label': 'Scene ' + n + ', take ' + t.take }), t.url));
+    if (t.status === 'succeeded' && !t.selected) kids.push(el('button', { class: 'btn use', type: 'button', disabled: selecting.has(i), onclick: () => selectTake(i, t) }, picking ? 'Switching…' : 'Use this take'));
+    return el('li', { class: 'take' + (t.selected ? ' cur' : '') }, ...kids);
+  }
+
+  async function selectTake(i, t) {
+    if (selecting.has(i)) return;
+    const n = i + 1;
+    selecting.set(i, t.take); syncAll();
+    try {
+      const r = await api('/v1/slop/' + encodeURIComponent(job.id) + '/scenes/' + n + '/select', { method: 'POST', body: { take: t.take } });
+      if (r && r.job) mergeJob(r.job);
+      S.fastUntil = Date.now() + 30000;
+      toast('Scene ' + n + ' now uses take ' + t.take + '. The video updates when it is ready.', 'ok');
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, 'err');
+    } finally {
+      selecting.delete(i); syncAll(); refresh();
+    }
+  }
+
+  function makePanel(i) {
+    const n = i + 1;
+    const d = drafts.get(i) || { change: '', lip: null };
+    drafts.set(i, d);
+    const defLip = () => { const s = job.scenes[i], cur = s && (s.takes || []).find((t) => t.selected); return s && s.lipSync != null ? Boolean(s.lipSync) : Boolean(cur && cur.lipSync); };
+    const effLip = () => (d.lip != null ? d.lip : defLip());
+    const s0 = job.scenes[i] || {};
+    const takesEl = el('ul', { class: 'takes', 'aria-label': 'Takes of scene ' + n });
+    const count = el('span', { class: 'sp-count' }, d.change.length + '/400');
+    const ta = el('textarea', { id: 'sp-change', maxlength: '400', rows: '2', placeholder: 'e.g. same action, but at night with a handheld camera', 'aria-describedby': 'sp-hint' });
+    ta.value = d.change;
+    ta.addEventListener('input', () => { d.change = ta.value; count.textContent = ta.value.length + '/400'; });
+    const redoBtn = el('button', { class: 'btn primary', type: 'button', onclick: () => redo() });
+    const noteHost = el('div', { class: 'sp-notes' });
+    const form = el('div', { class: 'sp-form' },
+      el('label', { class: 'sp-l', for: 'sp-change' }, 'What should change?'),
+      ta,
+      el('div', { class: 'sp-row' }, el('p', { class: 'sp-hint', id: 'sp-hint' }, "Only this take changes; the scene's prompt stays as written."), count));
+    let lipBox = null;
+    if (job.song) {
+      lipBox = el('input', { type: 'checkbox', id: 'sp-sing', 'aria-describedby': 'sp-sing-hint' });
+      lipBox.checked = effLip();
+      lipBox.addEventListener('change', () => { d.lip = lipBox.checked; });
+      form.append(el('label', { class: 'check', for: 'sp-sing' }, lipBox, 'Sings'),
+        el('p', { class: 'sp-hint', id: 'sp-sing-hint' }, 'The person in the picture sings this part of the song; the change note is ignored when singing.'));
+    }
+    form.append(el('div', { class: 'sp-act' }, redoBtn), noteHost);
+    const root = el('section', { class: 'spanel', role: 'group', 'aria-labelledby': 'sp-h', tabindex: '-1' },
+      el('div', { class: 'sp-h' }, el('h3', { id: 'sp-h' }, 'Scene ' + n), el('button', { class: 'btn', type: 'button', onclick: () => closePanel(true) }, 'Close scene')),
+      // What is sung over this scene, so its prompt (or a change note) can act it out.
+      s0.line ? el('p', { class: 'sp-line' }, el('b', null, 'Sung here'), '“' + s0.line + '”') : null,
+      s0.prompt ? el('p', { class: 'sp-prompt', title: s0.prompt }, s0.prompt) : null,
+      el('div', null, el('div', { class: 'sp-sub' }, 'Takes'), takesEl),
+      form);
+
+    async function redo() {
+      const s = job.scenes[i];
+      if (!s || sending.has(i) || s.busy || !rightsOk() || typeof s.redoCredits !== 'number') return;
+      const credits = s.redoCredits, lip = Boolean(job.song) && effLip(), change = d.change.trim();
+      notes.delete(i); sending.add(i); syncAll();
+      try {
+        const body = { credits, lipSync: lip };
+        if (!lip && change) body.change = change;
+        const r = await api('/v1/slop/' + encodeURIComponent(job.id) + '/scenes/' + n + '/redo', { method: 'POST', body });
+        d.change = ''; ta.value = ''; count.textContent = '0/400';
+        if (r && r.job) mergeJob(r.job, r.balance);
+        S.fastUntil = Date.now() + 30000;
+        toast('Scene ' + n + " is being redone. The video updates when it's ready.", 'ok');
+      } catch (e) {
+        if (e.code === 'insufficient_credits') {
+          const x = e.details || {};
+          notes.set(i, { kind: 'short', balance: x.balance, needed: x.needed != null ? x.needed : credits });
+        } else if (e.code === 'quote_changed') {
+          const c = e.details && e.details.credits;
+          if (typeof c === 'number' && job.scenes[i]) job.scenes[i].redoCredits = c;
+          notes.set(i, { kind: 'info', text: typeof c === 'number' ? 'The price changed. This scene now costs ' + fmt(c) + ' credits. Press the button again to go ahead.' : 'The price changed. Check the new price and try again.' });
+        } else if (e.code === 'rights_required') {
+          onRightsRequired();
+        } else if (e.code === 'busy') {
+          toast('That scene already has a take on the way.');
+        } else if (e.status !== 401) {
+          notes.set(i, { kind: 'err', text: e.message });
+        }
+        refresh();
+      } finally {
+        sending.delete(i); syncAll();
+      }
+    }
+
+    let takesSig = '', noteSig = '';
+    function sync() {
+      const s = job.scenes[i];
+      if (!s) return;
+      const tsig = JSON.stringify([(s.takes || []).map((t) => [t.take, t.status, t.change, t.lipSync, t.selected, t.error]), selecting.get(i) || 0]);
+      if (tsig !== takesSig) {
+        takesSig = tsig;
+        const hadFocus = takesEl.contains(document.activeElement);
+        const list = (s.takes || []).slice().sort((a, b) => b.take - a.take);
+        takesEl.replaceChildren(...(list.length ? list.map((t) => takeItem(t, s, i)) : [el('li', { class: 'empty' }, 'No takes yet.')]));
+        if (hadFocus) root.focus({ preventScroll: true });
+      }
+      const c = S.data.credits, need = s.redoCredits, rOk = rightsOk();
+      const short = typeof need === 'number' && c.balance < need, working = s.busy || sending.has(i);
+      redoBtn.disabled = working || short || !rOk || typeof need !== 'number';
+      redoBtn.textContent = sending.has(i) ? 'Starting…' : s.busy ? 'Being redone…' : typeof need === 'number' ? 'Redo this scene · ' + fmt(need) + ' credits' : 'Redo this scene';
+      const n0 = notes.get(i), nsig = JSON.stringify([short, c.balance, need, c.canBuy, n0, rOk]);
+      if (nsig !== noteSig) {
+        noteSig = nsig;
+        const kids = [];
+        if (!rOk) kids.push(el('div', { class: 'note', role: 'status' }, RIGHTS_HINT + '.', el('button', { class: 'btn', type: 'button', onclick: leave }, 'Review it')));
+        if (short) kids.push(noteNode({ kind: 'short', balance: c.balance, needed: need }));
+        else if (n0) kids.push(n0.kind === 'info' ? el('div', { class: 'note', role: 'status' }, n0.text) : noteNode(n0));
+        noteHost.replaceChildren(...kids);
+      }
+    }
+    return { root, sync };
+  }
+
+  syncAll();
+  return { root, sync: syncAll };
+}
+
+/* ------------------------------------------------------------------ polling */
+function renderAll() {
+  if (!ui || !S.data) return;
+  renderTopbar(true);
+  renderNotices();
+  renderRights();
+  renderMaking(); renderCredits(); renderVideos(); renderFailed(); renderQuotes(); renderMedia();
+  syncQuotes();
+  updateSend();
+  if (lbCur) lbCur.sync();
+}
+function applyData(d) {
+  if (!d || !d.credits || !d.jobs) throw new ApiError(0, 'bad_response', 'The server sent something unexpected.');
+  if (!S.key) return;
+  const first = !S.loaded;
+  for (const j of d.jobs) {
+    const prev = S.prevStatus.get(j.id);
+    if (!first && prev && (prev === 'queued' || prev === 'running')) {
+      if (j.status === 'succeeded') toast('Your video is ready: ' + (j.title || 'Untitled video'), 'ok');
+      else if (j.status === 'failed') toast('A video failed: ' + (j.title || 'Untitled video') + (j.error ? '. ' + j.error : ''), 'err');
+    }
+    S.prevStatus.set(j.id, j.status);
+    trackTakes(j, first);
+  }
+  S.data = d; S.loaded = true;
+  renderAll();
+}
+function schedule() {
+  clearTimeout(S.timer);
+  if (!S.key) return;
+  const redoing = Boolean(S.data && S.data.jobs.some((j) => j.busy));   // a take or a re-cut is on the way: poll every 3 s
+  const busy = (S.data && S.data.jobs.some((j) => j.status === 'queued' || j.status === 'running')) || Date.now() < S.fastUntil;
+  S.timer = setTimeout(() => { if (document.hidden) schedule(); else refresh(); }, redoing ? 3000 : busy ? 4000 : 30000);
+}
+async function refresh() {
+  if (!S.key) return;
+  if (S.inflight) { S.again = true; return; }
+  S.inflight = true;
+  try {
+    applyData(await api('/v1/studio'));
+    S.pollFailed = false;
+  } catch (e) {
+    if (e.status !== 401 && !S.pollFailed) { S.pollFailed = true; toast(e.message, 'err'); }
+    if (!S.loaded && ui && e.status !== 401) for (const k of Object.keys(ui.body)) ui.body[k].replaceChildren(emptyP('Could not load. Retrying…'));
+  } finally {
+    S.inflight = false;
+    schedule();
+    if (S.again) { S.again = false; refresh(); }
+  }
+}
+
+/* --------------------------------------------------------------------- boot */
+function boot() {
+  startSky();
+  S.key = readKey();
+  const q = new URLSearchParams(location.search).get('credits');
+  if (q) {
+    history.replaceState(null, '', location.pathname);
+    if (S.key) {
+      if (q === 'success') { toast('Credit added. It can take a few seconds to appear.', 'ok'); S.fastUntil = Date.now() + 30000; }
+      else if (q === 'cancel') toast('Checkout cancelled. Nothing was charged.');
+    }
+  }
+  window.addEventListener('focus', () => { if (S.key && S.loaded) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.key && S.loaded) refresh(); });
+  if (S.key) enterApp(); else showSignIn();
+}
+if (window.cloud) boot(); else window.addEventListener('cloud-ready', boot, { once: true });
+})();
+</script>
+</body>
+</html>

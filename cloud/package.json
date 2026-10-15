@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --main-fields=module,main --outfile=dist/worker.js",
-    "build:web": "esbuild web/main.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --outfile=public/app.js",
+    "build:web": "rm -rf .build && mkdir -p .build/public/edit && cp web/studio/studio.html .build/public/index.html && cp web/edit.html .build/public/edit/index.html && esbuild web/main.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --outfile=.build/public/edit/app.js && esbuild web/studio/cloud.ts --bundle --minify --splitting --format=esm --target=es2022 --outdir=.build/public --entry-names=studio-cloud --chunk-names=assets/[name]-[hash] && mkdir -p public && rsync -a --delete .build/public/ public/",
     "dev": "npm run build:web && wrangler dev",
     "deploy": "npm run build:web && wrangler deploy",
     "test": "npm run build && node --test tests/*.test.ts",

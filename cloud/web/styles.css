@@ -10,7 +10,7 @@
   --text-2: rgba(255, 255, 255, 0.7);
   --text-3: rgba(255, 255, 255, 0.45);
   --accent: #1d8fff;
-  --accent-grad: linear-gradient(90deg, #00a3ee, #00a3ff 45%, #003780);
+  --accent-grad: linear-gradient(90deg, #1aa7f0, #0b8cff 45%, #0a3d8f);
   --clip-video: #3d4a1f;
   --clip-video-line: #7f9d3a;
   --clip-audio: #133f45;

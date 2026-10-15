@@ -34,13 +34,24 @@ export function storeKey(key: string | null) {
 
 export async function api<T = any>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
   const key = storedKey();
-  const response = await fetch(path, {
-    method,
-    headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-    body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+  } catch {
+    throw new ApiError(0, "network", "Could not reach slopacc. Check your connection.");
+  }
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // A gateway error page is not JSON; it still gets a readable error below.
+    if (response.ok) throw new ApiError(response.status, "bad_response", "The server sent something unexpected.");
+  }
   if (!response.ok) {
     const error = data?.error ?? {};
     throw new ApiError(response.status, error.code ?? "error", error.message ?? `request failed (${response.status})`, error.details);
@@ -53,8 +64,8 @@ export type PublicConfig = { signupsOpen: boolean; turnstileSiteKey: string | nu
 export type Media = { id: string; ref: string; kind: "image" | "audio" | "video"; name: string; source: string; url: string; createdAt: string };
 export type Style = { id: string; name: string; tagline: string; pace: string };
 export type Take = { take: number; status: "running" | "succeeded" | "failed"; error: string | null; clip: string | null };
-export type ReelScene = { prompt: string; seconds: number; cut?: number; line?: string; credits: number; take: Take | null };
-export type Reel = { id: string; title: string; status: string; credits: number; aspect: "9:16" | "16:9" | "1:1"; song: string | null; songStart: number | null; scenes: ReelScene[]; quoteExpiresAt: string | null; createdAt: string; video: string | null };
+export type ReelScene = { prompt: string; seconds: number; cut?: number; line?: string; image?: string; with?: string[]; singer?: string; lipSync?: boolean; credits: number; take: Take | null };
+export type Reel = { id: string; title: string; status: string; credits: number; aspect: "9:16" | "16:9" | "1:1"; song: string | null; songStart: number | null; bpm?: number | null; cast?: { name: string; image: string }[]; style?: { id: string; name: string } | null; finishedAt?: string | null; scenes: ReelScene[]; quoteExpiresAt: string | null; createdAt: string; video: string | null };
 export type Studio = {
   account: { id: string | null };
   credits: { balance: number; perSecond: number; multiplier: number; centsPerCredit: number };

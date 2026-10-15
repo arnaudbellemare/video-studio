@@ -45,7 +45,7 @@ test("a checkout charges the pack's price and remembers what it is worth", async
   const { key, session, form } = await checkout("creator");
   assert.deepEqual([form.get("mode"), form.get("line_items[0][price_data][unit_amount]"), form.get("line_items[0][price_data][currency]")], ["payment", "1500", "usd"]);
   assert.equal(form.get("client_reference_id"), (await w.call("GET", "/v1/studio", key)).body.account.id);
-  assert.match(form.get("success_url") ?? "", /\?purchase=\{CHECKOUT_SESSION_ID\}$/);
+  assert.match(form.get("success_url") ?? "", /\/\?credits=success$/, "back to the studio page, which shows the credit arriving");
   const listed = (await w.call("GET", "/v1/billing", key)).body;
   assert.deepEqual([listed.purchases[0].session_id, listed.purchases[0].credits, listed.purchases[0].status, listed.balance], [session, 1500, "pending", 0]);
   assert.equal((await w.call("POST", "/v1/billing/checkout", key, { pack: "free-money" })).status, 400);

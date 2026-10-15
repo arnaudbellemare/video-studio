@@ -1,17 +1,19 @@
 // Create: a picture (the character) and a song become a reel of singing scenes. The page plans the scenes,
 // gets the exact price, and after the person approves it, cuts each scene's slice of the song, starts the
 // scenes and asks about them until their clips are ready; each clip lands on the timeline as it arrives.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ApiError, type Media, type Reel, uploadFile } from "../api.ts";
 import { decodeSong, wavSlice } from "../audio.ts";
 import { type Aspect, formatTime, type Project } from "../project.ts";
 import { useAccount } from "./account.tsx";
 import { Coins, Note, Redo2, Sparkle, Upload } from "./icons.tsx";
 
-type Props = { project: Project; edit: (change: (p: Project) => Project) => void; openReel: (reel: Reel) => Promise<void>; onSignIn: () => void };
+type Props = { project: Project; edit: (change: (p: Project) => Project) => void; openReel: (reel: Reel, mode?: "open" | "update") => Promise<void>; onSignIn: () => void };
 
 const SHOTS = ["close-up on the face", "medium shot", "wide shot showing the whole place", "low angle, looking up", "slow push-in", "handheld tracking shot", "over-the-shoulder shot", "dramatic side light"];
 const POLL_MS = 5000;
+/** Reels being followed, for the whole page: switching panels must not start a second follower. */
+const watching = new Set<string>();
 
 export function CreatePanel({ project, edit, openReel, onSignIn }: Props) {
   const { studio, signedIn, refresh } = useAccount();
@@ -30,7 +32,6 @@ export function CreatePanel({ project, edit, openReel, onSignIn }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
-  const watching = useRef(new Set<string>());
 
   useEffect(() => { if (studio?.styles.length && !style) setStyle(studio.styles[0].id); }, [studio, style]);
 
@@ -42,19 +43,19 @@ export function CreatePanel({ project, edit, openReel, onSignIn }: Props) {
 
   /** Asks about a reel's running scenes until none is running, opening it on the timeline as clips land. */
   const watch = async (reelId: string) => {
-    if (watching.current.has(reelId)) return;
-    watching.current.add(reelId);
+    if (watching.has(reelId)) return;
+    watching.add(reelId);
     try {
       for (;;) {
         let reel = (await api<{ reel: Reel }>("GET", `/v1/reels/${reelId}`)).reel;
         const running = reel.scenes.map((s, i) => (s.take?.status === "running" ? i : -1)).filter((i) => i >= 0);
         for (const i of running) reel = (await api<{ reel: Reel }>("POST", `/v1/reels/${reelId}/scenes/${i + 1}/poll`)).reel;
-        await openReel(reel);
+        await openReel(reel, "update");
         if (!reel.scenes.some((s) => s.take?.status === "running")) break;
         await new Promise((r) => setTimeout(r, POLL_MS));
       }
     } finally {
-      watching.current.delete(reelId);
+      watching.delete(reelId);
       void refresh();
     }
   };
@@ -141,12 +142,16 @@ export function CreatePanel({ project, edit, openReel, onSignIn }: Props) {
     if (!quote || !picture) return;
     await api("POST", `/v1/reels/${quote.id}/approve`, { credits: quote.credits });
     await refresh();
-    edit((p) => ({ ...p, title: quote.title, aspect, reelId: quote.id, clips: [], captions: [] }));
-    // Each scene: its slice of the song (when it sings), then the start. Scenes run at the model in parallel.
-    for (let i = 0; i < scenes; i += 1) {
+    await openReel(quote, "open");
+    // Each scene exactly as priced: its slice of the song (when it sings), then the start. Scenes run at the
+    // model in parallel.
+    let at = quote.songStart ?? 0;
+    for (const [i, scene] of quote.scenes.entries()) {
       let audio: string | null = null;
-      if (sing && songBuffer) {
-        const slice = wavSlice(songBuffer, start + i * seconds, seconds);
+      const from = at;
+      at += scene.cut ?? scene.seconds;
+      if (scene.lipSync && songBuffer) {
+        const slice = wavSlice(songBuffer, from, scene.seconds);
         audio = (await uploadFile(slice, `scene-${i + 1}.wav`)).ref;
       }
       try {
@@ -227,7 +232,7 @@ export function CreatePanel({ project, edit, openReel, onSignIn }: Props) {
         const done = reel.scenes.filter((s) => s.take?.status === "succeeded").length;
         const failed = reel.scenes.filter((s) => s.take?.status === "failed").length;
         return (
-          <button key={reel.id} className={`reel${project.reelId === reel.id ? " on" : ""}`} onClick={() => void run("open", () => openReel(reel))}>
+          <button key={reel.id} className={`reel${project.reelId === reel.id ? " on" : ""}`} onClick={() => void run("open", () => openReel(reel, "open"))}>
             <strong>{reel.title}</strong>
             <span className="muted small">{done}/{reel.scenes.length} scenes{failed ? ` · ${failed} refunded` : ""} · {reel.status === "succeeded" ? "saved" : reel.status}</span>
             {reel.scenes.some((s) => s.take?.status === "running") ? <Redo2 size={14} /> : null}

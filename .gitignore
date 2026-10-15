@@ -10,5 +10,5 @@ cloud/dist/
 cloud/.wrangler/
 cloud/.dev.vars*
 cloud/.env*
-cloud/public/app.js
-cloud/public/app.css
+cloud/public/
+cloud/.build/

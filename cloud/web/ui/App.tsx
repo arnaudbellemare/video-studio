@@ -1,10 +1,10 @@
 // The editor: rail and side panel on the left, the canvas in the middle with Layers on the right, the
 // transport and the timeline below, and the account and export dialogs on top.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Reel, uploadFile } from "../api.ts";
 import { decodeSong } from "../audio.ts";
 import { exportReel } from "../export.ts";
-import { clipLength, formatTime, type Project, splitAt, totalLength } from "../project.ts";
+import { type Clip, clipLength, formatTime, newProject, type Project, splitAt, totalLength } from "../project.ts";
 import { uid, useProject } from "../state.ts";
 import { AccessDialog, Dialog, useAccount } from "./account.tsx";
 import { CreatePanel } from "./CreatePanel.tsx";
@@ -28,7 +28,7 @@ const initialMenu = (): Menu => {
 };
 
 export function App() {
-  const { project, edit, undo, redo, canUndo, canRedo } = useProject();
+  const { project, edit, undo, redo, replace, canUndo, canRedo } = useProject();
   const { studio, signedIn, refresh } = useAccount();
   const [menu, setMenu] = useState<Menu>(initialMenu);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -59,40 +59,62 @@ export function App() {
     if (purchase !== "cancelled") for (const ms of [2000, 6000, 15000]) setTimeout(() => void refresh(), ms);
   }, [refresh]);
 
-  /** Puts a generated reel on the timeline: its finished scenes in order, its song from the right point, and
-   * a caption per sung line. Clips already there keep their trims. */
-  const openReel = useCallback(async (reel: Reel) => {
-    const song = studio?.media.find((m) => m.ref === reel.song) ?? null;
+  /**
+   * A generated reel on the timeline. "open" builds the project fresh from the reel (its finished scenes in
+   * order, its song from the right point, a caption per sung line, fresh file links). "update" is for a reel
+   * that is still being made and already open: it only adds scenes that finished since, where they belong,
+   * refreshes file links, and leaves the person's edits (order, trims, splits, captions) alone; any other
+   * project is never touched.
+   */
+  const openReel = useCallback(async (reel: Reel, mode: "open" | "update" = "open") => {
+    const media = studio?.media ?? [];
+    const song = media.find((m) => m.ref === reel.song) ?? null;
     const songDuration = song ? await mediaDuration(song.url, "audio").catch(() => 0) : 0;
-    const scenes = await Promise.all(reel.scenes.map(async (scene, index) => {
+    const scenes = (await Promise.all(reel.scenes.map(async (scene, index) => {
       if (scene.take?.status !== "succeeded" || !scene.take.clip) return null;
       const duration = await mediaDuration(scene.take.clip, "video").catch(() => scene.seconds);
       return { index, scene, url: scene.take.clip, duration };
-    }));
-    edit((p) => {
-      const same = p.reelId === reel.id;
-      const keep = new Map(same ? p.clips.filter((c) => c.scene).map((c) => [c.scene?.index as number, c]) : []);
-      const clips = scenes.filter((s) => s !== null).map((s) => keep.get(s.index) ?? { id: uid(), name: `Scene ${s.index + 1}`, url: s.url, duration: s.duration, trimIn: 0, trimOut: Math.min(s.duration, s.scene.cut ?? s.scene.seconds), scene: { reelId: reel.id, index: s.index } });
-      const extra = same ? p.clips.filter((c) => !c.scene) : [];
+    }))).filter((s) => s !== null);
+    const clipOf = (s: (typeof scenes)[number]): Clip => ({ id: uid(), name: `Scene ${s.index + 1}`, url: s.url, duration: s.duration, trimIn: 0, trimOut: Math.min(s.duration, s.scene.cut ?? s.scene.seconds), scene: { reelId: reel.id, index: s.index } });
+    const freshSong = song ? { url: song.url, name: song.name, duration: songDuration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: 1.5 } : null;
+    if (mode === "open") {
       let at = 0;
-      const captions = same && p.captions.length ? p.captions : scenes.filter((s) => s !== null).flatMap((s) => {
+      const captions = scenes.flatMap((s) => {
         const length = Math.min(s.duration, s.scene.cut ?? s.scene.seconds);
         const start = at;
         at += length;
         return s.scene.line ? [{ id: uid(), start, end: start + length, text: s.scene.line }] : [];
       });
-      const next: Project = {
-        ...p,
-        title: reel.title,
-        aspect: reel.aspect,
-        reelId: reel.id,
-        clips: [...clips, ...extra],
-        captions,
-        song: same && p.song ? p.song : song ? { url: song.url, name: song.name, duration: songDuration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: 1.5 } : p.song,
-      };
+      replace({ ...newProject(), title: reel.title, aspect: reel.aspect, reelId: reel.id, clips: scenes.map(clipOf), captions, song: freshSong });
+      return;
+    }
+    edit((p) => {
+      if (p.reelId !== reel.id) return p;
+      const urls = new Map(scenes.map((s) => [s.index, s.url]));
+      let clips = p.clips.map((c) => (c.scene && urls.has(c.scene.index) && c.url !== urls.get(c.scene.index) ? { ...c, url: urls.get(c.scene.index) as string } : c));
+      const present = new Set(clips.map((c) => c.scene?.index).filter((i) => i !== undefined));
+      for (const s of scenes) {
+        if (present.has(s.index)) continue;
+        const after = clips.findIndex((c) => c.scene !== undefined && c.scene.index > s.index);
+        clips = after < 0 ? [...clips, clipOf(s)] : [...clips.slice(0, after), clipOf(s), ...clips.slice(after)];
+      }
+      const song = p.song && freshSong && p.song.name === freshSong.name && p.song.url !== freshSong.url ? { ...p.song, url: freshSong.url } : p.song ?? freshSong;
+      const next = { ...p, clips, song };
       return JSON.stringify(next) === JSON.stringify(p) ? p : next;
-    });
-  }, [studio, edit]);
+    }, true);
+  }, [studio, edit, replace]);
+
+  // ?reel=<id> (from the studio's "Edit in Takeframe"): open that reel once the account has loaded.
+  const askedReel = useRef(new URLSearchParams(location.search).get("reel"));
+  useEffect(() => {
+    const id = askedReel.current;
+    if (!id || !studio) return;
+    askedReel.current = null;
+    void api<{ reel: Reel }>("GET", `/v1/reels/${encodeURIComponent(id)}`).then((r) => openReel(r.reel, "open")).catch((e: Error) => setNotice(`Could not open that reel: ${e.message}`));
+    const url = new URL(location.href);
+    url.searchParams.delete("reel");
+    history.replaceState(null, "", url);
+  }, [studio, openReel]);
 
   // Keyboard: space plays, ⌘Z / ⇧⌘Z undo and redo, Delete removes the selected clip or caption.
   useEffect(() => {
