@@ -1,6 +1,7 @@
 // slopacc.com's Worker: the thin API behind the studio page. The page and its assets are static files; every
 // /v1 route lands here. Nothing here runs longer than a request: the browser drives the slow parts.
 import { acceptRights, authenticate, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
+import { billingReady, packList, purchases, startCheckout, stripeWebhook } from "./billing.ts";
 import { usage } from "./budget.ts";
 import { balance, grant } from "./credits.ts";
 import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
@@ -21,6 +22,7 @@ async function studio(env: Env, key: Key, origin: string) {
       multiplier,
       centsPerCredit: Number(env.CENTS_PER_CREDIT),
     },
+    billing: { available: billingReady(env), packs: packList(env) },
     generation: { available: Boolean(env.OPENROUTER_API_KEY), durations: [5, 6, 7, 8, 9, 10], aspects: ["9:16", "16:9", "1:1"], maxScenes: 12 },
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
@@ -58,6 +60,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (url.pathname === "/v1/auth/code") return json(202, await requestCode(env, body, ip, url.hostname));
     return json(201, await verifyCode(env, body));
   }
+  // Stripe calls this with a signed event; the signature is the authentication.
+  if (method === "POST" && url.pathname === "/v1/billing/webhook") return json(200, await stripeWebhook(env, request));
   // Signed links carry their own capability: no key, so the page's <video> and the video models can read them.
   if (method === "GET" && parts[1] === "files" && parts.length === 3) return serveFile(env, request, parts[2]);
   if (parts[1] === "admin" && !(await isOperator(env, request))) throw new HttpError(401, "unauthorized", "operator only");
@@ -80,6 +84,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/studio") return json(200, await studio(env, key, origin));
   if (method === "GET" && url.pathname === "/v1/rights") return json(200, await rightsStatement(env, key));
   if (method === "POST" && url.pathname === "/v1/rights") return json(200, await acceptRights(env, key, ((await readJson(request)) as { version?: unknown }).version));
+  if (method === "GET" && url.pathname === "/v1/billing") return json(200, await purchases(env, key));
+  if (method === "POST" && url.pathname === "/v1/billing/checkout") return json(201, await startCheckout(env, key, await readJson(request), origin));
   if (method === "GET" && url.pathname === "/v1/styles") return json(200, { styles: STYLES });
   if (method === "GET" && url.pathname === "/v1/media") return json(200, { media: await listMedia(env, key, origin) });
   if (method === "POST" && url.pathname === "/v1/media/uploads") { await requireRights(env, key); return json(201, await startUpload(env, key, await readJson(request))); }

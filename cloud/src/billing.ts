@@ -1,0 +1,149 @@
+// Credit packs through Stripe Checkout, over Stripe's HTTP API (no SDK). A checkout writes a pending purchase
+// row; Stripe's signed webhook pays it out once (the row's credits, never what the event says), and refunds or
+// disputes take the refunded share back. Every effect is idempotent, because Stripe delivers events at least
+// once, out of order and sometimes concurrently.
+import type { Key } from "./auth.ts";
+import { balance } from "./credits.ts";
+import { type Env, HttpError, now } from "./env.ts";
+
+/** Packs on sale, priced in US cents. One credit is CENTS_PER_CREDIT cents. */
+export const PACKS = [
+  { id: "starter", name: "Starter", cents: 500 },
+  { id: "creator", name: "Creator", cents: 1500 },
+  { id: "studio", name: "Studio", cents: 4000 },
+] as const;
+
+const SIGNATURE_TOLERANCE_SECONDS = 300;
+
+export const packCredits = (env: Env, cents: number) => Math.floor(cents / Number(env.CENTS_PER_CREDIT));
+export const billingReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+
+export function packList(env: Env) {
+  return PACKS.map((pack) => ({ id: pack.id, name: pack.name, priceCents: pack.cents, currency: "usd", credits: packCredits(env, pack.cents) }));
+}
+
+async function stripe(env: Env, method: "GET" | "POST", path: string, form?: Record<string, string>, idempotencyKey?: string): Promise<Record<string, any>> {
+  const response = await fetch(`${env.STRIPE_BASE}${path}`, {
+    method,
+    headers: {
+      authorization: `Basic ${btoa(`${env.STRIPE_SECRET_KEY}:`)}`,
+      ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}),
+      ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+    },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await response.json().catch(() => null)) as Record<string, any> | null;
+  if (!response.ok || !body) {
+    console.error(JSON.stringify({ message: "stripe call failed", path, status: response.status, error: body?.error?.message }));
+    throw new HttpError(502, "payment_error", "the payment page could not be opened; try again");
+  }
+  return body;
+}
+
+/** Opens a Stripe Checkout page for one pack and records the pending purchase it will pay out. */
+export async function startCheckout(env: Env, key: Key, input: unknown, origin: string) {
+  if (!billingReady(env)) throw new HttpError(503, "payments_unavailable", "buying credits is not open yet");
+  if (!key.accountId) throw new HttpError(403, "no_account", "this key has no credit account");
+  const pack = PACKS.find((p) => p.id === (input as { pack?: unknown })?.pack);
+  if (!pack) throw new HttpError(400, "invalid_pack", `choose one of: ${PACKS.map((p) => p.id).join(", ")}`);
+  const credits = packCredits(env, pack.cents);
+  const session = await stripe(env, "POST", "/v1/checkout/sessions", {
+    mode: "payment",
+    success_url: `${origin}/?purchase={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/?purchase=cancelled`,
+    client_reference_id: key.accountId,
+    "metadata[account]": key.accountId,
+    "metadata[pack]": pack.id,
+    "payment_intent_data[metadata][account]": key.accountId,
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": String(pack.cents),
+    "line_items[0][price_data][product_data][name]": `slopacc ${pack.name}: ${credits} credits`,
+  }, crypto.randomUUID());
+  if (typeof session.id !== "string" || typeof session.url !== "string") throw new HttpError(502, "payment_error", "the payment page could not be opened; try again");
+  await env.DB.prepare("INSERT INTO purchases (session_id, account_id, pack, credits, cents, currency, status, created_at) VALUES (?, ?, ?, ?, ?, 'usd', 'pending', ?)")
+    .bind(session.id, key.accountId, pack.id, credits, pack.cents, now()).run();
+  return { url: session.url, session: session.id };
+}
+
+const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Checks Stripe's `Stripe-Signature` (t=…,v1=…) over `t.body` with the endpoint secret, within 5 minutes. */
+export async function verifyStripeSignature(secret: string, header: string, body: string, nowSeconds = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  const fields = header.split(",").map((part) => part.trim().split("=") as [string, string]);
+  const t = Number(fields.find(([k]) => k === "t")?.[1]);
+  const signatures = fields.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!Number.isInteger(t) || !signatures.length || Math.abs(nowSeconds - t) > SIGNATURE_TOLERANCE_SECONDS) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const expected = new TextEncoder().encode(hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${body}`))));
+  return signatures.some((signature) => {
+    const given = new TextEncoder().encode(signature);
+    return given.byteLength === expected.byteLength && crypto.subtle.timingSafeEqual(given, expected);
+  });
+}
+
+/** Pays out a paid checkout once: the purchase turns paid and its credits land in one transaction. */
+async function payOut(env: Env, session: Record<string, any>): Promise<void> {
+  if (session.payment_status !== "paid") return;
+  await env.DB.batch([
+    env.DB.prepare("UPDATE purchases SET status = 'paid', payment_intent = ?, paid_at = ? WHERE session_id = ? AND status = 'pending'").bind(typeof session.payment_intent === "string" ? session.payment_intent : null, now(), session.id),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at)
+       SELECT account_id, credits, 'purchase', 'stripe:' || session_id, ? FROM purchases WHERE session_id = ? AND status = 'paid'`,
+    ).bind(now(), session.id),
+  ]);
+}
+
+/**
+ * Takes back the credits a refund or dispute covers: `refundedShare` (0 to 1) of the pack, minus what was
+ * already taken back. The clawback is one event per new total, so a replayed event changes nothing.
+ */
+async function clawBack(env: Env, paymentIntent: string, refundedShare: number, why: string): Promise<void> {
+  const purchase = await env.DB.prepare("SELECT session_id, account_id, credits FROM purchases WHERE payment_intent = ? AND status = 'paid'").bind(paymentIntent).first<{ session_id: string; account_id: string; credits: number }>();
+  if (!purchase) return;
+  const target = Math.min(purchase.credits, Math.ceil(purchase.credits * Math.min(1, Math.max(0, refundedShare))));
+  // What was already taken back is read from the ledger in the same statement, so events applied in any
+  // order (or at once) never take back more than the largest share refunded.
+  const prefix = `stripe:${purchase.session_id}:`;
+  const already = "COALESCE((SELECT -SUM(delta) FROM credit_events WHERE reason = 'clawback' AND substr(ref, 1, length(?5)) = ?5), 0)";
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at)
+       SELECT ?1, -(?2 - ${already}), 'clawback', ?3, ?4 WHERE ?2 > ${already}`,
+    ).bind(purchase.account_id, target, `${prefix}${why}:${target}`, now(), prefix),
+    env.DB.prepare(`UPDATE purchases SET clawed_credits = COALESCE((SELECT -SUM(delta) FROM credit_events WHERE reason = 'clawback' AND substr(ref, 1, length(?1)) = ?1), 0) WHERE session_id = ?2`).bind(prefix, purchase.session_id),
+  ]);
+}
+
+/** Stripe's webhook: verified, then each event applied idempotently. Unknown events are acknowledged. */
+export async function stripeWebhook(env: Env, request: Request): Promise<{ received: true }> {
+  if (!env.STRIPE_WEBHOOK_SECRET) throw new HttpError(503, "payments_unavailable", "payments are not set up");
+  const body = await request.text();
+  if (!(await verifyStripeSignature(env.STRIPE_WEBHOOK_SECRET, request.headers.get("stripe-signature") ?? "", body))) throw new HttpError(400, "bad_signature", "invalid Stripe signature");
+  const event = JSON.parse(body) as { id: string; type: string; data: { object: Record<string, any> } };
+  const object = event.data?.object ?? {};
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+      await payOut(env, object);
+      break;
+    case "charge.refunded":
+      if (typeof object.payment_intent === "string" && object.amount > 0) await clawBack(env, object.payment_intent, object.amount_refunded / object.amount, "refund");
+      break;
+    case "charge.dispute.created": {
+      // A dispute holds the whole payment: take back everything until it is settled.
+      const intent = typeof object.payment_intent === "string" ? object.payment_intent : typeof object.charge === "string" ? (await stripe(env, "GET", `/v1/charges/${encodeURIComponent(object.charge)}`)).payment_intent : null;
+      if (typeof intent === "string") await clawBack(env, intent, 1, "dispute");
+      break;
+    }
+  }
+  return { received: true };
+}
+
+/** What the account bought, newest first, and its balance. */
+export async function purchases(env: Env, key: Key) {
+  if (!key.accountId) return { purchases: [], balance: 0 };
+  const rows = (await env.DB.prepare("SELECT session_id, pack, credits, cents, currency, status, clawed_credits, created_at, paid_at FROM purchases WHERE account_id = ? ORDER BY created_at DESC LIMIT 50").bind(key.accountId).all()).results;
+  return { purchases: rows, balance: await balance(env, key.accountId) };
+}

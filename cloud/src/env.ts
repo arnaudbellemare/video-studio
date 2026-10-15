@@ -19,6 +19,10 @@ export type Env = {
   TURNSTILE_SECRET?: string;
   /** "true" lets strangers sign up; anything else keeps signup closed (pre-launch). */
   SIGNUPS_OPEN?: string;
+  /** Stripe secret key (test or live) and the webhook endpoint's signing secret; both set opens buying. */
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_BASE: string;
   PRICE_MULTIPLIER: string;
   CENTS_PER_CREDIT: string;
 };

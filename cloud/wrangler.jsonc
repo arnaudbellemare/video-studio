@@ -31,7 +31,8 @@
     "SIGNUPS_OPEN": "false",
     "PRICE_MULTIPLIER": "1.5",
     "CENTS_PER_CREDIT": "1",
-    "OPENROUTER_BASE": "https://openrouter.ai"
+    "OPENROUTER_BASE": "https://openrouter.ai",
+    "STRIPE_BASE": "https://api.stripe.com"
   },
   "observability": { "enabled": true }
 }
