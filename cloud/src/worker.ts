@@ -13,6 +13,7 @@ import { latestQa } from "./qa.ts";
 import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
 import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
+import { reconcile, reelSpend } from "./spend.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
   const model = await videoModel(env);
@@ -96,6 +97,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && parts[1] === "files" && parts.length === 3) return serveFile(env, request, parts[2]);
   if (parts[1] === "admin" && !(await isOperator(env, request))) throw new HttpError(401, "unauthorized", "operator only");
   if (method === "GET" && url.pathname === "/v1/admin/usage") return json(200, await usage(env));
+  if (method === "GET" && url.pathname === "/v1/admin/spend") return json(200, await reconcile(env));
+  if (method === "GET" && /^\/v1\/admin\/reels\/slp_[0-9a-z]{20}\/spend$/.test(url.pathname)) return json(200, await reelSpend(env, parts[3]));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
   // The operator signs an email in directly (the owner's own account while sign-in mail is not set up).
   if (method === "POST" && url.pathname === "/v1/admin/keys") return json(201, await issueKey(env, ((await readJson(request)) as { email?: unknown }).email));

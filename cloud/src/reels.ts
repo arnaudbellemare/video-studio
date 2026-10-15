@@ -12,6 +12,7 @@ import { sceneCredits } from "./pricing.ts";
 import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
 import { ladderAuto, rewordPrompt } from "./moderation.ts";
 import { latestQa, parseMeasurements, qaSummary, recordQa } from "./qa.ts";
+import { noteJob, recordCall, settleStatement } from "./spend.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
@@ -153,18 +154,24 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   const claim = await env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, start_json, created_at) VALUES (?, ?, 1, 'running', ?, ?, ?, ?, ?)")
     .bind(id, sceneIndex, model.id, prompt, shares[sceneIndex], JSON.stringify(start), now()).run();
   if (claim.meta.changes !== 1) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
+  // The paid call goes in the spend ledger before it is made.
+  const call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex] });
   let job: Awaited<ReturnType<typeof submitVideo>>;
   try {
     job = await submitVideo(env, body);
   } catch (error) {
     // The model refused or could not be reached: release the claim so the scene can be started again. A filter
     // refusal says which kind it was.
-    await env.DB.prepare("DELETE FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND job_id IS NULL").bind(id, sceneIndex).run();
     const kind = error instanceof HttpError ? classifyDecline(error.message) : "unknown";
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND job_id IS NULL").bind(id, sceneIndex),
+      settleStatement(env, { reelId: id, scene: sceneIndex, take: 1 }, isDecline(kind) ? "declined" : "failed", null),
+    ]);
     if (error instanceof HttpError && isDecline(kind)) throw new HttpError(error.status, error.code, error.message, { ...(error.details as object | undefined), declineKind: kind });
     throw error;
   }
   await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 1").bind(job.id, job.polling_url ?? null, id, sceneIndex).run();
+  await noteJob(env, call, job.id);
   return reelView(env, key, id, origin);
 }
 
@@ -197,6 +204,7 @@ async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex
 async function failTake(env: Env, reel: Pick<ReelRow, "id" | "account_id">, take: Pick<TakeRow, "scene" | "take" | "credits">, reason: string, kind: DeclineKind | null = null): Promise<void> {
   const statements = [env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, decline_kind = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ? AND status = 'running'").bind(reason.slice(0, 1000), kind, now(), reel.id, take.scene, take.take)];
   if (reel.account_id) statements.push(refundStatement(env, reel.account_id, take.credits, `${reel.id}:scene${take.scene + 1}`, { reelId: reel.id, scene: take.scene, take: take.take }));
+  statements.push(settleStatement(env, { reelId: reel.id, scene: take.scene, take: take.take }, kind ? "declined" : "failed", null));
   await env.DB.batch(statements);
 }
 
@@ -224,7 +232,10 @@ async function advanceTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "acco
         .bind(media, typeof job.usage?.cost === "number" ? job.usage.cost : null, now(), reel.id, take.scene, take.take).run();
       // Another poll got there first: its copy is the take's clip, this one goes.
       if (moved.meta.changes !== 1) await deleteMedia(env, media);
-      else if (take.take > 1) await logReword(env, reel.id, take, "succeeded");
+      else {
+        await settleStatement(env, { reelId: reel.id, scene: take.scene, take: take.take }, "succeeded", typeof job.usage?.cost === "number" ? job.usage.cost : null).run();
+        if (take.take > 1) await logReword(env, reel.id, take, "succeeded");
+      }
       return;
     }
     if (["failed", "cancelled", "expired"].includes(job.status)) {
@@ -290,8 +301,10 @@ async function rewordTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "accou
     const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution">) : await videoModel(env);
     const { prompt, body } = await sceneRequest(env, start.origin, plan, take.scene, images, audio, start.change ?? null, model, text);
     await env.DB.prepare("UPDATE takes SET prompt = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(prompt, reel.id, take.scene).run();
+    const call = await recordCall(env, { accountId: reel.account_id, reelId: reel.id, scene: take.scene, take: 2, model: model.id, sceneSpec: { ...scene, prompt: text }, credits: take.credits });
     const job = await submitVideo(env, body);
     await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(job.id, job.polling_url ?? null, reel.id, take.scene).run();
+    await noteJob(env, call, job.id);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const again = classifyDecline(message);

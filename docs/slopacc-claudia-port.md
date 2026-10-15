@@ -622,3 +622,11 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   studio's costs (`costs()`). `quote_reel` and `get_usage` are unchanged. Chat turns keep their own cost records
   (`chat_turns`); they are not duplicated into this ledger. Reconciling against the provider's key usage is on the
   Worker (where OpenRouter is billed), not the Node studio.
+- 2026-10-15 (M3, Worker) `cloud/src/spend.ts` and D1 `0008_spend.sql` (new table; applied to the local dev D1 only,
+  not remotely). Each video submit (take 1, a re-start after a refused submit, a reword's take 2) is recorded before
+  it is sent, at the current listing's price when the call runs on that model; it settles in the same batch as the
+  take's success or its fail-and-refund (0 for failures and refusals; OpenRouter's `usage.cost`, or null). Operator
+  only: `GET /v1/admin/reels/:id/spend` and `GET /v1/admin/spend` (the reconcile: the video ledger and the director's
+  chat costs beside `GET /api/v1/key` usage; that usage is all-time and counts anything billed to the key, so the gap
+  is a pointer, not an exact figure). The OpenRouter key is read from the Worker's env by code and sent only to
+  `OPENROUTER_BASE`; it is never logged or returned.
