@@ -696,3 +696,13 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   `d2w9rnfcy7mm78.cloudfront.net` (each redirect checked the same way), at most 15 MB, served as images, then checked
   by the media library's own sniffing. Are.na's terms forbid bulk harvesting, so imports are one channel, started by
   the person, capped. No embedding model was added; pictures are still described by image statistics.
+- 2026-10-15 (M7 follow-up, owner's decision) The worker program is built: `python/gpu_worker` (package
+  `slopacc-gpu-worker` 0.1.0, installed deliberately with pipx from the checkout; stdlib-only core, one extra per job).
+  Jobs and models chosen for commercial use (sources checked 2026-10-15): `whisper_words` openai-whisper (MIT code and
+  weights), `align_lyrics` stable-ts 2.19.1 pinned (MIT; repository archived), `depth` Depth Anything V2 Small
+  (Apache-2.0). `stems` is not offered: demucs's weight licence is unresolved and audio-separator's models state
+  none. The worker tells the studio which jobs it can run (`/v1/gpu/next?tasks=`); it takes inputs only from its own
+  studio's origin with a matching sha256, follows no redirects, requires https (http only for localhost), and keeps
+  its pairing in a 0600 file. The studio now offloads a song's lyric transcription (`whisper_words`) to the owner's
+  live worker, falling back to the local recogniser; a studio without a recogniser gets lyrics only from a worker.
+  Releases are not signed yet (no release pipeline or remote).

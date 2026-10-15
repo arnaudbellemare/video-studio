@@ -1,7 +1,7 @@
 // The studio's operations for one API key: templates, renders (queued, one at a
 // time), previews, usage, and signed download URLs. The HTTP API and the MCP
 // server both call this.
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -34,7 +34,8 @@ import { activity, balance as creditBalance, CreditError, creditsFromEnv, ensure
 import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { chatReworder } from "./moderation.ts";
-import { createPairCode, ensureGpu, GpuError, gpuOn, gpuStatus, revoke } from "./gpu.ts";
+import { createPairCode, ensureGpu, GpuError, gpuOn, gpuOrCpu, gpuStatus, revoke } from "./gpu.ts";
+import { setLyricsOffload } from "./lyrics.ts";
 import { addToPool, connectArena, disconnectArena, importArena, confirmedLook, confirmProfile, ensureTaste, nextPair, profile, recordTap, recordVerdict, TasteError } from "./taste.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
@@ -156,6 +157,7 @@ export class Studio {
     ensureRecastConsent(db);
     ensureTaste(db);
     ensureGpu(db);
+    setLyricsOffload((mediaId, songFile) => this.gpuLyrics(mediaId, songFile));
     this.credits = options.credits ?? creditsFromEnv();
     this.chatConfig = options.chat ?? chatFromEnv(options.publicUrl);
     const modelBase = options.modelLinkUrl ?? options.publicUrl;
@@ -1167,6 +1169,22 @@ export class Studio {
       if (error instanceof GpuError) throw new StudioError(error.status, error.code, error.message);
       throw error;
     }
+  }
+
+  /**
+   * A song's lyrics from the owner's GPU worker (whisper_words), when the GPU worker is on and one is live; null to
+   * let the CPU recogniser do it. The worker fetches the song from a signed, expiring link on this studio.
+   */
+  private async gpuLyrics(mediaId: string, songFile: string): Promise<{ text: string; start: number; end: number }[] | null> {
+    if (!gpuOn()) return null;
+    const owner = this.db.prepare("SELECT k.account_id, k.id FROM media m JOIN api_keys k ON k.id = m.key_id WHERE m.id = ?").get(mediaId) as { account_id: string | null; id: string } | undefined;
+    if (!owner) return null;
+    const sha256 = createHash("sha256").update(readFileSync(songFile)).digest("hex");
+    const timeoutMs = Number(process.env.STUDIO_GPU_TIMEOUT_MS ?? 600_000);
+    const done = await gpuOrCpu(this.db, this.options.dataDir, owner.account_id ?? `key:${owner.id}`, "whisper_words", [{ name: "song.wav", url: this.signedResource("media", mediaId), sha256 }], {},
+      async (folder) => (JSON.parse(readFileSync(path.join(folder, "words.json"), "utf8")) as { word: string; start: number; end: number }[]).map((w) => ({ text: w.word, start: w.start, end: w.end })),
+      async () => null, { timeoutMs });
+    return done.result;
   }
 
   gpuPairCode(key: ApiKey) {

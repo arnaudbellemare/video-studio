@@ -19,6 +19,8 @@ import { createKey } from "../server/keys.ts";
 import { probe } from "../pipeline/qa/probe.ts";
 import { measureLoudness } from "../pipeline/sound.ts";
 import { enqueue, gpuOrCpu } from "../server/gpu.ts";
+import { cachedLyrics, lyricsIdle } from "../server/lyrics.ts";
+import { statSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
 import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
@@ -1481,6 +1483,8 @@ test("gpu jobs: a worker claims only its owner's jobs, leases run out, outputs a
   const next = async (token: string) => ((await (await api(token, "POST", "/v1/gpu/next")).json()) as { job: { id: string; task: string; outputs: string[] } | null }).job;
   const id = enqueue(studio.db, a.accountId, "align_lyrics", [{ name: "song.wav", url: "https://example.test/x", sha256: "0".repeat(64) }], { language: "en" });
   assert.equal(await next(wb.token), null, "B's worker never sees A's jobs");
+  const onlyDepth = ((await (await api(wa.token, "POST", "/v1/gpu/next?tasks=depth")).json()) as { job: unknown }).job;
+  assert.equal(onlyDepth, null, "a worker gets only the tasks it says it can do");
   const job = await next(wa.token);
   assert.deepEqual([job?.id, job?.task, job?.outputs], [id, "align_lyrics", ["words.json"]]);
   assert.equal(await next(wa2.token), null, "a claimed job is not handed out twice");
@@ -1535,6 +1539,60 @@ test("gpu or cpu: the CPU does the work when no worker is live, or when the work
   await fetch(`${base}/v1/gpu/jobs/${job.id}/out/words.json`, { method: "PUT", headers: { authorization: `Bearer ${worker.token}`, "x-sha256": sha(words) }, body: new Uint8Array(words) });
   await api(worker.token, "POST", `/v1/gpu/jobs/${job.id}/done`, { ok: true });
   assert.deepEqual(await run, { via: "gpu", result: "gpu result from words.json" });
+}));
+
+const workerDir = path.join(import.meta.dirname, "..", "python", "gpu_worker");
+/** Runs python3 with the GPU worker package on its path; resolves with its exit code and output. */
+function python(args: string[], env: Record<string, string>): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("python3", args, { env: { ...process.env, PYTHONPATH: workerDir, ...env } });
+    let out = "";
+    child.stdout.on("data", (c) => { out += c; });
+    child.stderr.on("data", (c) => { out += c; });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, out }));
+  });
+}
+
+test("the GPU worker program's own tests pass", async () => {
+  const { code, out } = await python(["-m", "unittest", "discover", "-s", path.join(workerDir, "tests"), "-t", workerDir], {});
+  assert.equal(code, 0, out);
+  assert.match(out, /Ran [1-9]\d* tests/, "it ran some tests");
+});
+
+test("the GPU worker program pairs with its code, takes a song's lyrics job, and the studio keeps the words", () => withGpu(async () => {
+  process.env.STUDIO_GPU_TIMEOUT_MS = "30000";
+  const home = await mkdtemp(path.join(os.tmpdir(), "gpu-worker-home-"));
+  try {
+    const { key } = await newAccount();
+    const { code } = (await (await api(key, "POST", "/v1/gpu/pair-codes")).json()) as { code: string };
+    const paired = await python(["-m", "slopacc_gpu_worker", "pair", "--studio", base, "--code", code, "--name", "test box"], { SLOPACC_GPU_WORKER_HOME: home });
+    assert.equal(paired.code, 0, paired.out);
+    assert.equal(statSync(path.join(home, "config.json")).mode & 0o777, 0o600, "the pairing is readable only by its owner");
+    assert.equal((await python(["-m", "slopacc_gpu_worker", "pair", "--studio", base, "--code", code], { SLOPACC_GPU_WORKER_HOME: home })).code, 1, "the code was single use");
+
+    // The song arrives; its lyrics go to the worker (whisper itself stands in as a handler given through run_once).
+    const song = await upload(key, path.join(fixtures, "beat.wav"));
+    const worker = await python(["-c", [
+      "import json, sys",
+      "from slopacc_gpu_worker import config",
+      "from slopacc_gpu_worker.client import Studio",
+      "from slopacc_gpu_worker.worker import run_once",
+      "saved = config.load()",
+      "def whisper(inputs, params):",
+      "    assert open(inputs['song.wav'], 'rb').read(4) == b'RIFF'",
+      "    return {'words.json': json.dumps([{'word': 'hey', 'start': 0.5, 'end': 0.9}]).encode()}",
+      "result = run_once(Studio(saved['studio'], saved['token']), {'whisper_words': whisper}, wait=20)",
+      "print('RESULT', result)",
+      "sys.exit(0 if result else 1)",
+    ].join("\n")], { SLOPACC_GPU_WORKER_HOME: home });
+    assert.equal(worker.code, 0, worker.out);
+    await lyricsIdle();
+    assert.deepEqual(cachedLyrics(dataDir, song.ref.slice(6)), [{ text: "hey", start: 0.5, end: 0.9 }], "the worker's words are the song's lyrics");
+  } finally {
+    delete process.env.STUDIO_GPU_TIMEOUT_MS;
+    await rm(home, { recursive: true, force: true });
+  }
 }));
 
 test("the studio serves no script or archive to run: no route hands out .sh, .ps1 or .zip", async () => {

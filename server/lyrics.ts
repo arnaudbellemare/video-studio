@@ -7,6 +7,11 @@ import { type LyricWord, transcribe } from "../pipeline/lyrics.ts";
 import { settings } from "../pipeline/env.ts";
 
 const running = new Map<string, Promise<LyricWord[] | null>>();
+/** Set by the studio when a GPU worker may do the transcription first (null: not now, use the CPU). */
+let offload: ((mediaId: string, songFile: string) => Promise<LyricWord[] | null>) | null = null;
+export function setLyricsOffload(fn: typeof offload) {
+  offload = fn;
+}
 let queue: Promise<unknown> = Promise.resolve();
 
 const cacheFile = (dataDir: string, mediaId: string) => path.join(dataDir, "lyrics", `${mediaId}.json`);
@@ -21,11 +26,11 @@ export function cachedLyrics(dataDir: string, mediaId: string): LyricWord[] | nu
 export function lyricsFor(dataDir: string, mediaId: string, songFile: string): Promise<LyricWord[] | null> {
   const cached = cachedLyrics(dataDir, mediaId);
   if (cached) return Promise.resolve(cached);
-  if (!settings().asrBin) return Promise.resolve(null);
+  if (!settings().asrBin && !offload) return Promise.resolve(null);
   const pending = running.get(mediaId);
   if (pending) return pending;
   const job = queue.then(async () => {
-    const words = await transcribe(songFile).catch(() => null);
+    const words = (await offload?.(mediaId, songFile).catch(() => null)) ?? (await transcribe(songFile).catch(() => null));
     if (words) {
       mkdirSync(path.dirname(cacheFile(dataDir, mediaId)), { recursive: true });
       writeFileSync(cacheFile(dataDir, mediaId), JSON.stringify(words));

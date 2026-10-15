@@ -10,7 +10,7 @@ import { buildMcpServer, type Backend } from "./mcp.ts";
 import { boardPage } from "./board.ts";
 import { listMedia } from "./library.ts";
 import { tastePage } from "./taste-page.ts";
-import { authWorker, finishJob, GpuError, hello, nextJob, putOutput, rotate } from "./gpu.ts";
+import { authWorker, finishJob, GpuError, hello, nextJob, putOutput, rotate, workerTasks } from "./gpu.ts";
 import { GPU_LIMITS } from "../pipeline/gpu/protocol.ts";
 import { FILES, type FileKind, REEL, Studio, StudioError } from "./service.ts";
 
@@ -311,7 +311,7 @@ export function createHandler(studio: Studio) {
         if (method === "POST" && parts[2] === "hello" && parts.length === 3) return send(res, 201, await asStudio(async () => hello(studio.db, await readJson(req), clientIp(req))));
         const worker = studio.gpu(() => authWorker(studio.db, bearer(req)));
         if (!worker) throw new StudioError(401, "unauthorized", "missing or invalid GPU worker token");
-        if (method === "POST" && parts[2] === "next" && parts.length === 3) return send(res, 200, { job: await asStudio(() => nextJob(studio.db, worker, Number(url.searchParams.get("wait") ?? 0))) });
+        if (method === "POST" && parts[2] === "next" && parts.length === 3) return send(res, 200, { job: await asStudio(() => nextJob(studio.db, worker, Number(url.searchParams.get("wait") ?? 0), workerTasks(url.searchParams.get("tasks")))) });
         if (method === "POST" && parts[2] === "rotate" && parts.length === 3) return send(res, 200, await asStudio(() => rotate(studio.db, worker)));
         if (method === "PUT" && parts[2] === "jobs" && parts[4] === "out" && parts.length === 6) {
           const bytes = await readRaw(req, GPU_LIMITS.outputBytes);

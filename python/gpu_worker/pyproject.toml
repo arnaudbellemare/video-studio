@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slopacc-gpu-worker"
+version = "0.1.0"
+description = "Runs your slop/acc studio's heavy jobs (lyric timings, depth maps) on your own GPU machine."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# The worker itself needs nothing beyond Python. Each job's library is an extra you choose to install;
+# a job whose library is missing is simply not offered to the studio.
+dependencies = []
+
+[project.optional-dependencies]
+# openai-whisper: code and model weights MIT.
+whisper = ["openai-whisper==20250625"]
+# stable-ts (MIT; uses Whisper's MIT weights). Its repository is archived, so the version is pinned.
+align = ["stable-ts==2.19.1"]
+# Depth Anything V2 Small (code and weights Apache-2.0). The Base and Large weights are non-commercial: never used.
+depth = ["transformers>=4.45", "torch", "pillow"]
+all = ["slopacc-gpu-worker[whisper,align,depth]"]
+
+[project.scripts]
+slopacc-gpu-worker = "slopacc_gpu_worker.__main__:main"
+
+[tool.setuptools]
+packages = ["slopacc_gpu_worker"]

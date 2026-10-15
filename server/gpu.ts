@@ -116,10 +116,11 @@ function requeueExpired(db: Db, owner: string) {
   db.prepare("UPDATE gpu_jobs SET state = 'queued', claimed_by = NULL, lease_until = NULL WHERE owner = ? AND state IN ('claimed', 'running') AND lease_until < ?").run(owner, now());
 }
 
-function claim(db: Db, worker: Worker): GpuJob | null {
+function claim(db: Db, worker: Worker, tasks: readonly GpuTask[]): GpuJob | null {
   requeueExpired(db, worker.owner);
+  if (!tasks.length) return null;
   const lease = new Date(Date.now() + GPU_LIMITS.leaseSeconds * 1000).toISOString();
-  const next = db.prepare("SELECT id FROM gpu_jobs WHERE owner = ? AND state = 'queued' ORDER BY created_at, id LIMIT 1").get(worker.owner) as { id: string } | undefined;
+  const next = db.prepare(`SELECT id FROM gpu_jobs WHERE owner = ? AND state = 'queued' AND task IN (${tasks.map(() => "?").join(", ")}) ORDER BY created_at, id LIMIT 1`).get(worker.owner, ...tasks) as { id: string } | undefined;
   if (!next) return null;
   const taken = db.prepare("UPDATE gpu_jobs SET state = 'claimed', claimed_by = ?, lease_until = ? WHERE id = ? AND state = 'queued'").run(worker.id, lease, next.id);
   if (Number(taken.changes) !== 1) return null;
@@ -127,11 +128,17 @@ function claim(db: Db, worker: Worker): GpuJob | null {
   return { id: row.id, task: row.task as GpuTask, inputs: JSON.parse(row.inputs_json), params: JSON.parse(row.params_json), outputs: GPU_OUTPUTS[row.task as GpuTask], leaseUntil: lease };
 }
 
-/** The worker's next job of its own owner, waiting up to `waitSeconds` (at most the long poll) for one. */
-export async function nextJob(db: Db, worker: Worker, waitSeconds = 0): Promise<GpuJob | null> {
+/** The tasks a worker says it can do (`tasks=depth,whisper_words`); every task when it says nothing. */
+export function workerTasks(value: string | null): GpuTask[] {
+  if (value === null) return [...GPU_TASKS];
+  return value.split(",").map((t) => t.trim()).filter((t): t is GpuTask => (GPU_TASKS as readonly string[]).includes(t));
+}
+
+/** The worker's next job of its own owner among the tasks it can do, waiting up to `waitSeconds` (at most the long poll). */
+export async function nextJob(db: Db, worker: Worker, waitSeconds = 0, tasks: readonly GpuTask[] = GPU_TASKS): Promise<GpuJob | null> {
   const until = Date.now() + Math.min(Math.max(0, waitSeconds), GPU_LIMITS.longPollSeconds) * 1000;
   for (;;) {
-    const job = claim(db, worker);
+    const job = claim(db, worker, tasks);
     if (job || Date.now() >= until) return job;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
