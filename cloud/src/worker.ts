@@ -1,11 +1,12 @@
 // slopacc.com's Worker: the thin API behind the studio page. The page and its assets are static files; every
 // /v1 route lands here. Nothing here runs longer than a request: the browser drives the slow parts.
 import { acceptRights, authenticate, type Key, requireRights, rightsStatement, signup } from "./auth.ts";
+import { usage } from "./budget.ts";
 import { balance, grant } from "./credits.ts";
 import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
-import { completeUpload, listMedia, serveFile, startUpload, uploadPart } from "./media.ts";
+import { completeUpload, listMedia, removeStaleUploads, serveFile, startUpload, uploadPart } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
-import { approve, finish, listReels, pollScene, quote, reelView, startScene } from "./reels.ts";
+import { approve, finish, listReels, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
 import { STYLES } from "./styles.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
@@ -28,6 +29,21 @@ async function studio(env: Env, key: Key, origin: string) {
   };
 }
 
+/** Whether the request carries the operator key (compared in constant time, through digests). */
+async function isOperator(env: Env, request: Request): Promise<boolean> {
+  if (!env.OPERATOR_KEY) return false;
+  const digest = async (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  const [given, expected] = await Promise.all([digest(request.headers.get("authorization") ?? ""), digest(`Bearer ${env.OPERATOR_KEY}`)]);
+  return crypto.subtle.timingSafeEqual(given, expected);
+}
+
+/** Every few minutes: finish or refund takes nobody is polling, refund abandoned reels, drop stale uploads. */
+export async function sweep(env: Env) {
+  const reels = await sweepReels(env);
+  const uploads = await removeStaleUploads(env);
+  return { ...reels, staleUploads: uploads };
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const origin = url.origin;
@@ -42,8 +58,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   // Signed links carry their own capability: no key, so the page's <video> and the video models can read them.
   if (method === "GET" && parts[1] === "files" && parts.length === 3) return serveFile(env, request, parts[2]);
+  if (parts[1] === "admin" && !(await isOperator(env, request))) throw new HttpError(401, "unauthorized", "operator only");
+  if (method === "GET" && url.pathname === "/v1/admin/usage") return json(200, await usage(env));
+  if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
-    if (!env.OPERATOR_KEY || request.headers.get("authorization") !== `Bearer ${env.OPERATOR_KEY}`) throw new HttpError(401, "unauthorized", "operator only");
     const body = (await readJson(request)) as { email?: unknown; credits?: unknown; ref?: unknown };
     const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(String(body.email ?? "").toLowerCase()).first<{ id: string }>();
     if (!account) throw new HttpError(404, "not_found", "no account with that email");
@@ -87,5 +105,11 @@ export default {
       console.error(error);
       return errorResponse(new HttpError(500, "internal", "something went wrong"));
     }
+  },
+  async scheduled(_controller, env, ctx): Promise<void> {
+    ctx.waitUntil(sweep(env).then(
+      (done) => console.log(JSON.stringify({ message: "sweep", ...done })),
+      (error) => console.error(JSON.stringify({ message: "sweep failed", error: String(error) })),
+    ));
   },
 } satisfies ExportedHandler<Env>;

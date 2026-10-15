@@ -4,14 +4,21 @@
 import { z } from "zod";
 import { castPrompt, MAX_SCENE_REFERENCES, MAX_SCENES, type SceneContext, type SlopPlan, type SlopScene } from "../../server/prompt.ts";
 import { type Key, requireRights } from "./auth.ts";
-import { balance, creditsForUsd, refund, spendStatement } from "./credits.ts";
+import { balance, creditsForUsd, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
-import { fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
+import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { styleById } from "./styles.ts";
 
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
 const QUOTE_MINUTES = 30;
+const QUOTES_PER_DAY = 100;
+/** A take still running this long after it started is given up and refunded (Hailuo takes minutes). */
+const TAKE_MAX_MINUTES = 45;
+/** A claimed scene whose job id never got recorded (the submit failed mid-way) is given up after this. */
+const CLAIM_MINUTES = 10;
+/** Scenes of an approved reel not started this long after approval are refunded and closed. */
+const ABANDONED_HOURS = 24;
 const ref = z.string().regex(MEDIA_REF, "must be a media:med_… reference");
 const castName = z.string().trim().min(1).max(40).regex(/^[\p{L}\p{N}][\p{L}\p{N} '’._-]*$/u, "names are letters, numbers, spaces and ' . _ -");
 
@@ -35,7 +42,7 @@ const planSchema = z.object({
   style: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
 }).strict();
 
-type ReelRow = { id: string; key_id: string; account_id: string | null; title: string; plan_json: string; credits: number; scene_credits_json: string; status: string; video_media: string | null; quote_expires_at: string; created_at: string; approved_at: string | null; finished_at: string | null };
+type ReelRow = { id: string; key_id: string; account_id: string | null; title: string; plan_json: string; model_json: string | null; credits: number; scene_credits_json: string; status: string; video_media: string | null; quote_expires_at: string; created_at: string; approved_at: string | null; finished_at: string | null };
 type TakeRow = { reel_id: string; scene: number; take: number; status: string; model: string; job_id: string | null; poll_url: string | null; prompt: string; clip_media: string | null; credits: number; cost_usd: number | null; error: string | null; created_at: string; finished_at: string | null };
 
 /** One scene's price: the model's per-second rate (with a cast, the reference rate and its per-picture fee) times the multiplier. */
@@ -77,8 +84,11 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string) 
   const prices = plan.scenes.map((scene) => sceneCredits(env, scene, model));
   const id = newId("slp", 20);
   const at = new Date();
-  await env.DB.prepare("INSERT INTO reels (id, key_id, account_id, title, plan_json, credits, scene_credits_json, status, quote_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?)")
-    .bind(id, key.id, key.accountId, plan.title, JSON.stringify(plan), prices.reduce((a, b) => a + b, 0), JSON.stringify(prices), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString()).run();
+  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE key_id = ? AND created_at > ?").bind(key.id, new Date(at.getTime() - 86_400_000).toISOString()).first<{ n: number }>();
+  if ((today?.n ?? 0) >= QUOTES_PER_DAY) throw new HttpError(429, "too_many_quotes", `at most ${QUOTES_PER_DAY} quotes a day`);
+  // The quote keeps the model it was priced with: an approved reel always runs on what was approved.
+  await env.DB.prepare("INSERT INTO reels (id, key_id, account_id, title, plan_json, model_json, credits, scene_credits_json, status, quote_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?)")
+    .bind(id, key.id, key.accountId, plan.title, JSON.stringify(plan), JSON.stringify({ id: model.id, resolution: model.resolution }), prices.reduce((a, b) => a + b, 0), JSON.stringify(prices), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString()).run();
   return reelView(env, key, id, origin);
 }
 
@@ -127,7 +137,6 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   if (!scene) throw new HttpError(404, "not_found", `reel ${id} has no scene ${sceneIndex + 1}`);
   const parsed = startSchema.safeParse(input);
   if (!parsed.success) throw new HttpError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-  if (await env.DB.prepare("SELECT 1 FROM takes WHERE reel_id = ? AND scene = ?").bind(id, sceneIndex).first()) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
   const cast = scene.with ?? [];
   const expected = cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
   if (parsed.data.images.length !== expected) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} takes ${expected} picture(s): ${cast.length ? "its cast in order, then its own picture" : "its picture"}`);
@@ -137,7 +146,7 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   if (audio && audio.ext !== "wav") throw new HttpError(400, "invalid_request", "the scene's audio must be a WAV slice");
   if (audio && !cast.length) throw new HttpError(400, "invalid_request", "only a scene with a cast hears its song slice");
   if (scene.lipSync && !audio) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} sings: send its song slice`);
-  const model = await videoModel(env);
+  const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution">) : await videoModel(env);
   const look = styleById(plan.style)?.look ?? null;
   const links = await Promise.all(images.map((image) => fileLink(env, origin, image)));
   let prompt: string;
@@ -155,33 +164,109 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
     body = { model: model.id, resolution: model.resolution, generate_audio: false, prompt, duration: scene.seconds, aspect_ratio: plan.aspect, frame_images: [{ type: "image_url", image_url: { url: links[0] }, frame_type: "first_frame" }] };
   }
   const shares = JSON.parse(row.scene_credits_json) as number[];
-  const job = await submitVideo(env, body);
-  await env.DB.prepare("INSERT INTO takes (reel_id, scene, take, status, model, job_id, poll_url, prompt, credits, created_at) VALUES (?, ?, 1, 'running', ?, ?, ?, ?, ?, ?)")
-    .bind(id, sceneIndex, model.id, job.id, job.polling_url ?? null, prompt, shares[sceneIndex], now()).run();
+  // Claim the scene before paying the model: of any number of concurrent starts, exactly one inserts its take
+  // and goes on to submit; the others stop here.
+  const claim = await env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, created_at) VALUES (?, ?, 1, 'running', ?, ?, ?, ?)")
+    .bind(id, sceneIndex, model.id, prompt, shares[sceneIndex], now()).run();
+  if (claim.meta.changes !== 1) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
+  let job: Awaited<ReturnType<typeof submitVideo>>;
+  try {
+    job = await submitVideo(env, body);
+  } catch (error) {
+    // The model refused or could not be reached: release the claim so the scene can be started again.
+    await env.DB.prepare("DELETE FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND job_id IS NULL").bind(id, sceneIndex).run();
+    throw error;
+  }
+  await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 1").bind(job.id, job.polling_url ?? null, id, sceneIndex).run();
   return reelView(env, key, id, origin);
 }
 
+/** Fails a running take and refunds its scene, in one transaction (the refund only lands if the take failed). */
+async function failTake(env: Env, reel: Pick<ReelRow, "id" | "account_id">, take: Pick<TakeRow, "scene" | "take" | "credits">, reason: string): Promise<void> {
+  const statements = [env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ? AND status = 'running'").bind(reason.slice(0, 1000), now(), reel.id, take.scene, take.take)];
+  if (reel.account_id) statements.push(refundStatement(env, reel.account_id, take.credits, `${reel.id}:scene${take.scene + 1}`, { reelId: reel.id, scene: take.scene, take: take.take }));
+  await env.DB.batch(statements);
+}
+
+const ageMinutes = (iso: string) => (Date.now() - Date.parse(iso)) / 60_000;
+
 /**
- * Asks the model about a scene's running take. When it is done, its clip is copied into R2; when it failed,
- * the scene's share of the approval is refunded.
+ * Moves a running take on: copies a finished clip into R2, or fails and refunds a take the model failed, one
+ * that never got its job id, or one running past TAKE_MAX_MINUTES. Used by the browser's poll and by the
+ * scheduled sweep, so a closed tab never strands a clip or a credit. Safe to run concurrently: only the call
+ * that moves the take out of 'running' keeps its clip.
  */
+async function advanceTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "account_id" | "title">, take: TakeRow): Promise<void> {
+  if (take.status !== "running") return;
+  if (!take.job_id) {
+    if (ageMinutes(take.created_at) > CLAIM_MINUTES) await failTake(env, reel, take, "the video job could not be started");
+    return;
+  }
+  try {
+    const job = await checkVideo(env, { id: take.job_id, poll_url: take.poll_url });
+    if (job.status === "completed") {
+      const clip = await downloadVideo(env, job);
+      const declared = Number(clip.headers.get("content-length") ?? 0);
+      const media = await storeMedia(env, reel.key_id, clip.body as ReadableStream, "mp4", "video", `${reel.title.slice(0, 80)} · scene ${take.scene + 1}.mp4`, "take", declared);
+      const moved = await env.DB.prepare("UPDATE takes SET status = 'succeeded', clip_media = ?, cost_usd = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ? AND status = 'running'")
+        .bind(media, typeof job.usage?.cost === "number" ? job.usage.cost : null, now(), reel.id, take.scene, take.take).run();
+      // Another poll got there first: its copy is the take's clip, this one goes.
+      if (moved.meta.changes !== 1) await deleteMedia(env, media);
+      return;
+    }
+    if (["failed", "cancelled", "expired"].includes(job.status)) {
+      await failTake(env, reel, take, job.error || `the video job ${job.status}`);
+      return;
+    }
+  } catch (error) {
+    if (ageMinutes(take.created_at) <= TAKE_MAX_MINUTES) throw error;
+  }
+  if (ageMinutes(take.created_at) > TAKE_MAX_MINUTES) await failTake(env, reel, take, `the video job did not finish within ${TAKE_MAX_MINUTES} minutes`);
+}
+
+/** The browser asks about a scene's running take (see advanceTake). */
 export async function pollScene(env: Env, key: Key, id: string, sceneIndex: number, origin: string) {
   const row = await reelRow(env, key, id);
   const take = await env.DB.prepare("SELECT * FROM takes WHERE reel_id = ? AND scene = ? ORDER BY take DESC LIMIT 1").bind(id, sceneIndex).first<TakeRow>();
   if (!take) throw new HttpError(404, "not_found", `scene ${sceneIndex + 1} has not started`);
-  if (take.status === "running" && take.job_id) {
-    const job = await checkVideo(env, { id: take.job_id, poll_url: take.poll_url });
-    if (job.status === "completed") {
-      const clip = await downloadVideo(env, job);
-      const media = await storeMedia(env, row.key_id, clip.body as ReadableStream, "mp4", "video", `${row.title.slice(0, 80)} · scene ${sceneIndex + 1}.mp4`, "take");
-      await env.DB.prepare("UPDATE takes SET status = 'succeeded', clip_media = ?, cost_usd = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ?")
-        .bind(media, typeof job.usage?.cost === "number" ? job.usage.cost : null, now(), id, sceneIndex, take.take).run();
-    } else if (["failed", "cancelled", "expired"].includes(job.status)) {
-      await env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ?").bind((job.error || `the video job ${job.status}`).slice(0, 1000), now(), id, sceneIndex, take.take).run();
-      if (row.account_id) await refund(env, row.account_id, take.credits, `${id}:scene${sceneIndex + 1}`);
+  await advanceTake(env, row, take);
+  return reelView(env, key, id, origin);
+}
+
+/**
+ * The scheduled sweep: advances the oldest running takes (a few per run, to stay inside one invocation's
+ * subrequests), and closes approved reels whose scenes were never started, refunding those scenes.
+ */
+export async function sweepReels(env: Env, limit = 5): Promise<{ advanced: number; abandoned: number }> {
+  const running = (await env.DB.prepare(
+    "SELECT t.*, r.key_id AS r_key_id, r.account_id AS r_account_id, r.title AS r_title FROM takes t JOIN reels r ON r.id = t.reel_id WHERE t.status = 'running' ORDER BY t.created_at LIMIT ?",
+  ).bind(limit).all<TakeRow & { r_key_id: string; r_account_id: string | null; r_title: string }>()).results;
+  for (const take of running) {
+    try {
+      await advanceTake(env, { id: take.reel_id, key_id: take.r_key_id, account_id: take.r_account_id, title: take.r_title }, take);
+    } catch (error) {
+      console.error(JSON.stringify({ message: "sweep could not advance a take", reel: take.reel_id, scene: take.scene, error: String(error) }));
     }
   }
-  return reelView(env, key, id, origin);
+  const before = new Date(Date.now() - ABANDONED_HOURS * 3600_000).toISOString();
+  const stale = (await env.DB.prepare("SELECT id, account_id, plan_json, model_json, scene_credits_json FROM reels WHERE status = 'approved' AND approved_at < ? ORDER BY approved_at LIMIT ?").bind(before, limit).all<ReelRow>()).results;
+  let abandoned = 0;
+  for (const reel of stale) {
+    const shares = JSON.parse(reel.scene_credits_json) as number[];
+    const model = reel.model_json ? (JSON.parse(reel.model_json) as { id: string }).id : "none";
+    const started = new Set((await env.DB.prepare("SELECT scene FROM takes WHERE reel_id = ?").bind(reel.id).all<{ scene: number }>()).results.map((t) => t.scene));
+    for (const [scene, credits] of shares.entries()) {
+      if (started.has(scene)) continue;
+      // The failed take closes the scene (a start now finds it taken), and the refund lands only with it.
+      const statements = [env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, error, created_at, finished_at) VALUES (?, ?, 1, 'failed', ?, '', ?, 'never started', ?, ?)").bind(reel.id, scene, model, credits, now(), now())];
+      if (reel.account_id) statements.push(refundStatement(env, reel.account_id, credits, `${reel.id}:scene${scene + 1}`, { reelId: reel.id, scene, take: 1 }));
+      await env.DB.batch(statements);
+      abandoned += 1;
+    }
+    // Every scene now has a take; a reel whose scenes all failed is closed.
+    await env.DB.prepare("UPDATE reels SET status = 'failed', finished_at = ? WHERE id = ? AND status = 'approved' AND NOT EXISTS (SELECT 1 FROM takes WHERE reel_id = ? AND status <> 'failed')").bind(now(), reel.id, reel.id).run();
+  }
+  return { advanced: running.length, abandoned };
 }
 
 /** The browser's cut of the reel: every scene must have its clip, and the video must be one of the key's files. */

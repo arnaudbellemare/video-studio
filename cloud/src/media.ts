@@ -2,11 +2,19 @@
 // 200 MB video still fits), each file's kind is read from its first bytes, and the page and the video models
 // read files through signed, expiring links that end in the file's extension (MiniMax checks it).
 import type { Key } from "./auth.ts";
+import { fits, reserveOps, storageRefusal } from "./budget.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 
 export const PART_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES = { image: 25 * 1024 * 1024, audio: 25 * 1024 * 1024, video: 200 * 1024 * 1024 } as const;
 const LINK_SECONDS = 24 * 3600;
+/** Uploads a key may have open at once, and how long one may stay open before the sweep removes it. */
+const OPEN_UPLOADS = 3;
+const STALE_UPLOAD_HOURS = 24;
+/** Bytes reserved for a model's clip before its size is known (Hailuo clips are a few MB). */
+const CLIP_RESERVE = 100 * 1024 * 1024;
+/** ISO media brands accepted as video (anything else with an ftyp box is refused). */
+const VIDEO_BRANDS = new Set(["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "qt  ", "3gp4", "3gp5", "3gp6", "dash", "MSNV", "mmp4"]);
 
 export type MediaKind = "image" | "audio" | "video";
 export type MediaRow = { id: string; key_id: string; kind: MediaKind; ext: string; name: string; bytes: number; source: string; status: string; upload_id: string | null; created_at: string };
@@ -28,6 +36,7 @@ export function sniff(head: Uint8Array): { kind: MediaKind; ext: string } | null
   if (ascii(4, 8) === "ftyp") {
     const brand = ascii(8, 12);
     if (brand === "M4A " || brand === "M4B ") return { kind: "audio", ext: "m4a" };
+    if (!VIDEO_BRANDS.has(brand)) return null;
     return { kind: "video", ext: brand === "qt  " ? "mov" : "mp4" };
   }
   if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return { kind: "video", ext: "webm" };
@@ -57,7 +66,15 @@ export async function serveFile(env: Env, request: Request, name: string): Promi
   const row = match ? await env.DB.prepare("SELECT ext, status FROM media WHERE id = ?").bind(match[1]).first<{ ext: string; status: string }>() : null;
   if (!match || !row || row.status !== "ready" || row.ext !== match[2]) throw new HttpError(404, "not_found", "no such file");
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
-  const object = await env.MEDIA.get(objectKey(match[1]), range ? { range: range[2] ? { offset: Number(range[1]), length: Number(range[2]) - Number(range[1]) + 1 } : { offset: Number(range[1]) } } : undefined);
+  const [from, to] = range ? [Number(range[1]), range[2] ? Number(range[2]) : null] : [0, null];
+  if (range && to !== null && to < from) return new Response(null, { status: 416 });
+  await reserveOps(env, "B");
+  const object = await env.MEDIA.get(objectKey(match[1]), range ? { range: to !== null ? { offset: from, length: to - from + 1 } : { offset: from } } : undefined).catch((error: unknown) => {
+    // R2 refuses a range that starts past the end of the object.
+    if (range) return "unsatisfiable" as const;
+    throw error;
+  });
+  if (object === "unsatisfiable") return new Response(null, { status: 416 });
   if (!object) throw new HttpError(404, "not_found", "no such file");
   const headers = new Headers({ "content-type": TYPES[row.ext] ?? "application/octet-stream", "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "access-control-allow-origin": "*" });
   if (range && object.range && "offset" in object.range) {
@@ -77,10 +94,22 @@ export async function startUpload(env: Env, key: Key, body: unknown) {
   const name = typeof input?.name === "string" && input.name.trim() ? input.name.trim().slice(0, 120) : "upload";
   const bytes = Number(input?.bytes);
   if (!Number.isInteger(bytes) || bytes <= 0 || bytes > MAX_BYTES.video) throw new HttpError(400, "invalid_size", `bytes must be a whole number up to ${MAX_BYTES.video}`);
+  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE key_id = ? AND status = 'uploading' AND source = 'upload'").bind(key.id).first<{ n: number }>();
+  if ((open?.n ?? 0) >= OPEN_UPLOADS) throw new HttpError(429, "too_many_uploads", `finish your other uploads first (at most ${OPEN_UPLOADS} at once)`);
   const id = newId("med");
-  const upload = await env.MEDIA.createMultipartUpload(objectKey(id));
-  // The kind is set from the bytes when the upload completes; "video" here only reserves the largest limit.
-  await env.DB.prepare("INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, upload_id, created_at) VALUES (?, ?, 'video', 'bin', ?, ?, 'upload', 'uploading', ?, ?)").bind(id, key.id, name, bytes, upload.uploadId, now()).run();
+  // The row reserves the bytes (only if they fit) before anything is written to R2. The kind is set from the
+  // bytes when the upload completes; "video" here only reserves the largest limit.
+  const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, 'video', 'bin', ?3, ?4, 'upload', 'uploading', ?5 WHERE ${fits(4, 2)}`)
+    .bind(id, key.id, name, bytes, now()).run();
+  if (reserved.meta.changes !== 1) throw await storageRefusal(env, key.id, bytes);
+  try {
+    await reserveOps(env, "A");
+    const upload = await env.MEDIA.createMultipartUpload(objectKey(id));
+    await env.DB.prepare("UPDATE media SET upload_id = ? WHERE id = ?").bind(upload.uploadId, id).run();
+  } catch (error) {
+    await env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id).run();
+    throw error;
+  }
   return { id, partBytes: PART_BYTES, parts: Math.ceil(bytes / PART_BYTES) };
 }
 
@@ -95,6 +124,10 @@ export async function uploadPart(env: Env, key: Key, id: string, partNumber: num
   const parts = Math.ceil(row.bytes / PART_BYTES);
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > parts) throw new HttpError(400, "invalid_part", `part must be 1 to ${parts}`);
   const expected = partNumber < parts ? PART_BYTES : row.bytes - PART_BYTES * (parts - 1);
+  // Refuse a wrong size before reading the body into memory.
+  const declared = Number(request.headers.get("content-length") ?? expected);
+  if (declared !== expected) throw new HttpError(400, "invalid_part", `part ${partNumber} must be ${expected} bytes, got ${declared}`);
+  await reserveOps(env, "A");
   const data = await request.arrayBuffer();
   if (data.byteLength !== expected) throw new HttpError(400, "invalid_part", `part ${partNumber} must be ${expected} bytes, got ${data.byteLength}`);
   const part = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).uploadPart(partNumber, data);
@@ -106,10 +139,12 @@ export async function completeUpload(env: Env, key: Key, id: string, body: unkno
   const row = await uploading(env, key, id);
   const parts = (body as { parts?: { partNumber: number; etag: string }[] })?.parts;
   if (!Array.isArray(parts) || parts.length !== Math.ceil(row.bytes / PART_BYTES)) throw new HttpError(400, "invalid_parts", "send every part's { partNumber, etag }");
-  await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).complete(parts);
+  await reserveOps(env, "A");
+  const object = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).complete(parts);
+  await reserveOps(env, "B");
   const head = await env.MEDIA.get(objectKey(id), { range: { offset: 0, length: 16 } });
   const what = head ? sniff(new Uint8Array(await head.arrayBuffer())) : null;
-  if (!what || row.bytes > MAX_BYTES[what.kind]) {
+  if (!what || row.bytes > MAX_BYTES[what.kind] || object.size !== row.bytes) {
     await env.MEDIA.delete(objectKey(id));
     await env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id).run();
     if (!what) throw new HttpError(415, "unsupported_media", "upload a PNG, JPEG, WebP or GIF picture, an MP3, WAV, M4A, OGG or FLAC song, or an MP4, MOV or WebM video");
@@ -119,12 +154,42 @@ export async function completeUpload(env: Env, key: Key, id: string, body: unkno
   return mediaView(env, origin, { ...row, kind: what.kind, ext: what.ext });
 }
 
-/** Stores bytes the Worker produced (a take's clip) as one of the key's files. */
-export async function storeMedia(env: Env, keyId: string, body: ReadableStream | ArrayBuffer, ext: string, kind: MediaKind, name: string, source: "take" | "reel"): Promise<string> {
+/**
+ * Stores bytes the Worker produced (a take's clip) as one of the key's files. Room is reserved first (the
+ * declared size, else a clip's worth), then the row takes the stored size.
+ */
+export async function storeMedia(env: Env, keyId: string, body: ReadableStream | ArrayBuffer, ext: string, kind: MediaKind, name: string, source: "take" | "reel", declaredBytes?: number): Promise<string> {
   const id = newId("med");
-  const object = await env.MEDIA.put(objectKey(id), body, { httpMetadata: { contentType: TYPES[ext] } });
-  await env.DB.prepare("INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?)").bind(id, keyId, kind, ext, name, object.size, source, now()).run();
+  const reserve = declaredBytes && declaredBytes > 0 ? declaredBytes : CLIP_RESERVE;
+  const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'uploading', ?8 WHERE ${fits(6, 2)}`)
+    .bind(id, keyId, kind, ext, name, reserve, source, now()).run();
+  if (reserved.meta.changes !== 1) throw await storageRefusal(env, keyId, reserve);
+  try {
+    await reserveOps(env, "A");
+    const object = await env.MEDIA.put(objectKey(id), body, { httpMetadata: { contentType: TYPES[ext] } });
+    await env.DB.prepare("UPDATE media SET bytes = ?, status = 'ready' WHERE id = ?").bind(object.size, id).run();
+  } catch (error) {
+    await deleteMedia(env, id);
+    throw error;
+  }
   return id;
+}
+
+/** Removes a file and its row (R2 deletes are free). */
+export async function deleteMedia(env: Env, id: string): Promise<void> {
+  await env.MEDIA.delete(objectKey(id));
+  await env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id).run();
+}
+
+/** Aborts uploads left open past STALE_UPLOAD_HOURS (aborting is free) so their parts stop taking room. */
+export async function removeStaleUploads(env: Env, limit = 10): Promise<number> {
+  const before = new Date(Date.now() - STALE_UPLOAD_HOURS * 3600_000).toISOString();
+  const rows = (await env.DB.prepare("SELECT id, upload_id FROM media WHERE status = 'uploading' AND created_at < ? ORDER BY created_at LIMIT ?").bind(before, limit).all<{ id: string; upload_id: string | null }>()).results;
+  for (const row of rows) {
+    if (row.upload_id) await env.MEDIA.resumeMultipartUpload(objectKey(row.id), row.upload_id).abort().catch(() => undefined);
+    await deleteMedia(env, row.id);
+  }
+  return rows.length;
 }
 
 /** One of the key's ready files, or a 400 naming what was expected. */

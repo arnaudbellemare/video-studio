@@ -3,82 +3,44 @@
 // listing, approval as the only spend, scenes submitted with signed https links and polled until their clip
 // is copied into R2, a failed scene refunded, and signed links that refuse tampering.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { after, before, test } from "node:test";
-import { Miniflare } from "miniflare";
+import { mp4, png, startWorker, wav } from "./harness.ts";
 
-const root = path.resolve(import.meta.dirname, "..");
 const submitted: Record<string, unknown>[] = [];
 const polls = new Map<string, number>();
-const CLIP = new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode("ftypisom"), ...new Uint8Array(4000).fill(7)]);
+const CLIP = mp4();
 
-let mf: Miniflare;
+let w: Awaited<ReturnType<typeof startWorker>>;
+let mf: Awaited<ReturnType<typeof startWorker>>["mf"];
+let call: Awaited<ReturnType<typeof startWorker>>["call"];
+let upload: Awaited<ReturnType<typeof startWorker>>["upload"];
 before(async () => {
-  mf = new Miniflare({
-    modules: true,
-    scriptPath: path.join(root, "dist/worker.js"),
-    // Miniflare 4's runtime (2026-07-30) refuses later dates; nothing here depends on newer behaviour.
-    compatibilityDate: "2026-07-01",
-    d1Databases: { DB: "test-db" },
-    r2Buckets: { MEDIA: "test-media" },
-    bindings: { SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test" },
-    // The fake OpenRouter: a listing with Hailuo 3, jobs that finish on the second check, and one that fails.
-    outboundService: async (request: Request) => {
-      const url = new URL(request.url);
-      if (url.hostname !== "openrouter.test") return new Response("unexpected outbound fetch", { status: 500 });
-      if (url.pathname === "/api/v1/videos/models") return Response.json({ data: [{ id: "minimax/hailuo-3", created: 1, supported_resolutions: ["2K"], supported_frame_images: ["first_frame"], supported_aspect_ratios: ["9:16", "16:9", "1:1"], supported_durations: [5, 6, 7, 8, 9, 10], pricing_skus: { duration_seconds: "0.13", reference_images: "0.04" } }] });
-      if (request.headers.get("authorization") !== "Bearer sk-or-test") return Response.json({ error: { message: "bad key" } }, { status: 401 });
-      if (url.pathname === "/api/v1/videos" && request.method === "POST") {
-        submitted.push((await request.json()) as Record<string, unknown>);
-        const id = `gen-${submitted.length}`;
-        return Response.json({ id, polling_url: `/api/v1/videos/${id}`, status: "pending" }, { status: 202 });
-      }
-      const job = /^\/api\/v1\/videos\/(gen-\d+)(\/content)?$/.exec(url.pathname);
-      if (job && job[2]) return new Response(CLIP, { headers: { "content-type": "video/mp4", "content-length": String(CLIP.length) } });
-      if (job) {
-        const n = (polls.get(job[1]) ?? 0) + 1;
-        polls.set(job[1], n);
-        if (n === 1) return Response.json({ id: job[1], status: "in_progress" });
-        // The second job is refused by moderation.
-        if (job[1] === "gen-2") return Response.json({ id: job[1], status: "failed", error: "Request Moderated" });
-        return Response.json({ id: job[1], status: "completed", usage: { cost: 0.69 } });
-      }
-      return new Response("unexpected path", { status: 500 });
-    },
+  // The fake OpenRouter: a listing with Hailuo 3, jobs that finish on the second check, and one that fails.
+  w = await startWorker(async (request: Request) => {
+    const url = new URL(request.url);
+    if (url.hostname !== "openrouter.test") return new Response("unexpected outbound fetch", { status: 500 });
+    if (url.pathname === "/api/v1/videos/models") return Response.json({ data: [{ id: "minimax/hailuo-3", created: 1, supported_resolutions: ["2K"], supported_frame_images: ["first_frame"], supported_aspect_ratios: ["9:16", "16:9", "1:1"], supported_durations: [5, 6, 7, 8, 9, 10], pricing_skus: { duration_seconds: "0.13", reference_images: "0.04" } }] });
+    if (request.headers.get("authorization") !== "Bearer sk-or-test") return Response.json({ error: { message: "bad key" } }, { status: 401 });
+    if (url.pathname === "/api/v1/videos" && request.method === "POST") {
+      submitted.push((await request.json()) as Record<string, unknown>);
+      const id = `gen-${submitted.length}`;
+      return Response.json({ id, polling_url: `/api/v1/videos/${id}`, status: "pending" }, { status: 202 });
+    }
+    const job = /^\/api\/v1\/videos\/(gen-\d+)(\/content)?$/.exec(url.pathname);
+    if (job && job[2]) return new Response(CLIP, { headers: { "content-type": "video/mp4", "content-length": String(CLIP.length) } });
+    if (job) {
+      const n = (polls.get(job[1]) ?? 0) + 1;
+      polls.set(job[1], n);
+      if (n === 1) return Response.json({ id: job[1], status: "in_progress" });
+      // The second job is refused by moderation.
+      if (job[1] === "gen-2") return Response.json({ id: job[1], status: "failed", error: "Request Moderated" });
+      return Response.json({ id: job[1], status: "completed", usage: { cost: 0.69 } });
+    }
+    return new Response("unexpected path", { status: 500 });
   });
-  const db = await mf.getD1Database("DB");
-  for (const statement of readFileSync(path.join(root, "migrations/0001_init.sql"), "utf8").replace(/--[^\n]*\n/g, "\n").split(";").map((s) => s.trim()).filter(Boolean)) {
-    await db.prepare(statement).run();
-  }
+  ({ mf, call, upload } = w);
 });
 after(async () => { await mf.dispose(); });
-
-const call = async (method: string, route: string, key: string | null, body?: unknown, raw?: BodyInit) => {
-  const response = await mf.dispatchFetch(`http://localhost${route}`, {
-    method,
-    headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
-    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
-  });
-  return { status: response.status, body: (await response.json()) as Record<string, any> };
-};
-
-/** Uploads `bytes` as one file through the multipart routes and returns the finished media item. */
-async function upload(key: string, name: string, bytes: Uint8Array) {
-  const started = await call("POST", "/v1/media/uploads", key, { name, bytes: bytes.length });
-  assert.equal(started.status, 201, JSON.stringify(started.body));
-  const parts = [];
-  for (let n = 1; n <= started.body.parts; n += 1) {
-    const chunk = bytes.slice((n - 1) * started.body.partBytes, n * started.body.partBytes);
-    const part = await call("PUT", `/v1/media/uploads/${started.body.id}/parts/${n}`, key, undefined, chunk);
-    assert.equal(part.status, 200, JSON.stringify(part.body));
-    parts.push(part.body);
-  }
-  return call("POST", `/v1/media/uploads/${started.body.id}/complete`, key, { parts });
-}
-
-const png = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Uint8Array(500).fill(1)]);
-const wav = (size: number) => { const b = new Uint8Array(size); b.set(new TextEncoder().encode("RIFF\0\0\0\0WAVEfmt "), 0); return b; };
 
 test("a reel goes from signup to a quote, an approval, scenes at the model and clips in R2", async () => {
   const signedUp = await call("POST", "/v1/signup", null, { email: "maya@example.com" });

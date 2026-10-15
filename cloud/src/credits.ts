@@ -15,10 +15,16 @@ export function spendStatement(env: Env, accountId: string, credits: number, ref
   ).bind(accountId, -credits, ref, now(), credits);
 }
 
-export async function refund(env: Env, accountId: string, credits: number, ref: string): Promise<boolean> {
-  if (credits <= 0) return false;
-  const result = await env.DB.prepare("INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at) VALUES (?, ?, 'refund', ?, ?)").bind(accountId, credits, ref, now()).run();
-  return result.meta.changes === 1;
+/**
+ * The statement that refunds a scene's share under `ref`, only while that scene's take stands failed. Run in
+ * the same batch as the change that failed it, so a refund never lands without the failure (or twice: the
+ * reference is unique).
+ */
+export function refundStatement(env: Env, accountId: string, credits: number, ref: string, take: { reelId: string; scene: number; take: number }): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at)
+     SELECT ?1, ?2, 'refund', ?3, ?4 WHERE ?2 > 0 AND EXISTS (SELECT 1 FROM takes WHERE reel_id = ?5 AND scene = ?6 AND take = ?7 AND status = 'failed')`,
+  ).bind(accountId, credits, ref, now(), take.reelId, take.scene, take.take);
 }
 
 /** Credit added by the operator or a purchase, once per reference. */

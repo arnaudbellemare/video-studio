@@ -12,6 +12,8 @@
   ],
   // Only the real domain serves the site, so the signed links handed to the video models carry slopacc.com.
   "workers_dev": false,
+  // The sweep: takes nobody is polling are finished or refunded, abandoned reels refunded, stale uploads dropped.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

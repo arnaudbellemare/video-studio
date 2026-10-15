@@ -47,9 +47,15 @@ export async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Request bodies the API reads as JSON are small; anything bigger is refused before it is read. */
+const JSON_BYTES = 64 * 1024;
+
 export async function readJson(request: Request): Promise<unknown> {
+  if (Number(request.headers.get("content-length") ?? 0) > JSON_BYTES) throw new HttpError(413, "too_large", "the body is too large");
+  const text = await request.text();
+  if (text.length > JSON_BYTES) throw new HttpError(413, "too_large", "the body is too large");
   try {
-    return await request.json();
+    return JSON.parse(text);
   } catch {
     throw new HttpError(400, "invalid_json", "the body must be JSON");
   }
