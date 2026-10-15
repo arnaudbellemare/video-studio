@@ -620,7 +620,8 @@ export class Studio {
         startTime: 0, trimStart: reel.song.trimStart, duration: reel.seconds,
         volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, reel.seconds / 4), keepOriginalAudio: false,
       } : undefined;
-      const handoff = { format: "video-studio-handoff", version: 1, video: reel.video, aspectRatio: parsed.data.aspectRatio ?? reel.aspect, ...(music ? { music } : {}) };
+      // A reel is already framed and cut on the beat: it opens without Takeframe's default zooms.
+      const handoff = { format: "video-studio-handoff", version: 1, video: reel.video, aspectRatio: parsed.data.aspectRatio ?? reel.aspect, ...(music ? { music } : {}), zoom: "none" };
       return { ...this.publishHandoff(base, handoff, open), fit: null, captions: 0 };
     }
     const source = this.videoSource(key, parsed.data.video);

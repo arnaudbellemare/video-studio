@@ -431,8 +431,8 @@ test("a finished reel opens in Takeframe as the silent cut plus its song from th
   assert.equal((await snapshot(key) as unknown as { takeframe: { available: boolean } }).takeframe.available, true);
 
   // Takeframe (another origin, no key) reads the handoff and the files it points to.
-  const handoff = (await (await fetch(body.handoff)).json()) as { format: string; aspectRatio: string; video: { url: string }; music: { url: string; trimStart: number; duration: number; keepOriginalAudio: boolean } };
-  assert.deepEqual([handoff.format, handoff.aspectRatio], ["video-studio-handoff", "9:16"]);
+  const handoff = (await (await fetch(body.handoff)).json()) as { format: string; aspectRatio: string; zoom: string; video: { url: string }; music: { url: string; trimStart: number; duration: number; keepOriginalAudio: boolean } };
+  assert.deepEqual([handoff.format, handoff.aspectRatio, handoff.zoom], ["video-studio-handoff", "9:16", "none"], "a reel opens without Takeframe's default zooms");
   assert.ok(Math.abs(handoff.music.trimStart - 0.3) < 0.03, `the song starts at the downbeat the cut started on (got ${handoff.music.trimStart})`);
   assert.ok(Math.abs(handoff.music.duration - (done.videoSeconds as number)) < 0.01, "the song spans the reel");
   assert.equal(handoff.music.keepOriginalAudio, false);
