@@ -1207,7 +1207,7 @@ test("every paid call is in the spend ledger: listed price before, the provider'
     // A refused redo: in the ledger at 0, and refunded once as before.
     assert.equal((await api(operator, "POST", `/v1/slop/${job.id}/scenes/1/redo`, { credits: 90, change: "FAIL now" })).status, 202);
     await studio.whenIdle();
-    const refused = (await spend(job.id)).calls.at(-1);
+    const refused = (await spend(job.id)).calls.find((c) => c.scene === 1 && c.take === 2);
     assert.deepEqual([refused?.take, refused?.status, refused?.actualUsd], [2, "declined", 0]);
 
     // Prices that rise between the quote and the run are flagged; the run is not stopped.

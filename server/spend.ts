@@ -54,7 +54,7 @@ export type SpendRow = { requestId: string; scene: number; take: number; provide
 
 /** A reel's calls and totals: estimated, actually reported (and for how many), and calls that drifted over price. */
 export function spendOf(db: DatabaseSync, jobId: string) {
-  const rows = (db.prepare("SELECT * FROM spend_ledger WHERE job_id = ? ORDER BY id").all(jobId) as Record<string, unknown>[]).map((r): SpendRow => ({
+  const rows = (db.prepare("SELECT * FROM spend_ledger WHERE job_id = ? ORDER BY scene, take, id").all(jobId) as Record<string, unknown>[]).map((r): SpendRow => ({
     requestId: String(r.request_id), scene: Number(r.scene) + 1, take: Number(r.take), provider: String(r.provider), model: String(r.model), kind: r.kind as SpendKind,
     estUsd: r.est_usd == null ? null : Number(r.est_usd), actualUsd: r.actual_usd == null ? null : Number(r.actual_usd), status: r.status as SpendStatus, credits: Number(r.credits),
     priceSource: r.price_source == null ? null : String(r.price_source), drift: Boolean(Number(r.drift)), at: String(r.at), settledAt: r.settled_at == null ? null : String(r.settled_at),

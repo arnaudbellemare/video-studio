@@ -86,4 +86,5 @@ rewritten here as the port spec (`docs/slopacc-claudia-port.md`) states it; Clau
 
 | ID | Symptom | Cause | Fix | See | Source |
 |----|---------|-------|-----|-----|--------|
+| M2 | The spend-ledger test failed only when every test file ran together | Scenes generate in parallel lanes, so under load scene 2's call was recorded first; the test assumed insertion order | The ledger lists calls by scene and take; tests find rows by their keys, not their position | server/spend.ts; tests/studio.test.ts | [slopacc] |
 | M1 | A new test passed whether or not the fix was there | The fixture did not exercise the fixed path | Every new regression test is broken on purpose (the fix removed) and must go red | tests/sync.test.ts; tests/moderation.test.ts | [slopacc] |
