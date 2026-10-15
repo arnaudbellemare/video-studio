@@ -9,6 +9,7 @@ import { authenticate, type ApiKey } from "./keys.ts";
 import { buildMcpServer, type Backend } from "./mcp.ts";
 import { boardPage } from "./board.ts";
 import { listMedia } from "./library.ts";
+import { tastePage } from "./taste-page.ts";
 import { FILES, type FileKind, REEL, Studio, StudioError } from "./service.ts";
 
 const MAX_BODY = 256 * 1024;
@@ -142,6 +143,9 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     getReel: async (id) => studio.slopJob(key, id),
     getQa: async (id) => studio.slopQa(key, id),
     getSpend: async (id) => studio.slopSpend(key, id),
+    tasteProfile: async () => studio.tasteProfile(key),
+    tasteVerdict: async (verdict) => studio.tasteVerdict(key, verdict),
+    tasteConfirm: async (version) => studio.tasteConfirm(key, { version }),
     planBoard: async (id) => studio.slopBoard(key, id),
     auditBoard: async (id, board) => studio.slopAuditBoard(key, id, board),
     makeVertical: async (id) => studio.slopVertical(key, id),
@@ -204,6 +208,12 @@ export function createHandler(studio: Studio) {
       }
       // The studio is the home page; the API-key page for agents and scripts lives at /agents.
       if (method === "GET" && url.pathname === "/agents") return page(res, 200, landingPage(studio));
+      // The taste feed: the studio page's own key, same origin (it shows nothing until the key's owner has a pool).
+      if (method === "GET" && url.pathname === "/taste" && (process.env.STUDIO_TASTE ?? "").trim().toLowerCase() === "on") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": studioCsp(studio.options.publicUrl) });
+        res.end(tastePage());
+        return;
+      }
       if (method === "GET" && (url.pathname === "/" || url.pathname === "/studio")) {
         const html = await readFile(STUDIO_PAGE, "utf8").catch(() => null);
         if (html === null) throw new StudioError(404, "not_found", "the studio page is not installed");
@@ -411,6 +421,15 @@ export function createHandler(studio: Studio) {
         if (parts[5] === "select") return send(res, 202, studio.slopSelect(key, parts[2], scene, ((await readJson(req)) as { take?: unknown }).take));
       }
       if (method === "POST" && parts[1] === "chat" && parts.length === 2) return send(res, 200, await studio.chat(key, await readJson(req)));
+      if (parts[1] === "taste") {
+        const route = `${method} ${parts.slice(2).join("/")}`;
+        if (route === "POST pool") return send(res, 201, await studio.tastePool(key, await readJson(req)));
+        if (route === "GET feed/next") return send(res, 200, studio.tasteNext(key));
+        if (route === "POST tap") return send(res, 201, studio.tasteTap(key, await readJson(req)));
+        if (route === "POST verdict") return send(res, 201, studio.tasteVerdict(key, await readJson(req)));
+        if (route === "GET profile") return send(res, 200, studio.tasteProfile(key));
+        if (route === "POST profile") return send(res, 200, studio.tasteConfirm(key, await readJson(req)));
+      }
       if (method === "POST" && parts[1] === "media" && parts[2] === "import" && parts.length === 3) {
         const body = (await readJson(req)) as { path?: unknown; url?: unknown; name?: unknown };
         const source = typeof body.path === "string" ? body.path : body.url;

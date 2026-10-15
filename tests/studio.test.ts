@@ -1287,6 +1287,85 @@ test("the music-video pipeline drafts and audits a board, lays out a vertical cu
   }
 });
 
+test("taste: each account's own pool, a feed that never repeats, verdicts word for word, applied only once confirmed", async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  await payForCredit(a.accountId, 1000);
+  const off = await api(a.key, "GET", "/v1/taste/profile");
+  assert.deepEqual([off.status, ((await off.json()) as { error: { code: string } }).error.code], [404, "not_enabled"], "off by default");
+  const offPage = await fetch(`${base}/taste`);
+  assert.ok(offPage.status >= 400 && !/Your taste/.test(await offPage.text()), `no feed page while off (${offPage.status})`);
+  await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=green:size=320x320", "-frames:v", "1", path.join(fixtures, "leaf.png")]);
+  process.env.STUDIO_TASTE = "on";
+  try {
+    const pageRes = await fetch(`${base}/taste`);
+    assert.equal(pageRes.status, 200);
+    assert.match(await pageRes.text(), /Your taste/, "the feed page is served when taste is on");
+    const pics = await Promise.all(["cat.jpg", "dog.png", "stage.jpg", "leaf.png"].map((f) => upload(a.key, path.join(fixtures, f))));
+    const [cat, dog] = pics;
+    const added = (await (await api(a.key, "POST", "/v1/taste/pool", { media: pics.map((p) => p.ref) })).json()) as { added: number; pool: number };
+    assert.deepEqual([added.added, added.pool], [4, 4]);
+    assert.equal((await api(b.key, "POST", "/v1/taste/pool", { media: [cat.ref] })).status, 400, "another account cannot add A's pictures");
+
+    // Four pictures make six pairs, each served once.
+    const seen = new Set<string>();
+    type Pair = { left: { item: string; media: string; url: string }; right: { item: string; media: string; url: string } } | null;
+    let first: Pair = null;
+    for (let i = 0; i < 6; i += 1) {
+      const { pair } = (await (await api(a.key, "GET", "/v1/taste/feed/next")).json()) as { pair: Pair };
+      assert.ok(pair, `pair ${i + 1}`);
+      first ??= pair;
+      const id = [pair.left.item, pair.right.item].sort().join("|");
+      assert.ok(!seen.has(id), "no pair twice");
+      seen.add(id);
+    }
+    assert.equal(((await (await api(a.key, "GET", "/v1/taste/feed/next")).json()) as { pair: Pair }).pair, null, "then the feed is done");
+    assert.equal((await fetch(first?.left.url as string)).status, 200, "the page can show the pictures");
+
+    // Account B sees none of it, and cannot pick on A's pairs.
+    const bProfile = (await (await api(b.key, "GET", "/v1/taste/profile")).json()) as { pool: number; draft: unknown };
+    assert.deepEqual([bProfile.pool, bProfile.draft], [0, null]);
+    assert.equal(((await (await api(b.key, "GET", "/v1/taste/feed/next")).json()) as { pair: Pair }).pair, null);
+    assert.equal((await api(b.key, "POST", "/v1/taste/tap", { left: first?.left.item, right: first?.right.item, pick: "left" })).status, 404);
+
+    // A's picks favour the dog over the cat three times; a finished-reel verdict on a cat reel outweighs them.
+    const catItem = (m: { media: string }) => m.media === cat.ref;
+    const all = (await (await api(a.key, "GET", "/v1/taste/profile")).json()) as { ranking: { item: string; media: string }[] };
+    const itemOf = (ref: string) => (all.ranking.find((r) => r.media === ref) as { item: string }).item;
+    const catDog = [itemOf(cat.ref), itemOf(dog.ref)].sort();
+    for (let i = 0; i < 3; i += 1) assert.equal((await api(a.key, "POST", "/v1/taste/tap", { left: catDog[0], right: catDog[1], pick: catDog[0] === itemOf(dog.ref) ? "left" : "right" })).status, 201);
+    const byTaps = (await (await api(a.key, "GET", "/v1/taste/profile")).json()) as { ranking: { media: string; score: number }[] };
+    assert.equal(byTaps.ranking[0].media, dog.ref, "the taps put the dog first");
+    const { job } = (await (await api(a.key, "POST", "/v1/slop/quotes", { plan: { title: "Cat reel", aspect: "1:1", scenes: [{ image: cat.ref, prompt: "the cat waves", seconds: 6 }] } })).json()) as { job: { id: string } };
+    const note = "  Loved it — the 🍊 light, NOT the blue one.\n";
+    assert.equal((await api(a.key, "POST", "/v1/taste/verdict", { subjectKind: "reel", subjectRef: job.id, status: "confirmed", note })).status, 201);
+    const byVerdict = (await (await api(a.key, "GET", "/v1/taste/profile")).json()) as { ranking: { media: string }[]; verdicts: { note: string }[]; draft: { version: number; tokens: { rules: { id: string }[] } }; confirmed: unknown };
+    assert.ok(catItem(byVerdict.ranking[0]), "a verdict on a finished reel beats any number of picks");
+    assert.equal(byVerdict.verdicts.at(-1)?.note, note, "the verdict is kept word for word");
+
+    // Not applied until confirmed.
+    const plan = { title: "Taste", aspect: "1:1", style: "taste", scenes: [{ image: cat.ref, prompt: "the cat bows", seconds: 6 }] };
+    assert.equal(byVerdict.confirmed, null);
+    const early = await api(a.key, "POST", "/v1/slop/quotes", { plan });
+    assert.equal(early.status, 400, "no confirmed profile, no taste style");
+    assert.equal((await api(a.key, "POST", "/v1/taste/profile", { version: byVerdict.draft.version })).status, 200);
+    assert.equal((await api(b.key, "POST", "/v1/taste/profile", { version: byVerdict.draft.version })).status, 404, "B cannot confirm A's profile");
+    const quoted = (await (await api(a.key, "POST", "/v1/slop/quotes", { plan })).json()) as { job: { id: string; credits: number; style: { name: string } } };
+    assert.equal(quoted.job.style.name, "Your taste");
+    await api(a.key, "POST", `/v1/slop/${quoted.job.id}/approve`, { credits: quoted.job.credits });
+    assert.equal((await waitForJob(a.key, quoted.job.id)).status, "succeeded");
+    const prompt = generated.find((g) => g.prompt.startsWith("the cat bows"))?.prompt ?? "";
+    assert.match(prompt, /\nLook: .*palette #/, "the confirmed look rides on the prompt");
+
+    // The cache of picture stats is by content: B adding the same picture reads it from the cache, into B's own pool.
+    const bCat = await upload(b.key, path.join(fixtures, "cat.jpg"));
+    const bAdded = (await (await api(b.key, "POST", "/v1/taste/pool", { media: [bCat.ref] })).json()) as { cachedStats: number; pool: number };
+    assert.deepEqual([bAdded.cachedStats, bAdded.pool], [1, 1]);
+  } finally {
+    delete process.env.STUDIO_TASTE;
+  }
+});
+
 test("an expired quote cannot be approved", async () => {
   const { key, accountId } = await newAccount();
   await payForCredit(accountId, 1000);

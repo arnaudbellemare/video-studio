@@ -32,7 +32,7 @@ export const MAX_RECAST_PEOPLE = 4;
  * `songStart`: where the reel starts in the song (plan_reel's best window); with it, every scene has a `cut`.
  * `style`: a style id from styles/ whose look block goes into every scene's prompt.
  */
-export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec; style?: string };
+export type SlopPlan = { title: string; aspect: Aspect; song: string | null; scenes: SlopScene[]; cast?: CastMember[]; songStart?: number; bpm?: number; recast?: RecastSpec; style?: string; /** Set by the studio when `style` is "taste": the owner's confirmed look, frozen at the quote. */ tasteLook?: string };
 
 /** References a scene may send: the first five are free on the reference model, so a scene never pays for more. */
 export const MAX_SCENE_REFERENCES = 5;

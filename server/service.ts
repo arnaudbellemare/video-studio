@@ -34,6 +34,7 @@ import { activity, balance as creditBalance, CreditError, creditsFromEnv, ensure
 import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { chatReworder } from "./moderation.ts";
+import { addToPool, confirmedLook, confirmProfile, ensureTaste, nextPair, profile, recordTap, recordVerdict, TasteError } from "./taste.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
 import { loadStyles } from "./styles.ts";
@@ -152,6 +153,7 @@ export class Studio {
     ensureChat(db);
     ensureRights(db);
     ensureRecastConsent(db);
+    ensureTaste(db);
     this.credits = options.credits ?? creditsFromEnv();
     this.chatConfig = options.chat ?? chatFromEnv(options.publicUrl);
     const modelBase = options.modelLinkUrl ?? options.publicUrl;
@@ -166,6 +168,7 @@ export class Studio {
       styles: loadStyles(options.stylesDir ?? path.join(settings().root, "styles")),
       publicLinks: modelBase.startsWith("https://") && !/^(localhost|127\.|\[?::1)/.test(host) && !host.endsWith(".localhost"),
       reword: chatReworder(this.chatConfig),
+      tasteLook: (key) => (tasteOn() ? confirmedLook(db, key) : null),
     });
     if (options.local && options.licencePublicKey) {
       try {
@@ -1151,6 +1154,52 @@ export class Studio {
     return asStudioError(() => this.slop.postingCopy(key, id));
   }
 
+  /* ---------------- taste (STUDIO_TASTE=on) ---------------- */
+
+  private taste<T>(fn: () => T): T {
+    if (!tasteOn()) throw new StudioError(404, "not_enabled", "taste learning is off on this studio (STUDIO_TASTE=on turns it on)");
+    try {
+      return fn();
+    } catch (error) {
+      if (error instanceof TasteError) throw new StudioError(error.status, error.code, error.message);
+      throw error;
+    }
+  }
+
+  async tastePool(key: ApiKey, body: unknown) {
+    const work = this.taste(() => addToPool(this.db, this.options.dataDir, key, body));
+    try {
+      return await work;
+    } catch (error) {
+      if (error instanceof TasteError) throw new StudioError(error.status, error.code, error.message);
+      throw error;
+    }
+  }
+
+  tasteNext(key: ApiKey) {
+    return this.taste(() => {
+      const pair = nextPair(this.db, key);
+      const side = (s: { item: string; media: string }) => ({ ...s, url: this.signedResource("media", s.media.slice(6)) });
+      return { pair: pair ? { left: side(pair.left), right: side(pair.right) } : null };
+    });
+  }
+
+  tasteTap(key: ApiKey, body: unknown) {
+    return this.taste(() => recordTap(this.db, key, body));
+  }
+
+  tasteVerdict(key: ApiKey, body: unknown) {
+    return this.taste(() => recordVerdict(this.db, key, body));
+  }
+
+  tasteProfile(key: ApiKey) {
+    return this.taste(() => profile(this.db, key, (reel) => this.slop.picturesOf(key, reel)));
+  }
+
+  tasteConfirm(key: ApiKey, body: unknown) {
+    return this.taste(() => confirmProfile(this.db, key, body));
+  }
+
   slopQa(key: ApiKey, id: string) {
     return asStudioError(() => this.slop.qaReport(key, id));
   }
@@ -1218,6 +1267,8 @@ function moreExamples(templateId: string): { name: string; input: unknown }[] {
 }
 
 /** Runs `fn`, turning slop and credit errors into StudioErrors for the API. */
+const tasteOn = () => (process.env.STUDIO_TASTE ?? "").trim().toLowerCase() === "on";
+
 function asStudioError<T>(fn: () => T): T {
   try {
     return fn();

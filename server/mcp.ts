@@ -37,6 +37,9 @@ export type Backend = {
   getReel(id: string): Promise<unknown>;
   getQa(id: string): Promise<unknown>;
   getSpend(id: string): Promise<unknown>;
+  tasteProfile(): Promise<unknown>;
+  tasteVerdict(verdict: unknown): Promise<unknown>;
+  tasteConfirm(version: number): Promise<unknown>;
   planBoard(id: string): Promise<unknown>;
   auditBoard(id: string, board: unknown): Promise<unknown>;
   makeVertical(id: string): Promise<unknown>;
@@ -304,6 +307,43 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     inputSchema: { reel_id: z.string() },
     annotations: { readOnlyHint: true },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getSpend(reel_id))));
+  // Taste learning's tools, only when it is on (STUDIO_TASTE=on). A profile is applied only after the user confirms it.
+  if ((process.env.STUDIO_TASTE ?? "").trim().toLowerCase() === "on") {
+    type Profile = { draft: { version: number; lookBible: string } | null; confirmed: { version: number } | null; pool: number };
+    server.registerTool("taste_status", {
+      title: "Taste status",
+      description: "Free. How far the user's taste profile is: pictures in their pool, the drafted version, the confirmed version (the only one applied to reels with style \"taste\").",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    }, guard(async () => {
+      const p = (await backend.tasteProfile()) as Profile;
+      return json({ pool: p.pool, draftVersion: p.draft?.version ?? null, confirmedVersion: p.confirmed?.version ?? null });
+    }));
+    server.registerTool("taste_record_verdict", {
+      title: "Record a taste verdict",
+      description: "Free. Records the user's verdict word for word: on a rule of their look (subject_ref = the rule id), a finished reel (its id; a verdict on a finished reel counts far more than A/B picks) or a take. Put the user's own words in `note`, unedited.",
+      inputSchema: { subject_kind: z.enum(["rule", "reel", "take"]), subject_ref: z.string(), status: z.enum(["confirmed", "rejected", "noted"]), note: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    }, guard(async ({ subject_kind, subject_ref, status, note }: { subject_kind: string; subject_ref: string; status: string; note: string }) => json(await backend.tasteVerdict({ subjectKind: subject_kind, subjectRef: subject_ref, status, note }))));
+    server.registerTool("taste_get_look_bible", {
+      title: "Get the look bible",
+      description: "Free. The drafted look bible (palette, contrast, saturation, texture, rules and their status) and which version is confirmed.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    }, guard(async () => json(await backend.tasteProfile())));
+    server.registerTool("taste_apply", {
+      title: "Apply the drafted taste",
+      description: "Confirms the drafted look so reels with style \"taste\" use it. Call with confirm: true only after the user said yes to this look; confirm: false shows what would be applied and changes nothing.",
+      inputSchema: { confirm: z.boolean() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    }, guard(async ({ confirm }: { confirm: boolean }) => {
+      const p = (await backend.tasteProfile()) as Profile;
+      if (!p.draft) return json({ applied: false, reason: "there is no drafted look yet: add pictures and pick between them first" });
+      if (!confirm) return json({ applied: false, wouldApply: p.draft });
+      return json({ applied: true, ...(await backend.tasteConfirm(p.draft.version) as object) });
+    }));
+  }
+
   // The music-video pipeline's tools, only when it is on (STUDIO_MV_PIPELINE=on). There is no publish tool.
   if ((process.env.STUDIO_MV_PIPELINE ?? "").trim().toLowerCase() === "on") {
     server.registerTool("plan_board", {

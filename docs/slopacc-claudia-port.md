@@ -653,3 +653,18 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   through the templates' 9:16 variants: slop reels are generated clips, not template scenes. The caption safe-zone
   check is a pure function; Node reels burn in no captions, so the vertical reports it as not applicable. The
   optional burned-in AI chip is not built; the label is metadata plus a checklist.
+- 2026-10-15 (M6) Built without the decisions the spec leaves to the owner: no embedding model (the spec asks for a
+  model choice and licence check) and no Are.na or URL import (`ARENA_TOKEN` would be a new secret; URL import is
+  SSRF-prone). Pictures are described by image statistics (palette, brightness, contrast, saturation, warmth, edge
+  density from a 32x32 thumbnail), cached by content hash under model `imgstats-1`, so an embedding model can be
+  added beside it later. The pool takes the key's own uploads only. Font A/B (`type`) is empty.
+- 2026-10-15 (M6) Behind `STUDIO_TASTE=on` (off by default; routes 404 `not_enabled`, the `/taste` page and the MCP
+  tools `taste_status`, `taste_record_verdict`, `taste_get_look_bible`, `taste_apply` exist only when on). Owner is
+  the key's account (or the key itself). The feed records every pair it serves and never serves one twice; a pick is
+  accepted only on a pair served to that owner. Ranking: a pick is +1/-1; a confirmed (rejected) verdict on a reel
+  adds (takes) 20 to each pooled picture the reel was made from. Tokens and suggested rules come from the top half of
+  the ranking; rule verdicts set a rule's status. Each change makes a new profile version; only a confirmed version is
+  applied, and `style: "taste"` freezes that look into the quote (`plan.tasteLook`), so a later profile never changes an
+  approved reel. Node only (the Worker refuses the style).
+- 2026-10-15 (M6) The `/taste` page reuses the studio page's key (`vs.key`, same origin). Its script was checked to
+  parse and the route is tested; the page was not driven in a browser.

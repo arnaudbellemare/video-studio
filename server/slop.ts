@@ -186,6 +186,8 @@ export type SlopDeps = {
   styles?: ReelStyle[];
   /** Rewords a refused prompt keeping its scene and beat (null when it will not); without it nothing is reworded. */
   reword?: (prompt: string, kind: DeclineKind) => Promise<string | null>;
+  /** The key owner's confirmed taste look, for plans with `style: "taste"` (null when none is confirmed). */
+  tasteLook?: (key: ApiKey) => string | null;
 };
 
 export function ensureSlop(db: Db) {
@@ -309,6 +311,7 @@ export class SlopJobs {
 
   /** The look block of a plan's style, or null when it has none. */
   styleLook(plan: SlopPlan): string | null {
+    if (plan.style === "taste") return plan.tasteLook ?? null;
     return plan.style ? (this.deps.styles ?? []).find((s) => s.id === plan.style)?.look ?? null : null;
   }
 
@@ -377,6 +380,14 @@ export class SlopJobs {
     const each = plan.scenes.map((scene) => plan.recast ? recastCostUsd(scene.seconds, plan.recast.resolution, plan.recast.lipFix, prices) : sceneCostUsd(scene, Boolean(scene.lipSync), prices));
     const usd = each.every((x) => x !== null) ? Math.round(each.reduce((a: number, b) => a + (b as number), 0) * 10000) / 10000 : null;
     return { reel: id, estimate: { usd, credits: job.credits, scenesUsd: each, priceSource: prices ? `${this.deps.provider?.name} listed prices` : null, pricedAt: now() } };
+  }
+
+  /** The pictures a reel of this key was made from (its scenes' and its cast's), for taste verdicts; empty when not its reel. */
+  picturesOf(key: ApiKey, id: string): string[] {
+    const row = this.deps.db.prepare("SELECT plan_json FROM slop_jobs WHERE id = ? AND key_id = ?").get(id, key.id) as { plan_json: string } | undefined;
+    if (!row) return [];
+    const plan = JSON.parse(row.plan_json) as SlopPlan;
+    return [...new Set([...plan.scenes.map((s) => s.image).filter((x): x is string => Boolean(x)), ...(plan.cast ?? []).map((c) => c.image)])];
   }
 
   /* ---------------- music-video pipeline (STUDIO_MV_PIPELINE=on) ---------------- */
@@ -475,7 +486,12 @@ export class SlopJobs {
     const plan: SlopPlan = { ...parsed.data, song: parsed.data.song ?? null };
     const durations = this.deps.provider?.durations ?? DEFAULT_DURATIONS;
     const isPicture = (ref: string) => getMedia(this.deps.db, key.id, (MEDIA_REF.exec(ref) as RegExpExecArray)[1])?.kind === "image";
-    if (plan.style && !(this.deps.styles ?? []).some((s) => s.id === plan.style)) throw new SlopError(400, "invalid_plan", `style: ${plan.style} is not one of this studio's styles (${(this.deps.styles ?? []).map((s) => s.id).join(", ")})`);
+    if (plan.style === "taste") {
+      // The owner's confirmed taste, frozen into the quote: a later profile never changes an approved reel.
+      const look = this.deps.tasteLook?.(key) ?? null;
+      if (!look) throw new SlopError(400, "invalid_plan", "style: taste needs a confirmed taste profile (see /v1/taste/profile)");
+      plan.tasteLook = look;
+    } else if (plan.style && !(this.deps.styles ?? []).some((s) => s.id === plan.style)) throw new SlopError(400, "invalid_plan", `style: ${plan.style} is not one of this studio's styles (${(this.deps.styles ?? []).map((s) => s.id).join(", ")})`);
     if (plan.recast) this.checkRecast(key, plan, plan.recast, isPicture);
     else this.checkScenes(plan, durations, isPicture);
     if (plan.song) {
@@ -820,7 +836,7 @@ export class SlopJobs {
       videoSeconds: done && r.seconds != null ? Number(r.seconds) : null,
       revision,
       busy: Boolean(Number(r.recut)) || scenes.some((s) => s.busy),
-      style: plan.style ? { id: plan.style, name: (this.deps.styles ?? []).find((s) => s.id === plan.style)?.name ?? plan.style } : null,
+      style: plan.style ? { id: plan.style, name: plan.style === "taste" ? "Your taste" : (this.deps.styles ?? []).find((s) => s.id === plan.style)?.name ?? plan.style } : null,
       qa: qaSummary(latestQa(this.deps.db, id)),
       recast: plan.recast ? {
         video: plan.recast.video, start: plan.recast.start, seconds: plan.scenes[0].seconds, resolution: plan.recast.resolution, lipFix: plan.recast.lipFix, sound: plan.recast.sound,
