@@ -1045,7 +1045,6 @@ function renderNotices() {
   if (ui.noticeSig !== sig) {
     ui.noticeSig = sig;
     const kids = [];
-    if (chat.available) kids.push(el('div', { class: 'gate muted', role: 'note' }, 'Messages to the director use a little credit (shown under each reply). Quotes are free; approving spends.'));
     // Without the director the composer plans on its own; only missing credit needs saying.
     if (c.balance <= 0 && c.canBuy && d.account && d.account.plan !== 'operator') {
       kids.push(el('div', { class: 'gate', role: 'status' },
