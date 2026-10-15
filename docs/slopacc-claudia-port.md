@@ -630,3 +630,8 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   chat costs beside `GET /api/v1/key` usage; that usage is all-time and counts anything billed to the key, so the gap
   is a pointer, not an exact figure). The OpenRouter key is read from the Worker's env by code and sent only to
   `OPENROUTER_BASE`; it is never logged or returned.
+- 2026-10-15 (M4) `docs/failures.md` (symptom, cause, fix, see, source) with `tests/docs.test.ts` (six fields, unique
+  IDs, every See path exists, Claudia rows only with her notice). Claudia's own failures log was not available here,
+  so `[claudia]` rows are lessons this spec credits to Claudia, rewritten; the rest are failures seen in this repo.
+  Rows whose fix had no code or test to point at (a DNS cache flush, a process slip) were left out by the doc's own
+  rule; one open limit (E4) is marked "Open:".
