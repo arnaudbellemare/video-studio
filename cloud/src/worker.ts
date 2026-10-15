@@ -36,7 +36,10 @@ async function route(request: Request, env: Env): Promise<Response> {
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
 
   if (method === "GET" && url.pathname === "/v1/health") return json(200, { ok: true, service: "slopacc" });
-  if (method === "POST" && url.pathname === "/v1/signup") return json(201, await signup(env, ((await readJson(request)) as { email?: unknown }).email, ip));
+  if (method === "POST" && url.pathname === "/v1/signup") {
+    if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");
+    return json(201, await signup(env, ((await readJson(request)) as { email?: unknown }).email, ip));
+  }
   // Signed links carry their own capability: no key, so the page's <video> and the video models can read them.
   if (method === "GET" && parts[1] === "files" && parts.length === 3) return serveFile(env, request, parts[2]);
   if (method === "POST" && url.pathname === "/v1/admin/grant") {

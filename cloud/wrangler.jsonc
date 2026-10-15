@@ -6,6 +6,12 @@
   "name": "slopacc",
   "main": "src/worker.ts",
   "compatibility_date": "2026-10-12",
+  "routes": [
+    { "pattern": "slopacc.com", "custom_domain": true },
+    { "pattern": "www.slopacc.com", "custom_domain": true }
+  ],
+  // Only the real domain serves the site, so the signed links handed to the video models carry slopacc.com.
+  "workers_dev": false,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -18,6 +24,7 @@
     { "binding": "MEDIA", "bucket_name": "slopacc-media" }
   ],
   "vars": {
+    "SIGNUPS_OPEN": "false",
     "PRICE_MULTIPLIER": "1.5",
     "CENTS_PER_CREDIT": "1",
     "OPENROUTER_BASE": "https://openrouter.ai"

@@ -22,7 +22,7 @@ before(async () => {
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },
     r2Buckets: { MEDIA: "test-media" },
-    bindings: { SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test" },
+    bindings: { SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test" },
     // The fake OpenRouter: a listing with Hailuo 3, jobs that finish on the second check, and one that fails.
     outboundService: async (request: Request) => {
       const url = new URL(request.url);

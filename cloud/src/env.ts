@@ -11,6 +11,8 @@ export type Env = {
   SIGNING_SECRET: string;
   /** Bearer for operator calls (granting credit before Stripe is wired). */
   OPERATOR_KEY?: string;
+  /** "true" lets strangers sign up; anything else keeps signup closed (pre-launch). */
+  SIGNUPS_OPEN?: string;
   PRICE_MULTIPLIER: string;
   CENTS_PER_CREDIT: string;
 };
