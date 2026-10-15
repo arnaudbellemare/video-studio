@@ -7,7 +7,7 @@ import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, CanvasSource,
 import { FLASH_H, FLASH_W, type FlashCount, flashCounter } from "../../pipeline/qa/flash-core.ts";
 import type { TagMeasure } from "../../pipeline/qa/tags-core.ts";
 import { renderSongTrack } from "./audio.ts";
-import { captionAt, clipLength, OUTPUT_SIZE, type Project, totalLength } from "./project.ts";
+import { captionAt, clipLength, OUTPUT_SIZE, type Project, sourceTime, totalLength } from "./project.ts";
 import { drawFrame, type FrameSource } from "./render.ts";
 
 const FPS = 30;
@@ -79,7 +79,7 @@ export async function exportReel(project: Project, song: AudioBuffer | null, onP
       const length = clipLength(clip);
       const end = Math.min(frames, Math.round((timelineStart + length) * FPS));
       const times: number[] = [];
-      for (let f = frameIndex; f < end; f += 1) times.push(clip.trimIn + (f / FPS - timelineStart));
+      for (let f = frameIndex; f < end; f += 1) times.push(sourceTime(clip, f / FPS - timelineStart));
       const input = new Input({ source: new UrlSource(clip.url), formats: ALL_FORMATS });
       let last: VideoFrame | null = null;
       try {

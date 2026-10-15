@@ -165,3 +165,14 @@ test("the cut leaves a take at its cut point and covers the rest of the scene wi
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("on slopacc a clip's frame holds from its cut point, and the scene's beats come from the reel's tempo", async () => {
+  const { sourceTime } = await import("../cloud/web/project.ts");
+  const { sceneBeats } = await import("../cloud/web/sync.ts");
+  const clip = { id: "s0", name: "Scene 1", url: "", duration: 6, trimIn: 0.15, trimOut: 4.15, holdFrom: 1.5 };
+  assert.deepEqual([0, 1, 1.5, 2, 3.9].map((t) => Math.round(sourceTime(clip, t) * 1000) / 1000), [0.15, 1.15, 1.65, 1.65, 1.65], "plays to 1.5 s in, then holds");
+  assert.equal(sourceTime({ ...clip, holdFrom: undefined }, 3.9), 4.05, "without a hold it plays through");
+  // 100 BPM from 0.3 s: beats every 0.6 s. A scene from 2.1 s for 2 s holds the beats at 2.1, 2.7, 3.3, 3.9.
+  assert.deepEqual(sceneBeats(0.3, 100, 2.1, 2), [0, 0.6, 1.2, 1.8]);
+  assert.deepEqual(sceneBeats(0, null, 0, 4), [], "no tempo, no beats");
+});

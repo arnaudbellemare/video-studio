@@ -96,3 +96,34 @@ test("bad measurements are refused and leave the reel unfinished", async () => {
   assert.equal(strobe.status, 200);
   assert.ok(strobe.body.reel.qa.failing.includes("flash"), "five flashes in a second fail the flash gate");
 });
+
+/** A reel whose first scene sings (its cast member performs the song slice) and whose second does not. */
+async function sungReel(a: Awaited<ReturnType<typeof ready>>) {
+  const plan = { title: "Sung", aspect: "9:16", song: a.song, songStart: 0, cast: [{ name: "MUSE", image: a.image }], scenes: [{ with: ["MUSE"], singer: "MUSE", lipSync: true, prompt: "MUSE sings to the camera", seconds: 5, cut: 2 }, { image: a.image, prompt: "a wide shot", seconds: 5, cut: 2 }] };
+  const quoted = await w.call("POST", "/v1/reels/quote", a.key, { plan });
+  assert.equal(quoted.status, 201, JSON.stringify(quoted.body));
+  const reel = quoted.body.reel;
+  assert.equal((await w.call("POST", `/v1/reels/${reel.id}/approve`, a.key, { credits: reel.credits })).status, 202);
+  const slice = (await w.upload(a.key, "slice.wav", wav(4000))).body.ref as string;
+  assert.equal((await w.call("POST", `/v1/reels/${reel.id}/scenes/1/start`, a.key, { images: [a.image], audio: slice })).status, 202);
+  assert.equal((await w.call("POST", `/v1/reels/${reel.id}/scenes/2/start`, a.key, { images: [a.image] })).status, 202);
+  for (const n of [1, 2]) await w.call("POST", `/v1/reels/${reel.id}/scenes/${n}/poll`, a.key);
+  const video = (await w.upload(a.key, "reel.mp4", mp4(5000, "mp42"))).body.ref as string;
+  return { id: reel.id as string, video };
+}
+
+test("a singing scene's sync, measured by the browser, becomes the lipsync gate", async () => {
+  const a = await ready();
+  const lipsync = async (qa: unknown) => {
+    const reel = await sungReel(a);
+    assert.equal((await w.call("POST", `/v1/reels/${reel.id}/finish`, a.key, { video: reel.video, qa })).status, 200);
+    const report = (await w.call("GET", `/v1/reels/${reel.id}/qa`, a.key)).body.qa as { gates: (Gate & { metrics?: Record<string, number> })[] };
+    return report.gates.find((g) => g.id === "lipsync");
+  };
+  const covered = await lipsync({ ...measured, sung: [{ scene: 0, offset: 0.12, cutAt: 1.5 }] });
+  assert.deepEqual([covered?.status, covered?.metrics?.sungScenes, covered?.metrics?.coveredScenes], ["pass", 1, 1], "measured, and held from its cut point");
+  const unmeasured = await lipsync({ ...measured, sung: [{ scene: 0, offset: null, cutAt: null }] });
+  assert.equal(unmeasured?.status, "fail", "an unmeasured sync is not a pass");
+  const missing = await lipsync(measured);
+  assert.match(missing?.reason ?? "", /did not measure the singing/);
+});

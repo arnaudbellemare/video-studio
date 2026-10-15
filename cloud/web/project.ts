@@ -12,6 +12,11 @@ export type Clip = {
   /** The part of the source that plays, seconds into the file. */
   trimIn: number;
   trimOut: number;
+  /**
+   * Seconds into the played part after which the frame holds: a sung take that stopped following the song is left
+   * there (sync repair), and the scene keeps its length on the song.
+   */
+  holdFrom?: number;
   /** Set when the clip is a scene of a generated reel. */
   scene?: { reelId: string; index: number };
 };
@@ -70,6 +75,9 @@ export function clipStarts(project: Project): number[] {
   return starts;
 }
 
+/** The time inside a clip's file `into` seconds into its played part: held from `holdFrom` and at its end. */
+export const sourceTime = (clip: Clip, into: number) => clip.trimIn + Math.min(Math.max(0, into), clipLength(clip), clip.holdFrom ?? Infinity);
+
 /** The clip playing at timeline time `t` and the time inside its file, or null past the end. */
 export function clipAt(project: Project, t: number): { clip: Clip; index: number; local: number } | null {
   let at = 0;
@@ -77,7 +85,7 @@ export function clipAt(project: Project, t: number): { clip: Clip; index: number
     const length = clipLength(clip);
     if (t < at + length || index === project.clips.length - 1) {
       if (t > at + length + 1e-6) return null;
-      return { clip, index, local: clip.trimIn + Math.min(Math.max(0, t - at), length) };
+      return { clip, index, local: sourceTime(clip, t - at) };
     }
     at += length;
   }

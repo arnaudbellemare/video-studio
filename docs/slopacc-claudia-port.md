@@ -598,3 +598,13 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   handled.
 - 2026-10-15 (M2.3) A song that is mostly silence between hits (the drum-loop test song) never diverges by this rule,
   since it only counts sung stretches; the end-to-end test uses a sung fixture.
+- 2026-10-15 (M2.3, Worker parity) slopacc cuts in the browser, so the browser checks each sung clip
+  (`cloud/web/sync.ts`: WebAudio decode to 4 kHz mono, then the same pure `checkSync`) with beats from the reel's
+  tempo, starts a late clip at its offset (an early one plays as is: the editor's clips cannot lead in), and holds
+  the frame from the cut point (`Clip.holdFrom`, read through `sourceTime` by the preview and the export); the scene
+  keeps its length. The picture cover is Node-only for now: the editor has no picture clips. The measurements go to
+  `/finish` as `qa.sung` and become the Worker's lipsync gate (self-reported by the browser, like the flash and tag
+  measurements). Checked in a real browser on synthetic media: the browser read the same divergence (2.05 s), cut
+  point (1.8 s) and confidence (0.54) as Node on the same files, and an export with `holdFrom: 1.2` stayed on the
+  first colour at 2.5 s while one without it moved on. Not covered: a re-export from the editor does not re-measure
+  sync (its lipsync gate fails as unmeasured).

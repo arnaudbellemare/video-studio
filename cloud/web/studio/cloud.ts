@@ -172,16 +172,38 @@ async function drive(reelId: string): Promise<void> {
   }
 }
 
-/** Cuts the reel's clips to their bar-line lengths over the song, encodes the MP4 and saves it to the reel. */
+/**
+ * Cuts the reel's clips to their bar-line lengths over the song, encodes the MP4 and saves it to the reel. A sung
+ * clip is checked against its slice first: it starts where its performance does, and when it stops following the
+ * song its frame holds from the last beat or eighth before (the measurements go to the reel's QA).
+ */
 async function cut(reel: WorkerReel, progress: (share: number, stage: string) => void): Promise<void> {
   const { exportReel } = await import("../export.ts");
+  const { measureSung, sceneBeats } = await import("../sync.ts");
   const decoded = reel.song ? await song(reel.song) : null;
   const total = reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
+  const starts = sliceStarts(reel);
+  const sung: { scene: number; offset: number | null; cutAt: number | null }[] = [];
+  const clips = [];
+  for (const [i, s] of reel.scenes.entries()) {
+    const length = Math.min(s.seconds, s.cut ?? s.seconds);
+    const clip = { id: `s${i}`, name: `Scene ${i + 1}`, url: s.take?.clip as string, duration: s.seconds, trimIn: 0, trimOut: length } as Project["clips"][number];
+    if (s.lipSync && decoded) {
+      progress(0, `Checking the singing in scene ${i + 1}`);
+      const check = await measureSung(clip.url, decoded, starts[i], length, sceneBeats(reel.songStart ?? 0, reel.bpm, starts[i], length)).catch(() => null);
+      // A late performance starts later in its clip (an early one plays as is: the editor cannot lead a clip in).
+      if (check && check.offset > 0.001) Object.assign(clip, { trimIn: check.offset, trimOut: check.offset + length });
+      const leaves = check?.cutAt != null && check.cutAt < length - 0.05 ? check.cutAt : null;
+      if (leaves !== null) clip.holdFrom = leaves;
+      sung.push({ scene: i, offset: check?.offset ?? null, cutAt: leaves });
+    }
+    clips.push(clip);
+  }
   const project: Project = {
     title: reel.title,
     aspect: reel.aspect,
     reelId: reel.id,
-    clips: reel.scenes.map((s, i) => ({ id: `s${i}`, name: `Scene ${i + 1}`, url: s.take?.clip as string, duration: s.seconds, trimIn: 0, trimOut: Math.min(s.seconds, s.cut ?? s.seconds) })),
+    clips,
     song: reel.song && decoded ? { url: mediaUrl(reel.song) as string, name: "song", duration: decoded.duration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, total / 4) } : null,
     captions: [],
     background: { kind: "none", value: "", padding: 0, radius: 0, shadow: 0 },
@@ -189,7 +211,7 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
   const { blob, qa } = await exportReel(project, decoded, (share) => progress(share * 0.8, "Cutting the video on the beat"));
   const file = await uploadFile(blob, `reel-${reel.id}.mp4`, (share) => progress(0.8 + share * 0.2, "Saving the video"));
   // The export's own measurements (flashes, file tags) become the reel's QA gates on the server.
-  await workerApi("POST", `/v1/reels/${reel.id}/finish`, { video: file.ref, qa: { flash: qa.flash, ...(qa.tags ? { tags: qa.tags } : {}) } });
+  await workerApi("POST", `/v1/reels/${reel.id}/finish`, { video: file.ref, qa: { flash: qa.flash, ...(qa.tags ? { tags: qa.tags } : {}), ...(sung.length ? { sung } : {}) } });
 }
 
 const unsupported = (what: string) => new ApiError(501, "coming_soon", `${what} comes soon on slopacc.`);

@@ -12,6 +12,7 @@ import type { SlopPlan } from "../../server/prompt.ts";
 import type { Key } from "./auth.ts";
 import { type Env, HttpError, now } from "./env.ts";
 import { findAnalysis } from "./songs.ts";
+import { lipsyncGate } from "../../pipeline/qa/lipsync.ts";
 
 const text = z.string().trim().max(40).optional();
 export const measurementsSchema = z.object({
@@ -25,6 +26,8 @@ export const measurementsSchema = z.object({
     video: z.boolean(), primaries: text, transfer: text, matrix: text, range: text,
     frames: z.number().int().min(0).nullable(), fps: z.number().min(0).max(240).nullable(), durationS: z.number().min(0).max(3600).nullable(), audio: z.boolean(),
   }).strict().optional(),
+  /** Each sung scene's sync, measured by the browser: its offset (null when unmeasured) and where its frame holds. */
+  sung: z.array(z.object({ scene: z.number().int().min(0).max(100), offset: z.number().min(-1).max(1).nullable(), cutAt: z.number().min(0).max(60).nullable() }).strict()).max(100).optional(),
 }).strict();
 export type Measurements = z.infer<typeof measurementsSchema>;
 
@@ -46,7 +49,15 @@ export async function recordQa(env: Env, key: Key, reelId: string, plan: SlopPla
   }
   gates.push(measured.flash ? flashVerdict(measured.flash) : fail("flash", "the export did not measure flashes"));
   gates.push(measured.tags ? tagsVerdict(measured.tags) : fail("master_tags", "the export did not measure the file's tags"));
-  if (plan.scenes.some((s) => s.lipSync)) gates.push(fail("lipsync", "sync is not measured on slopacc yet"));
+  const singing = plan.scenes.map((s, i) => (s.lipSync ? i : -1)).filter((i) => i >= 0);
+  if (singing.length) {
+    gates.push(measured.sung
+      ? lipsyncGate(singing.map((scene) => {
+        const m = measured.sung?.find((x) => x.scene === scene);
+        return { scene, take: 1, offset: m?.offset ?? null, cutAt: m?.cutAt ?? null };
+      }))
+      : fail("lipsync", "the export did not measure the singing scenes' sync"));
+  }
   const unreviewed = plan.scenes.map((_, i) => ({ scene: i, note: `scene ${i + 1} has no review` }));
   gates.push(fail("review_present", "takes are not reviewed on slopacc yet", { takes: plan.scenes.length }, unreviewed));
   gates.push(fail("safety_scan", "no take has been reviewed, so the scan is incomplete", { takes: plan.scenes.length }, unreviewed));
