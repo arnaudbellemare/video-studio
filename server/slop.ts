@@ -17,7 +17,7 @@ import type { GateId, QaReport } from "../pipeline/qa/types.ts";
 import { ASPECTS, assemble, clipName, GenerationError, type GenerationResult, posterFrame, prepareReference, prepareStill, RECAST_RESOLUTIONS, type RecastResolution, sliceSong, type Aspect, type VideoProvider, DEFAULT_DURATIONS, vocalBed } from "../pipeline/generate.ts";
 import { run, settings } from "../pipeline/env.ts";
 import { masterVideo } from "../pipeline/sound.ts";
-import { syncOffset } from "../pipeline/sync.ts";
+import { syncCheck } from "../pipeline/sync.ts";
 import { sungLine, wordCues } from "../pipeline/lyrics.ts";
 import { cachedLyrics, lyricsFor } from "./lyrics.ts";
 import { recastCredits, sceneCredits } from "./pricing.ts";
@@ -52,6 +52,12 @@ export type SlopTake = {
   url: string | null;
   /** Sync repair applied in the cut: seconds the performance ran late (+) or early (-); null when not measured. */
   syncOffset: number | null;
+  /**
+   * For a sung take that stops following the song: where it diverges and where the cut leaves it (the last beat or
+   * eighth before), in seconds of the scene; the rest of the scene shows its picture. Null when it follows to the end
+   * or was not measured.
+   */
+  sync: { divergence: number; cutAt: number } | null;
   /** When a provider's filter refused this take: what kind of refusal (refunded like any failure). */
   declineKind: DeclineKind | null;
   /** The recovery step that made this take (reword, cutaway), when one did. */
@@ -108,6 +114,9 @@ export class SlopError extends Error {
     this.details = details;
   }
 }
+
+/** What generating one take gives back: its sync shift, its cost, and where a sung take stops following the song. */
+type SceneMade = { offset: number | null; costUsd: number | null; divergence: number | null; cutAt: number | null };
 
 /** A take a provider's filter refused, after any automatic recovery ran. */
 export class DeclinedError extends GenerationError {
@@ -230,6 +239,8 @@ export function ensureSlop(db: Db) {
   // Sync repair: how far a sung take's performance ran late (+) or early (-) against its slice.
   const takeColumns = db.prepare("PRAGMA table_info(slop_takes)").all() as { name: string }[];
   if (!takeColumns.some((c) => c.name === "sync_offset")) db.exec("ALTER TABLE slop_takes ADD COLUMN sync_offset REAL");
+  if (!takeColumns.some((c) => c.name === "sync_divergence")) db.exec("ALTER TABLE slop_takes ADD COLUMN sync_divergence REAL");
+  if (!takeColumns.some((c) => c.name === "sync_cut_at")) db.exec("ALTER TABLE slop_takes ADD COLUMN sync_cut_at REAL");
   // What the video provider charged for the take, when it says (to compare with what the customer paid).
   if (!takeColumns.some((c) => c.name === "provider_cost_usd")) db.exec("ALTER TABLE slop_takes ADD COLUMN provider_cost_usd REAL");
   // A take a filter refused keeps status 'failed' (refunded the same way) and says what kind of refusal it was;
@@ -644,6 +655,7 @@ export class SlopJobs {
         createdAt: String(t.created_at),
         url: t.status === "succeeded" ? this.deps.signedUrl("slop", `${id}.take-${i}-${Number(t.take)}`) : null,
         syncOffset: t.sync_offset == null ? null : Number(t.sync_offset),
+        sync: t.sync_divergence == null || t.sync_cut_at == null ? null : { divergence: Number(t.sync_divergence), cutAt: Number(t.sync_cut_at) },
         declineKind: t.decline_kind == null ? null : (String(t.decline_kind) as DeclineKind),
         ladderStep: t.ladder_step == null ? null : (String(t.ladder_step) as LadderStep),
       }));
@@ -786,7 +798,7 @@ export class SlopJobs {
    * Generates one take of one scene into `out` (one retry for transient failures) and adds it to
    * the library. For a sung take it returns how far the performance ran off its song slice.
    */
-  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean; scenePrompt?: string | null; ladderStep?: LadderStep | null; take?: number }): Promise<{ offset: number | null; costUsd: number | null }> {
+  private async generateScene(ctx: Awaited<ReturnType<SlopJobs["context"]>>, i: number, out: string, extra: { change: string | null; lipSync: boolean; scenePrompt?: string | null; ladderStep?: LadderStep | null; take?: number }): Promise<SceneMade> {
     const { id, keyId, plan, provider, song, songAt, words, dir } = ctx;
     const scene = plan.scenes[i];
     // A reworded take carries its own scene prompt; everything else about the scene stays as planned.
@@ -905,9 +917,18 @@ export class SlopJobs {
     const costUsd = result && typeof result.costUsd === "number" ? result.costUsd : null;
     const model = recast ? provider.recastModel ?? provider.model : scene.with?.length ? provider.referenceModel ?? provider.model : extra.lipSync ? provider.lipSyncModel ?? provider.model : provider.model;
     addMedia(this.deps.db, this.deps.dataDir, keyId, `generated:${provider.name}:${model}`, out, `${plan.title.slice(0, 80)} · scene ${i + 1}.mp4`);
-    // Sync repair: a sung clip's own sound shows where its performance sits against the slice.
-    const offset = sungTo ? ((await syncOffset(out, sungTo).catch(() => null))?.offset ?? null) : null;
-    return { offset, costUsd };
+    // Sync repair: a sung clip's own sound shows where its performance sits against the slice, and where it stops
+    // following the song (cut on the last beat or eighth before it, on the scene's clock).
+    if (!sungTo) return { offset: null, costUsd, divergence: null, cutAt: null };
+    const from = songAt[i];
+    const beats = song ? ((await analyzeBeats(song).catch(() => null))?.beats ?? []).filter((b) => b >= from && b <= from + scene.seconds).map((b) => b - from) : [];
+    const sync = await syncCheck(out, sungTo, beats).catch(() => null);
+    return { offset: sync?.offset ?? null, costUsd, divergence: sync?.divergence ?? null, cutAt: sync?.cutAt ?? null };
+  }
+
+  /** The sung take's divergence, kept only when the cut has to leave it before the scene ends. */
+  private static syncCut(made: SceneMade, seconds: number): { divergence: number | null; cutAt: number | null } {
+    return made.divergence !== null && made.cutAt !== null && made.cutAt < seconds - 0.05 ? { divergence: made.divergence, cutAt: made.cutAt } : { divergence: null, cutAt: null };
   }
 
   /**
@@ -965,11 +986,19 @@ export class SlopJobs {
   /** Cuts the reel from each scene's selected take, over the song, replacing the video only once the new cut is whole. */
   private async cutReel(ctx: Awaited<ReturnType<SlopJobs["context"]>>): Promise<number> {
     const { id, plan, song, cut, dir } = ctx;
-    const selected = this.deps.db.prepare("SELECT scene, file, sync_offset FROM slop_takes WHERE job_id = ? AND selected = 1").all(id) as { scene: number; file: string; sync_offset: number | null }[];
-    const fileOf = (i: number) => path.join(dir, selected.find((t) => Number(t.scene) === i)?.file ?? takeFile(i, 1));
-    const fromOf = (i: number) => Number(selected.find((t) => Number(t.scene) === i)?.sync_offset ?? 0);
+    const selected = this.deps.db.prepare("SELECT scene, file, sync_offset, sync_cut_at FROM slop_takes WHERE job_id = ? AND selected = 1").all(id) as { scene: number; file: string; sync_offset: number | null; sync_cut_at: number | null }[];
+    const takeOf = (i: number) => selected.find((t) => Number(t.scene) === i);
+    const fileOf = (i: number) => path.join(dir, takeOf(i)?.file ?? takeFile(i, 1));
+    const fromOf = (i: number) => Number(takeOf(i)?.sync_offset ?? 0);
+    // A sung take that stops following the song is left on its cut point; the scene's picture covers the rest.
+    const leave = (i: number) => {
+      const at = takeOf(i)?.sync_cut_at;
+      if (at == null || at >= cut.lengths[i] - 0.05) return {};
+      const still = path.join(dir, `still-${i}.jpg`);
+      return { until: Number(at), ...(existsSync(still) ? { cover: still } : {}) };
+    };
     const next = path.join(dir, "video.next.mp4");
-    const { seconds } = await assemble({ clips: plan.scenes.map((_, i) => ({ file: fileOf(i), seconds: cut.lengths[i], from: fromOf(i) })), aspect: plan.aspect, song, songStart: cut.songStart, output: next });
+    const { seconds } = await assemble({ clips: plan.scenes.map((_, i) => ({ file: fileOf(i), seconds: cut.lengths[i], from: fromOf(i), ...leave(i) })), aspect: plan.aspect, song, songStart: cut.songStart, output: next });
     if (song) await masterVideo(next);
     await posterFrame(next, seconds, path.join(dir, "poster.next.jpg"));
     renameSync(next, path.join(dir, "video.mp4"));
@@ -993,12 +1022,12 @@ export class SlopJobs {
     const beats = song ? ((await analyzeBeats(song).catch(() => null))?.beats ?? null) : null;
     const job = this.deps.db.prepare("SELECT plan_json FROM slop_jobs WHERE id = ?").get(id) as { plan_json: string };
     const plan = JSON.parse(job.plan_json) as SlopPlan;
-    const inCut = this.deps.db.prepare("SELECT scene, take, file, lip_sync, sync_offset FROM slop_takes WHERE job_id = ? AND selected = 1 ORDER BY scene").all(id) as { scene: number; take: number; file: string; lip_sync: number; sync_offset: number | null }[];
+    const inCut = this.deps.db.prepare("SELECT scene, take, file, lip_sync, sync_offset, sync_cut_at FROM slop_takes WHERE job_id = ? AND selected = 1 ORDER BY scene").all(id) as { scene: number; take: number; file: string; lip_sync: number; sync_offset: number | null; sync_cut_at: number | null }[];
     // Each take in the cut gets a contact sheet, so a review can say what it saw.
     const sheets = await Promise.all(inCut.map(async (t) => ({ scene: Number(t.scene), take: Number(t.take), sheet: await this.ensureSheet(id, Number(t.scene), Number(t.take), t.file, plan.scenes[Number(t.scene)]?.seconds ?? 5).catch(() => null) })));
     const extra = [];
     const sung = inCut.filter((t) => Number(t.lip_sync) === 1 || plan.scenes[Number(t.scene)]?.lipSync);
-    if (sung.length) extra.push(lipsyncGate(sung.map((t) => ({ scene: Number(t.scene), take: Number(t.take), offset: t.sync_offset }))));
+    if (sung.length) extra.push(lipsyncGate(sung.map((t) => ({ scene: Number(t.scene), take: Number(t.take), offset: t.sync_offset, cutAt: t.sync_cut_at }))));
     if (inCut.length) extra.push(...reviewGates(sheets, reviewsOf(this.deps.db, id)));
     const qa = await runQa({ jobId: id, revision: Number(row?.revision ?? 0), video, cuts, beats }, extra);
     saveQa(this.deps.db, qa);
@@ -1073,7 +1102,7 @@ export class SlopJobs {
       let stop = false;
       // A recast's first take is lip-fixed when its plan says so; other scenes sing when theirs does.
       const sings = (i: number) => (plan.recast ? plan.recast.lipFix : Boolean(plan.scenes[i].lipSync));
-      const offsets = new Map<number, { offset: number | null; costUsd: number | null }>();
+      const offsets = new Map<number, SceneMade>();
       const worker = async () => {
         for (let i = pending.shift(); i !== undefined && !stop; i = pending.shift()) {
           offsets.set(i, await this.generateScene(ctx, i, path.join(dir, takeFile(i, 1)), { change: null, lipSync: sings(i) }));
@@ -1088,8 +1117,10 @@ export class SlopJobs {
       // Each scene's first clip is its take 1, selected.
       const at = now();
       for (const [i] of plan.scenes.entries()) {
-        this.deps.db.prepare("INSERT OR IGNORE INTO slop_takes (job_id, scene, take, file, lip_sync, credits, status, selected, created_at, finished_at, sync_offset, provider_cost_usd) VALUES (?, ?, 1, ?, ?, 0, 'succeeded', 1, ?, ?, ?, ?)")
-          .run(id, i, takeFile(i, 1), sings(i) ? 1 : 0, at, at, offsets.get(i)?.offset ?? null, offsets.get(i)?.costUsd ?? null);
+        const made = offsets.get(i);
+        const cutOf = made ? SlopJobs.syncCut(made, plan.scenes[i].seconds) : { divergence: null, cutAt: null };
+        this.deps.db.prepare("INSERT OR IGNORE INTO slop_takes (job_id, scene, take, file, lip_sync, credits, status, selected, created_at, finished_at, sync_offset, provider_cost_usd, sync_divergence, sync_cut_at) VALUES (?, ?, 1, ?, ?, 0, 'succeeded', 1, ?, ?, ?, ?, ?, ?)")
+          .run(id, i, takeFile(i, 1), sings(i) ? 1 : 0, at, at, made?.offset ?? null, made?.costUsd ?? null, cutOf.divergence, cutOf.cutAt);
       }
       assembling = true;
       const bpm = (this.deps.db.prepare("SELECT bpm FROM slop_jobs WHERE id = ?").get(id) as { bpm: number | null }).bpm;
@@ -1122,7 +1153,8 @@ export class SlopJobs {
     try {
       const ctx = await this.context(job);
       const made = await this.generateScene(ctx, sceneIndex, path.join(ctx.dir, String(take.file)), { change: take.change == null ? null : String(take.change), lipSync: Boolean(take.lip_sync), scenePrompt: take.scene_prompt == null ? null : String(take.scene_prompt), ladderStep, take: takeNo });
-      this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ?, provider_cost_usd = ? WHERE id = ?").run(now(), made.offset, made.costUsd, take.id as number);
+      const cutOf = SlopJobs.syncCut(made, ctx.plan.scenes[sceneIndex].seconds);
+      this.deps.db.prepare("UPDATE slop_takes SET status = 'succeeded', finished_at = ?, sync_offset = ?, provider_cost_usd = ?, sync_divergence = ?, sync_cut_at = ? WHERE id = ?").run(now(), made.offset, made.costUsd, cutOf.divergence, cutOf.cutAt, take.id as number);
       this.logTakeStep(job, sceneIndex, takeNo, ladderStep, take, "succeeded", null);
       this.choose(jobId, sceneIndex, takeNo);
       this.progress(jobId, "cutting again", Number(job.progress));

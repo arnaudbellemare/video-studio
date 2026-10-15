@@ -1,15 +1,14 @@
 // Sync repair for sung clips. A model that performs an audio slice can return the performance a
 // little early or late. Its clip's own soundtrack is that slice (or a re-render of it), so the
-// lag where the two line up says how far to shift the picture so the lips land on the song.
+// lag where the two line up says how far to shift the picture so the lips land on the song, and where
+// the clip stops following the song says where to leave it (the math is in sync-core.ts).
 import { spawn } from "node:child_process";
 import { settings } from "./env.ts";
+import { bestLag, checkSync, MIN_CONFIDENCE, type SyncCheck, transients as transientsAt } from "./sync-core.ts";
+
+export { bestLag } from "./sync-core.ts";
 
 const RATE = 4000;
-const ENVELOPE_HZ = 1000;
-/** Search window either side, in seconds. */
-const MAX_LAG = 0.5;
-/** Below this normalised correlation the two do not share a performance, so nothing is shifted. */
-const MIN_CONFIDENCE = 0.35;
 
 function decode(file: string, maxSeconds: number): Promise<Float32Array | null> {
   return new Promise((resolve, reject) => {
@@ -28,36 +27,8 @@ function decode(file: string, maxSeconds: number): Promise<Float32Array | null> 
   });
 }
 
-/** Rising edges of the loudness envelope at 1 kHz: hits, syllables and notes, independent of level. */
-export function transients(samples: Float32Array, rate = RATE): Float64Array {
-  const step = Math.round(rate / ENVELOPE_HZ), smooth = Math.round(rate * 0.01);
-  const env = new Float64Array(Math.floor(samples.length / step));
-  let acc = 0;
-  const abs = Float64Array.from(samples, Math.abs);
-  for (let i = 0; i < abs.length; i += 1) {
-    acc += abs[i] - (i >= smooth ? abs[i - smooth] : 0);
-    if (i % step === 0 && i / step < env.length) env[i / step] = acc / smooth;
-  }
-  const rise = new Float64Array(env.length);
-  for (let i = 1; i < env.length; i += 1) rise[i] = Math.max(0, env[i] - env[i - 1]);
-  return rise;
-}
-
-/** The lag (seconds) at which `clip` best matches `reference`: positive when the clip runs late. */
-export function bestLag(clip: Float64Array, reference: Float64Array, maxLag = MAX_LAG * ENVELOPE_HZ): { lag: number; confidence: number } {
-  let best = { lag: 0, confidence: -1 };
-  const n = Math.min(clip.length, reference.length);
-  for (let lag = -maxLag; lag <= maxLag; lag += 1) {
-    let dot = 0, ea = 0, eb = 0;
-    for (let i = Math.max(0, -lag); i < n && i + lag < clip.length; i += 1) {
-      const a = clip[i + lag], b = reference[i];
-      dot += a * b; ea += a * a; eb += b * b;
-    }
-    const c = ea > 0 && eb > 0 ? dot / Math.sqrt(ea * eb) : 0;
-    if (c > best.confidence) best = { lag, confidence: c };
-  }
-  return { lag: best.lag / ENVELOPE_HZ, confidence: best.confidence };
-}
+/** Rising edges of the loudness envelope at 1 kHz (see sync-core.ts). */
+export const transients = (samples: Float32Array, rate = RATE) => transientsAt(samples, rate);
 
 /**
  * How far to shift a sung clip so its performance lines up with the song slice it was given:
@@ -69,4 +40,14 @@ export async function syncOffset(clip: string, slice: string): Promise<{ offset:
   const { lag, confidence } = bestLag(transients(a), transients(b));
   if (confidence < MIN_CONFIDENCE) return null;
   return { offset: Math.round(lag * 1000) / 1000, confidence: Math.round(confidence * 100) / 100 };
+}
+
+/**
+ * The full check for a sung clip against its slice: the shift, and where (on the slice's clock) the performance stops
+ * following the song and the cut should leave the clip. `beats` are on the slice's clock. Null as for syncOffset.
+ */
+export async function syncCheck(clip: string, slice: string, beats: readonly number[]): Promise<SyncCheck | null> {
+  const [a, b] = await Promise.all([decode(clip, 20), decode(slice, 20)]);
+  if (!a || !b) return null;
+  return checkSync(a, b, RATE, beats);
 }

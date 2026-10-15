@@ -287,9 +287,10 @@ export async function prepareStill(input: string, aspect: Aspect, output: string
  * Cuts the clips together, each held to exactly its scene's length (a short clip holds
  * its last frame), on one 30 fps canvas. The model's own audio is dropped: the song
  * plays from `songStart` (its first downbeat, when cutting on the beat) under the whole
- * cut and fades out at the end, or the cut is silent.
+ * cut and fades out at the end, or the cut is silent. A clip with `until` plays only that long; the rest of its scene
+ * shows `cover` (its picture, slowly pushed in), or holds the frame at `until` when there is no cover.
  */
-export async function assemble({ clips, aspect, song, songStart = 0, output }: { clips: { file: string; seconds: number; from?: number }[]; aspect: Aspect; song: string | null; songStart?: number; output: string }): Promise<{ seconds: number }> {
+export async function assemble({ clips, aspect, song, songStart = 0, output }: { clips: { file: string; seconds: number; from?: number; until?: number; cover?: string }[]; aspect: Aspect; song: string | null; songStart?: number; output: string }): Promise<{ seconds: number }> {
   if (!clips.length) throw new Error("nothing to assemble");
   const { width, height } = CANVAS[aspect];
   const total = clips.reduce((sum, c) => sum + c.seconds, 0);
@@ -298,10 +299,28 @@ export async function assemble({ clips, aspect, song, songStart = 0, output }: {
   if (song) args.push("-i", song);
   else args.push("-f", "lavfi", "-t", String(total), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
   const audioIndex = clips.length;
+  // Covers come after the sound, one input each (a single frame, pushed in by zoompan).
+  const coverIndex = new Map<number, number>();
+  for (const [i, clip] of clips.entries()) {
+    if (clip.until === undefined || !clip.cover) continue;
+    coverIndex.set(i, audioIndex + 1 + coverIndex.size);
+    args.push("-i", clip.cover);
+  }
   // `from` (sync repair) starts a clip later when its performance runs late, or holds its first frame when it runs early.
   const shift = (from = 0) => from > 0.001 ? `trim=start=${from.toFixed(3)},setpts=PTS-STARTPTS,` : from < -0.001 ? `tpad=start_mode=clone:start_duration=${(-from).toFixed(3)},` : "";
-  const video = clips.map((clip, i) =>
-    `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,${shift(clip.from)}tpad=stop_mode=clone:stop_duration=${clip.seconds},trim=duration=${clip.seconds},setpts=PTS-STARTPTS,format=yuv420p[v${i}]`);
+  const fit = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`;
+  const video = clips.map((clip, i) => {
+    const plays = clip.until === undefined ? clip.seconds : Math.max(0, Math.min(clip.seconds, clip.until));
+    const own = `[${i}:v]${fit},fps=30,${shift(clip.from)}tpad=stop_mode=clone:stop_duration=${clip.seconds},trim=duration=${plays.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p`;
+    if (plays >= clip.seconds - 0.001) return `${own}[v${i}]`;
+    const rest = clip.seconds - plays;
+    const k = coverIndex.get(i);
+    if (k === undefined) return `${own},tpad=stop_mode=clone:stop_duration=${rest.toFixed(3)},trim=duration=${clip.seconds},setpts=PTS-STARTPTS[v${i}]`;
+    const frames = Math.max(1, Math.round(rest * 30));
+    // The picture at twice the size, pushed in by a tenth over the rest of the scene (twice the size keeps it smooth).
+    const cover = `[${k}:v]scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,crop=${width * 2}:${height * 2},zoompan=z='1+0.1*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=30,setsar=1,trim=duration=${rest.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p`;
+    return plays > 0.001 ? `${own}[p${i}];${cover}[c${i}];[p${i}][c${i}]concat=n=2:v=1:a=0[v${i}]` : `${cover}[v${i}]`;
+  });
   const fade = Math.min(1.5, total / 4);
   const filter = [
     ...video,

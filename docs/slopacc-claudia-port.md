@@ -581,3 +581,20 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   submit time still frees the scene (as before) and now carries `declineKind` in the error details. The view shows
   `scenes[].take.declineKind`. Migration `0007_declines.sql` adds three nullable columns (no row rewritten); applied
   to the local dev D1 only. A cost for the second video job is ours, not the customer's.
+- 2026-10-15 (M2.3) The sync math lives in a pure `pipeline/sync-core.ts` (shared with the browser) rather than a new
+  `pipeline/avsync.ts`; `pipeline/sync.ts` keeps the ffmpeg decode and adds `syncCheck(clip, slice, beats)`. The local
+  match is the loudness envelope's correlation over 100 ms (Claudia matches log-mel frames); the stretch rule is
+  Claudia's (300 ms, >= 60 % active, < 30 % matched, no later 400 ms matched run). One addition: a stretch found late
+  because of a moment of chance agreement walks back at most 300 ms to where less than half is matched (a test shows
+  0.3 s of drift without it). Measured on the synthetic voice: divergence 1.96 s for a 2.0 s stop.
+- 2026-10-15 (M2.3) Times are on the slice's clock (the scene's own time after the offset shift), and beats are the
+  song's beats inside the scene, so `cutAt` is the last beat or eighth at or before the divergence (0 when none fits).
+  A take is only marked when the cut point falls before the scene's end. In the cut, the take plays to `cutAt` and
+  the scene's own picture covers the rest with a slow push-in (the spec's still-image cover); with no picture the
+  frame at `cutAt` holds. The lipsync gate passes a covered scene and counts it (`coveredScenes`). Stored in
+  `slop_takes.sync_divergence/sync_cut_at` (ALTER ADD); shown as `SlopTake.sync`.
+- 2026-10-15 (M2.3) Limit found while testing: the lag is one global best match, so a model that jumps to a new
+  steady offset for most of a take is aligned to the majority and its first part is not flagged. Recorded here, not
+  handled.
+- 2026-10-15 (M2.3) A song that is mostly silence between hits (the drum-loop test song) never diverges by this rule,
+  since it only counts sung stretches; the end-to-end test uses a sung fixture.

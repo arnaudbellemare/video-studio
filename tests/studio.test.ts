@@ -20,6 +20,27 @@ import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
 import { run, settings } from "../pipeline/env.ts";
 
 /** A 16-bit mono WAV of a drum loop: a kick on each beat, louder on the one, from `offset` seconds. */
+/** The drum loop with a voice over it: syllables starting at irregular times, so the song is sung all the way. */
+async function writeSungSong(file: string, bpm: number, seconds: number, offset: number) {
+  const rate = 22_050;
+  const samples = new Float32Array(seconds * rate);
+  for (let k = 0; offset + (k * 60) / bpm < seconds - 0.2; k += 1) {
+    const start = Math.round((offset + (k * 60) / bpm) * rate);
+    for (let i = 0; i < rate * 0.15 && start + i < samples.length; i += 1) samples[start + i] += (k % 4 === 0 ? 1 : 0.55) * Math.exp(-i / (rate * 0.04)) * Math.sin((2 * Math.PI * 55 * i) / rate);
+  }
+  for (let t = 0.05, x = 5; t < seconds; t += 0.12 + ((x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 0.18) {
+    const start = Math.round(t * rate);
+    for (let i = 0; i < rate * 0.6 && start + i < samples.length; i += 1) samples[start + i] += 0.35 * Math.exp(-i / (rate * 0.12)) * (1 - Math.exp(-i / (rate * 0.005))) * Math.sin((2 * Math.PI * 220 * i) / rate);
+  }
+  const pcm = Buffer.alloc(samples.length * 2);
+  samples.forEach((v, i) => pcm.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 20000), i * 2));
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVEfmt ", 8); header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write("data", 36); header.writeUInt32LE(pcm.length, 40);
+  await writeFile(file, Buffer.concat([header, pcm]));
+}
+
 async function writeDrumLoop(file: string, bpm: number, seconds: number, offset: number) {
   const rate = 22_050;
   const samples = new Float32Array(seconds * rate);
@@ -52,6 +73,8 @@ const WEBHOOK_SECRET = "whsec_test";
 // The video model: a test pattern of the asked length, or a failure on chosen prompts.
 const generated: { prompt: string; seconds: number }[] = [];
 const sung: { audioFile: string; seconds: number }[] = [];
+/** Set for one sung take: the fake lip-sync model follows the song for 2 s, then sings something else (the rest backwards). */
+let driftNextSing = false;
 const referenced: { images: string[]; audio: string | null; prompt: string; aspect: string; seconds: number }[] = [];
 const recasts: { video: string; people: string[]; prompt: string | null; resolution: string; lipFix: string | null }[] = [];
 const provider: VideoProvider = {
@@ -73,6 +96,11 @@ const provider: VideoProvider = {
   },
   async lipSync(request, outFile) {
     sung.push({ audioFile: request.audioFile, seconds: request.seconds });
+    if (driftNextSing) {
+      driftNextSing = false;
+      await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-i", request.audioFile, "-filter_complex", "[1:a]atrim=0:2,asetpts=PTS-STARTPTS[a0];[1:a]atrim=start=2,asetpts=PTS-STARTPTS,areverse[a1];[a0][a1]concat=n=2:v=0:a=1,apad[a]", "-map", "0:v", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(request.seconds), outFile]);
+      return;
+    }
     // The performance comes back 150 ms late with the slice as its soundtrack, like a model that drifts.
     await run(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", `testsrc=size=216x384:rate=24:duration=${request.seconds}`, "-i", request.audioFile, "-filter_complex", "[1:a]adelay=150[a]", "-map", "0:v", "-map", "[a]", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", String(request.seconds), outFile]);
   },
@@ -115,6 +143,7 @@ before(async () => {
   await ff(["-f", "lavfi", "-i", "color=c=teal:size=480x640", "-frames:v", "1", path.join(fixtures, "dog.png")]);
   await ff(["-f", "lavfi", "-i", "sine=frequency=440:duration=30", "-ac", "2", path.join(fixtures, "song.wav")]);
   await writeDrumLoop(path.join(fixtures, "beat.wav"), 100, 30, 0.3);
+  await writeSungSong(path.join(fixtures, "sung.wav"), 100, 30, 0.3);
   await ff(["-f", "lavfi", "-i", "color=c=purple:size=480x640", "-frames:v", "1", path.join(fixtures, "stage.jpg")]);
   // A source video to re-create: three shots cut on the bars of its own 100 BPM loop (2.4 s bars from 0).
   await writeDrumLoop(path.join(fixtures, "src-sound.wav"), 100, 10, 0);
@@ -446,6 +475,35 @@ test("a lip-synced scene performs exactly the part of the song it plays over", a
   const at = 5.1 - 0.06 + best.lag / 24000;
   assert.ok(best.error < 0.01, `the slice is not a clean cut of the song (relative error ${best.error.toFixed(3)})`);
   assert.ok(Math.abs(at - 5.1) < 0.015, `scene 2 sings from ${at.toFixed(3)} s, not where it plays in the cut (5.1 s)`);
+});
+
+test("a sung take that stops following the song is cut on the beat before, and its picture covers the rest", async () => {
+  const { key, accountId } = await newAccount();
+  await payForCredit(accountId, 1000);
+  const cat = await upload(key, path.join(fixtures, "cat.jpg"));
+  const song = await upload(key, path.join(fixtures, "sung.wav"));
+  const { job } = (await (await api(key, "POST", "/v1/slop/quotes", { plan: { title: "Drift", aspect: "9:16", song: song.ref, scenes: [{ image: cat.ref, prompt: "the cat sings", seconds: 6, lipSync: true }] } })).json()) as { job: { id: string; credits: number } };
+  driftNextSing = true;
+  await api(key, "POST", `/v1/slop/${job.id}/approve`, { credits: job.credits });
+  const done = await waitForJob(key, job.id);
+  assert.equal(done.status, "succeeded", done.error ?? "");
+  const take = (await reel(key, job.id)).scenes[0].takes[0] as TakeView & { sync: { divergence: number; cutAt: number } | null };
+  assert.ok(take.sync && Math.abs(take.sync.divergence - 2) <= 0.1, `the take stops following about 2 s in (${JSON.stringify(take.sync)})`);
+  assert.ok(take.sync.cutAt <= take.sync.divergence && take.sync.cutAt > 1, `it is left on a beat or eighth just before (${take.sync.cutAt})`);
+  const video = path.join(dataDir, "slop", job.id, "video.mp4");
+  const rgb = (at: number) => new Promise<number[]>((resolve, reject) => {
+    const child = spawn(settings().ffmpeg, ["-hide_banner", "-loglevel", "error", "-ss", String(at), "-i", video, "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    child.on("error", reject);
+    child.on("close", () => resolve([...Buffer.concat(chunks)]));
+  });
+  const orange = (c: number[]) => c[0] > 180 && c[2] < 90;
+  assert.ok(!orange(await rgb(0.5)), "the take plays while it follows the song");
+  assert.ok(orange(await rgb(4.5)), "the scene's own picture covers the rest");
+  const { qa } = (await (await api(key, "GET", `/v1/slop/${job.id}/qa`)).json()) as { qa: { gates: { id: string; status: string; metrics: Record<string, number> }[] } };
+  const lipsync = qa.gates.find((g) => g.id === "lipsync");
+  assert.deepEqual([lipsync?.status, lipsync?.metrics.coveredScenes], ["pass", 1], "QA counts the covered scene");
 });
 
 test("lip-sync without a song is refused at the quote", async () => {
