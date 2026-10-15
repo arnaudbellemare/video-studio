@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>slopacc · Video Studio</title>
+<title>slop/acc</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f3f86'/%3E%3Cpath d='M6 4l6 4-6 4z' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
@@ -336,7 +336,7 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
   <header class="topbar" id="topbar"></header>
   <h1 id="heroTitle">What should we make?</h1>
 </div>
-<main id="view"><noscript><p class="muted" style="text-align:center">Video Studio needs JavaScript.</p></noscript></main>
+<main id="view"><noscript><p class="muted" style="text-align:center">slop/acc needs JavaScript.</p></noscript></main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div id="loopHost"></div>
 
@@ -640,7 +640,7 @@ function startSky() {
 /* ----------------------------------------------------------------- top bar */
 function renderTopbar(signedIn) {
   const bar = $('#topbar');
-  const brand = el('button', { class: 'glass', type: 'button', 'aria-label': 'Video Studio home', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, icon('home'), 'Video Studio');
+  const brand = el('button', { class: 'glass', type: 'button', 'aria-label': 'slop/acc home', onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) }, icon('home'), 'slop/acc');
   if (!signedIn || !S.data) return bar.replaceChildren(brand);
   const c = S.data.credits, a = S.data.account;
   const pill = el('button', { class: 'glass pill-bal', type: 'button', title: 'Credits', onclick: goCredits }, el('b', null, fmt(c.balance)), ' credits');
@@ -659,7 +659,7 @@ function goCredits() {
 /* ----------------------------------------------------------------- sign in */
 function showSignIn(msg) {
   ui = null;
-  $('#heroTitle').textContent = 'Make a video from your pictures';
+  $('#heroTitle').textContent = 'Make slop video that slaps.';
   renderTopbar(false);
   const box = el('section', { class: 'signin', 'aria-labelledby': 'si-h' });
   const errP = el('p', { class: 'err-text', role: 'alert', hidden: !msg }, msg || '');
