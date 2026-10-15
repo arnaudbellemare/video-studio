@@ -549,3 +549,9 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
 - 2026-10-15 (M1.4) On slopacc, lipsync and the two review gates fail with "not measured / not reviewed on slopacc
   yet" until those exist there. New D1 table `qa_reports` (migration 0006, additive). Not applied to the live D1 and
   not deployed (kickoff rule: no deploys); `GET /v1/reels/:id/qa`; reel views gain `qa`.
+- 2026-10-15 (M2.1) `DeclineKind` gains `"moderated"`: Hailuo/FLUX through OpenRouter refuse with a generic "Request
+  Moderated (Moderation Reasons: ...)" that does not say whether the image or the text tripped the filter. It gets the
+  allowed steps reword -> same image on another provider -> ask for another image (-> cutaway when it sings).
+  Steps per kind are in `stepsFor()`; a face refusal never rewords. Only a reword may run automatically
+  (STUDIO_LADDER_AUTO), a cutaway is proposed. The `declined` status migration is held for the user's OK (it
+  rebuilds `slop_takes` and D1 `takes`, which rewrites their rows).
