@@ -34,6 +34,7 @@ import { activity, balance as creditBalance, CreditError, creditsFromEnv, ensure
 import { ASPECTS, providerFromEnv, type VideoProvider, DEFAULT_DURATIONS } from "../pipeline/generate.ts";
 import { MAX_SCENES, SlopError, SlopJobs } from "./slop.ts";
 import { chatReworder } from "./moderation.ts";
+import { createPairCode, ensureGpu, GpuError, gpuOn, gpuStatus, revoke } from "./gpu.ts";
 import { addToPool, confirmedLook, confirmProfile, ensureTaste, nextPair, profile, recordTap, recordVerdict, TasteError } from "./taste.ts";
 import { planReel, songOverview } from "./reelplan.ts";
 import { lyricsFor } from "./lyrics.ts";
@@ -154,6 +155,7 @@ export class Studio {
     ensureRights(db);
     ensureRecastConsent(db);
     ensureTaste(db);
+    ensureGpu(db);
     this.credits = options.credits ?? creditsFromEnv();
     this.chatConfig = options.chat ?? chatFromEnv(options.publicUrl);
     const modelBase = options.modelLinkUrl ?? options.publicUrl;
@@ -1152,6 +1154,31 @@ export class Studio {
   /** Draft posting copy with the AI line; never posted. */
   slopPostingCopy(key: ApiKey, id: string) {
     return asStudioError(() => this.slop.postingCopy(key, id));
+  }
+
+  /* ---------------- GPU worker (STUDIO_GPU=on) ---------------- */
+
+  /** Runs a GPU call, 404 while the GPU worker is off, with its errors as studio errors. */
+  gpu<T>(fn: () => T): T {
+    if (!gpuOn()) throw new StudioError(404, "not_enabled", "the GPU worker is off on this studio (STUDIO_GPU=on turns it on)");
+    try {
+      return fn();
+    } catch (error) {
+      if (error instanceof GpuError) throw new StudioError(error.status, error.code, error.message);
+      throw error;
+    }
+  }
+
+  gpuPairCode(key: ApiKey) {
+    return this.gpu(() => createPairCode(this.db, key));
+  }
+
+  gpuRevoke(key: ApiKey, workerId: string) {
+    return this.gpu(() => revoke(this.db, key, workerId));
+  }
+
+  gpuStatus(key: ApiKey) {
+    return this.gpu(() => gpuStatus(this.db, key));
   }
 
   /* ---------------- taste (STUDIO_TASTE=on) ---------------- */

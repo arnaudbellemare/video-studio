@@ -10,6 +10,8 @@ import { buildMcpServer, type Backend } from "./mcp.ts";
 import { boardPage } from "./board.ts";
 import { listMedia } from "./library.ts";
 import { tastePage } from "./taste-page.ts";
+import { authWorker, finishJob, GpuError, hello, nextJob, putOutput, rotate } from "./gpu.ts";
+import { GPU_LIMITS } from "../pipeline/gpu/protocol.ts";
 import { FILES, type FileKind, REEL, Studio, StudioError } from "./service.ts";
 
 const MAX_BODY = 256 * 1024;
@@ -41,13 +43,13 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** The raw request body, for signature checks (a webhook must be verified byte for byte). */
-async function readRaw(req: IncomingMessage): Promise<Buffer> {
+/** The raw request body (a webhook must be verified byte for byte; a GPU output is checked against its sha256), at most `cap` bytes. */
+async function readRaw(req: IncomingMessage, cap = MAX_BODY): Promise<Buffer> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new StudioError(413, "body_too_large", `request body over ${MAX_BODY} bytes`);
+    if (size > cap) throw new StudioError(413, "body_too_large", `request body over ${cap} bytes`);
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);
@@ -143,6 +145,7 @@ export function localBackend(studio: Studio, key: ApiKey): Backend {
     getReel: async (id) => studio.slopJob(key, id),
     getQa: async (id) => studio.slopQa(key, id),
     getSpend: async (id) => studio.slopSpend(key, id),
+    gpuStatus: async () => studio.gpuStatus(key),
     tasteProfile: async () => studio.tasteProfile(key),
     tasteVerdict: async (verdict) => studio.tasteVerdict(key, verdict),
     tasteConfirm: async (version) => studio.tasteConfirm(key, { version }),
@@ -203,6 +206,8 @@ export function createHandler(studio: Studio) {
         const manifest = JSON.parse(await readFile(path.join(dist, "app.json"), "utf8").catch(() => "null")) as { file?: string } | null;
         if (!manifest?.file) throw new StudioError(404, "not_found", "no app build is published here");
         if (parts[1] === "app.json") return send(res, 200, manifest);
+        // Never a script or an archive to run: the studio serves no installer (GPU worker included).
+        if (/\.(sh|ps1|zip|bat|cmd|exe)$/i.test(parts[1])) throw new StudioError(404, "not_found", "no such download");
         if (parts[1] === manifest.file) return streamFile(req, res, path.join(dist, manifest.file), "application/gzip", manifest.file);
         throw new StudioError(404, "not_found", "no such download");
       }
@@ -291,6 +296,29 @@ export function createHandler(studio: Studio) {
           throw new StudioError(404, "file_not_found", "file not available");
         }
         return streamFile(req, res, file, CONTENT_TYPES[kind as FileKind], `${id}-${FILES[kind as FileKind]}`);
+      }
+
+      // The GPU worker's own routes: a pairing code, or the worker's token (scoped to /v1/gpu/*; never an API key).
+      if (parts[0] === "v1" && parts[1] === "gpu" && ["hello", "next", "rotate", "jobs"].includes(parts[2] ?? "")) {
+        const asStudio = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+          try {
+            return await studio.gpu(fn);
+          } catch (error) {
+            if (error instanceof GpuError) throw new StudioError(error.status, error.code, error.message);
+            throw error;
+          }
+        };
+        if (method === "POST" && parts[2] === "hello" && parts.length === 3) return send(res, 201, await asStudio(async () => hello(studio.db, await readJson(req), clientIp(req))));
+        const worker = studio.gpu(() => authWorker(studio.db, bearer(req)));
+        if (!worker) throw new StudioError(401, "unauthorized", "missing or invalid GPU worker token");
+        if (method === "POST" && parts[2] === "next" && parts.length === 3) return send(res, 200, { job: await asStudio(() => nextJob(studio.db, worker, Number(url.searchParams.get("wait") ?? 0))) });
+        if (method === "POST" && parts[2] === "rotate" && parts.length === 3) return send(res, 200, await asStudio(() => rotate(studio.db, worker)));
+        if (method === "PUT" && parts[2] === "jobs" && parts[4] === "out" && parts.length === 6) {
+          const bytes = await readRaw(req, GPU_LIMITS.outputBytes);
+          return send(res, 201, await asStudio(() => putOutput(studio.db, studio.options.dataDir, worker, parts[3], parts[5], bytes, String(req.headers["x-sha256"] ?? "") || undefined)));
+        }
+        if (method === "POST" && parts[2] === "jobs" && parts[4] === "done" && parts.length === 5) return send(res, 200, await asStudio(async () => finishJob(studio.db, worker, parts[3], await readJson(req))));
+        throw new StudioError(404, "not_found", "no such route");
       }
 
       const key = authenticate(studio.db, bearer(req));
@@ -421,6 +449,11 @@ export function createHandler(studio: Studio) {
         if (parts[5] === "select") return send(res, 202, studio.slopSelect(key, parts[2], scene, ((await readJson(req)) as { take?: unknown }).take));
       }
       if (method === "POST" && parts[1] === "chat" && parts.length === 2) return send(res, 200, await studio.chat(key, await readJson(req)));
+      if (parts[1] === "gpu") {
+        if (method === "POST" && parts[2] === "pair-codes" && parts.length === 3) return send(res, 201, studio.gpuPairCode(key));
+        if (method === "DELETE" && parts[2] === "workers" && parts.length === 4) return send(res, 200, studio.gpuRevoke(key, parts[3]));
+        if (method === "GET" && parts[2] === "status" && parts.length === 3) return send(res, 200, studio.gpuStatus(key));
+      }
       if (parts[1] === "taste") {
         const route = `${method} ${parts.slice(2).join("/")}`;
         if (route === "POST pool") return send(res, 201, await studio.tastePool(key, await readJson(req)));

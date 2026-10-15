@@ -668,3 +668,16 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   approved reel. Node only (the Worker refuses the style).
 - 2026-10-15 (M6) The `/taste` page reuses the studio page's key (`vs.key`, same origin). Its script was checked to
   parse and the route is tested; the page was not driven in a browser.
+- 2026-10-15 (M7) Server side only, behind `STUDIO_GPU=on` (off by default; every `/v1/gpu/*` route answers 404
+  `not_enabled`, and MCP `gpu_status` registers only when on). The worker package itself (`packages/gpu-worker` or
+  `python/gpu_worker`) is not built: the spec calls it optional later, and the protocol it would speak is in
+  `pipeline/gpu/protocol.ts`. Tokens look like `gpw_<id>.<secret>`: the id finds the row and the secret's sha256 is
+  compared with `timingSafeEqual`; a worker token is never an API key and opens nothing outside `/v1/gpu/*`. Pairing
+  codes and tokens are stored as sha256 only. 30 wrong codes a minute from one address lock that address out for the
+  minute, right codes included. Revoking a worker returns its claimed jobs to the queue. Added `POST /v1/gpu/rotate`
+  and `GET /v1/gpu/status` beside the spec's routes. Output names are a closed list per task, at most 33 MiB, checked
+  against the sent sha256 and against their kind (WAV/PNG magic, `{ word, start, end }` lists).
+- 2026-10-15 (M7) `gpuOrCpu` is the CPU-fallback seam (no live worker, or not done in time: the CPU does it), tested
+  on its own; it is not yet wired into song analysis or lyrics, because no worker exists to take those jobs. The app
+  download route now refuses `.sh`, `.ps1`, `.zip`, `.bat`, `.cmd` and `.exe` names (it serves only the `.tgz` app
+  archive), and a test checks no server source serves such files.

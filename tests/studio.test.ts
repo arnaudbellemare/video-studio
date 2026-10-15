@@ -3,7 +3,7 @@
 // together with real ffmpeg, refunds on failure, and the chat director's tool surface.
 // Replaced seams: the video model (network, money), the chat model, and Stripe's HTTP API.
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -18,6 +18,8 @@ import { Studio } from "../server/service.ts";
 import { createKey } from "../server/keys.ts";
 import { probe } from "../pipeline/qa/probe.ts";
 import { measureLoudness } from "../pipeline/sound.ts";
+import { enqueue, gpuOrCpu } from "../server/gpu.ts";
+import { readdirSync } from "node:fs";
 import { GenerationError, type VideoProvider } from "../pipeline/generate.ts";
 import { REWORD_SYSTEM } from "../pipeline/moderation.ts";
 import { run, settings } from "../pipeline/env.ts";
@@ -1364,6 +1366,145 @@ test("taste: each account's own pool, a feed that never repeats, verdicts word f
   } finally {
     delete process.env.STUDIO_TASTE;
   }
+});
+
+test("gpu: off by default, nothing answers", async () => {
+  const { key } = await newAccount();
+  assert.equal((await api(key, "POST", "/v1/gpu/pair-codes")).status, 404);
+  assert.equal((await api(null, "POST", "/v1/gpu/hello", { code: "x", name: "pc" })).status, 404);
+});
+
+/** Turns the GPU worker on for one test. */
+async function withGpu(fn: () => Promise<void>) {
+  process.env.STUDIO_GPU = "on";
+  try {
+    await fn();
+  } finally {
+    delete process.env.STUDIO_GPU;
+  }
+}
+const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+async function pairWorker(key: string, name = "home pc") {
+  const { code } = (await (await api(key, "POST", "/v1/gpu/pair-codes")).json()) as { code: string };
+  const res = await api(null, "POST", "/v1/gpu/hello", { code, name });
+  assert.equal(res.status, 201, await res.clone().text());
+  return { code, ...((await res.json()) as { workerId: string; token: string }) };
+}
+
+test("gpu pairing: a code works once and expires, tokens are hashed at rest, and the 31st wrong code is refused", () => withGpu(async () => {
+  const { key } = await newAccount();
+  const worker = await pairWorker(key);
+  let bad = 0;
+  const again = await api(null, "POST", "/v1/gpu/hello", { code: worker.code, name: "second" });
+  bad += 1;
+  assert.equal(again.status, 401, "a pairing code is single use");
+  const { code } = (await (await api(key, "POST", "/v1/gpu/pair-codes")).json()) as { code: string };
+  studio.db.prepare("UPDATE gpu_pair_codes SET expires_at = ? WHERE code_hash = ?").run(new Date(Date.now() - 1000).toISOString(), sha(code));
+  assert.equal((await api(null, "POST", "/v1/gpu/hello", { code, name: "late" })).status, 401, "an expired code is refused");
+  bad += 1;
+
+  const stored = studio.db.prepare("SELECT token_hash FROM gpu_workers WHERE id = ?").get(worker.workerId) as { token_hash: string };
+  const secret = worker.token.split(".")[1];
+  assert.equal(stored.token_hash, sha(secret), "the token is stored as its sha256 only");
+  assert.ok(!JSON.stringify(studio.db.prepare("SELECT * FROM gpu_workers").all()).includes(secret) && !JSON.stringify(studio.db.prepare("SELECT * FROM gpu_pair_codes").all()).includes(code), "no secret or code in clear");
+
+  assert.equal((await api(worker.token, "POST", "/v1/gpu/next")).status, 200, "the worker's own token works");
+  assert.equal((await api(`${worker.workerId}.${"A".repeat(43)}`, "POST", "/v1/gpu/next")).status, 401, "a wrong token is refused");
+  assert.equal((await api(key, "POST", "/v1/gpu/next")).status, 401, "an API key is not a worker token");
+  assert.equal((await api(worker.token, "GET", "/v1/media")).status, 401, "a worker token opens nothing outside /v1/gpu");
+
+  for (;;) {
+    const res = await api(null, "POST", "/v1/gpu/hello", { code: `wrong${bad}`, name: "guess" });
+    if (res.status === 429) break;
+    assert.equal(res.status, 401);
+    bad += 1;
+    assert.ok(bad <= 30, "refused by the 31st try");
+  }
+  assert.equal(bad, 30, "30 wrong codes a minute, then 429");
+  const locked = await pairWorker(key).catch((e: Error) => e);
+  assert.ok(locked instanceof Error, "while locked out, even a right code waits");
+  // This test's wrong tries came from the shared test address; clear them for the tests after it.
+  studio.db.prepare("DELETE FROM gpu_bad_codes").run();
+}));
+
+test("gpu jobs: a worker claims only its owner's jobs, leases run out, outputs are checked, tokens rotate and revoke", () => withGpu(async () => {
+  const a = await newAccount();
+  const b = await newAccount();
+  const [wa, wa2, wb] = [await pairWorker(a.key, "a1"), await pairWorker(a.key, "a2"), await pairWorker(b.key, "b1")];
+  const next = async (token: string) => ((await (await api(token, "POST", "/v1/gpu/next")).json()) as { job: { id: string; task: string; outputs: string[] } | null }).job;
+  const id = enqueue(studio.db, a.accountId, "align_lyrics", [{ name: "song.wav", url: "https://example.test/x", sha256: "0".repeat(64) }], { language: "en" });
+  assert.equal(await next(wb.token), null, "B's worker never sees A's jobs");
+  const job = await next(wa.token);
+  assert.deepEqual([job?.id, job?.task, job?.outputs], [id, "align_lyrics", ["words.json"]]);
+  assert.equal(await next(wa2.token), null, "a claimed job is not handed out twice");
+  studio.db.prepare("UPDATE gpu_jobs SET lease_until = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), id);
+  assert.equal((await next(wa2.token))?.id, id, "a lapsed lease goes back to the queue");
+
+  const put = (token: string, name: string, body: Buffer, digest = sha(body)) => fetch(`${base}/v1/gpu/jobs/${id}/out/${name}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "x-sha256": digest }, body: new Uint8Array(body) });
+  const words = Buffer.from(JSON.stringify([{ word: "hey", start: 0.1, end: 0.4 }]));
+  assert.equal((await put(wa.token, "words.json", words)).status, 409, "the first worker lost the lease");
+  assert.equal((await put(wa2.token, "run.sh", words)).status, 400, "only the task's own outputs");
+  assert.equal((await put(wa2.token, "words.json", words, "f".repeat(64))).status, 400, "a sha256 that does not match is refused");
+  assert.equal((await put(wa2.token, "words.json", Buffer.from("{\"not\": \"words\"}"))).status, 400, "an output must be what its name says");
+  assert.equal((await put(wa2.token, "words.json", Buffer.alloc(33 * 1024 * 1024 + 1, 32))).status, 413, "outputs are capped at 33 MiB");
+  assert.equal((await api(wa2.token, "POST", `/v1/gpu/jobs/${id}/done`, { ok: true })).status, 409, "done needs every output");
+  assert.equal((await put(wa2.token, "words.json", words)).status, 201);
+  assert.equal((await api(wa2.token, "POST", `/v1/gpu/jobs/${id}/done`, { ok: true })).status, 200);
+  assert.equal((studio.db.prepare("SELECT state FROM gpu_jobs WHERE id = ?").get(id) as { state: string }).state, "done");
+
+  const rotated = (await (await api(wa.token, "POST", "/v1/gpu/rotate")).json()) as { token: string };
+  assert.equal((await api(wa.token, "POST", "/v1/gpu/next")).status, 401, "the old token stops at once");
+  assert.equal((await api(rotated.token, "POST", "/v1/gpu/next")).status, 200);
+  assert.equal((await api(b.key, "DELETE", `/v1/gpu/workers/${wa.workerId}`)).status, 404, "B cannot revoke A's worker");
+  assert.equal((await api(a.key, "DELETE", `/v1/gpu/workers/${wa.workerId}`)).status, 200);
+  assert.equal((await api(rotated.token, "POST", "/v1/gpu/next")).status, 401, "a revoked worker is locked out");
+  const status = (await (await api(a.key, "GET", "/v1/gpu/status")).json()) as { workers: { id: string; revoked: boolean }[]; jobs: Record<string, number> };
+  assert.deepEqual(status.workers.map((w) => w.revoked), [true, false]);
+  assert.ok(!JSON.stringify(status).includes(rotated.token.split(".")[1]), "status shows no token");
+}));
+
+test("gpu or cpu: the CPU does the work when no worker is live, or when the worker does not finish in time", () => withGpu(async () => {
+  const { key, accountId } = await newAccount();
+  const cpu = async () => "cpu result";
+  const fromGpu = async (folder: string) => `gpu result from ${readdirSync(folder).join(",")}`;
+  const input = [{ name: "song.wav", url: "https://example.test/x", sha256: "0".repeat(64) }];
+  assert.deepEqual(await gpuOrCpu(studio.db, dataDir, accountId, "align_lyrics", input, {}, fromGpu, cpu, { timeoutMs: 200, pollMs: 20 }), { via: "cpu", result: "cpu result" }, "no worker: straight to the CPU");
+  const worker = await pairWorker(key);
+  const started = Date.now();
+  const slow = await gpuOrCpu(studio.db, dataDir, accountId, "align_lyrics", input, {}, fromGpu, cpu, { timeoutMs: 300, pollMs: 20 });
+  const waited = Date.now() - started;
+  assert.equal(slow.via, "cpu", "a worker that does not finish in time is not waited for");
+  assert.ok(waited >= 280 && waited < 1000, `it gave up after its 300 ms timeout (${waited} ms)`);
+  assert.equal((studio.db.prepare("SELECT state FROM gpu_jobs WHERE owner = ? ORDER BY created_at DESC LIMIT 1").get(accountId) as { state: string }).state, "expired");
+  // A worker that does the job in time.
+  const run = gpuOrCpu(studio.db, dataDir, accountId, "align_lyrics", input, {}, fromGpu, cpu, { timeoutMs: 5000, pollMs: 20 });
+  let job: { id: string } | null = null;
+  for (let i = 0; i < 50 && !job; i += 1) {
+    job = ((await (await api(worker.token, "POST", "/v1/gpu/next")).json()) as { job: { id: string } | null }).job;
+    if (!job) await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(job, "the worker got the job");
+  const words = Buffer.from(JSON.stringify([{ word: "hey", start: 0.1, end: 0.4 }]));
+  await fetch(`${base}/v1/gpu/jobs/${job.id}/out/words.json`, { method: "PUT", headers: { authorization: `Bearer ${worker.token}`, "x-sha256": sha(words) }, body: new Uint8Array(words) });
+  await api(worker.token, "POST", `/v1/gpu/jobs/${job.id}/done`, { ok: true });
+  assert.deepEqual(await run, { via: "gpu", result: "gpu result from words.json" });
+}));
+
+test("the studio serves no script or archive to run: no route hands out .sh, .ps1 or .zip", async () => {
+  const sources = readdirSync(path.join(import.meta.dirname, "..", "server")).filter((f) => f.endsWith(".ts"));
+  for (const file of sources) {
+    const code = await readFile(path.join(import.meta.dirname, "..", "server", file), "utf8");
+    // The only mention allowed is the guard that refuses them.
+    const mentions = code.split("\n").filter((line) => /\.(sh|ps1|zip)\b/.test(line) && !line.includes("Never a script or an archive") && !/\.test\(parts\[1\]\)/.test(line));
+    assert.deepEqual(mentions, [], `${file} mentions a script or archive`);
+  }
+  await withGpu(async () => {
+    for (const name of ["install.sh", "worker.ps1", "worker.zip"]) {
+      const res = await fetch(`${base}/v1/gpu/${name}`);
+      assert.ok(res.status === 401 || res.status === 404, `${name}: ${res.status}`);
+      assert.notEqual(res.headers.get("content-type"), "application/x-sh");
+    }
+  });
 });
 
 test("an expired quote cannot be approved", async () => {

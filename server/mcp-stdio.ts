@@ -71,6 +71,7 @@ const backend: Backend = {
   getReel: (id) => get(`/v1/slop/${encodeURIComponent(id)}`),
   getQa: (id) => get(`/v1/slop/${encodeURIComponent(id)}/qa`),
   getSpend: (id) => get(`/v1/slop/${encodeURIComponent(id)}/spend`),
+  gpuStatus: () => get("/v1/gpu/status"),
   tasteProfile: () => get("/v1/taste/profile"),
   tasteVerdict: async (verdict) => (await call("POST", "/v1/taste/verdict", verdict)).json(),
   tasteConfirm: async (version) => (await call("POST", "/v1/taste/profile", { version })).json(),

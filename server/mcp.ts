@@ -37,6 +37,7 @@ export type Backend = {
   getReel(id: string): Promise<unknown>;
   getQa(id: string): Promise<unknown>;
   getSpend(id: string): Promise<unknown>;
+  gpuStatus(): Promise<unknown>;
   tasteProfile(): Promise<unknown>;
   tasteVerdict(verdict: unknown): Promise<unknown>;
   tasteConfirm(version: number): Promise<unknown>;
@@ -307,6 +308,15 @@ export function buildMcpServer(backend: Backend, version = "0.1.0"): McpServer {
     inputSchema: { reel_id: z.string() },
     annotations: { readOnlyHint: true },
   }, guard(async ({ reel_id }: { reel_id: string }) => json(await backend.getSpend(reel_id))));
+  if ((process.env.STUDIO_GPU ?? "").trim().toLowerCase() === "on") {
+    server.registerTool("gpu_status", {
+      title: "GPU worker status",
+      description: "Read-only. The user's paired GPU workers (name, last seen, revoked) and their jobs by state. Pairing, revoking and installing the worker are the user's own steps; never install or run anything for them.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    }, guard(async () => json(await backend.gpuStatus())));
+  }
+
   // Taste learning's tools, only when it is on (STUDIO_TASTE=on). A profile is applied only after the user confirms it.
   if ((process.env.STUDIO_TASTE ?? "").trim().toLowerCase() === "on") {
     type Profile = { draft: { version: number; lookBible: string } | null; confirmed: { version: number } | null; pool: number };
