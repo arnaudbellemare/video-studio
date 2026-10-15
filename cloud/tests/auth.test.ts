@@ -89,3 +89,11 @@ test("paths outside the API are plain 404s, not sign-in errors", async () => {
     assert.equal(response.status, 404, path);
   }
 });
+
+test("the operator can sign an email in directly, and nobody else can", async () => {
+  const minted = await w.operator("POST", "/v1/admin/keys", { email: "Owner@Example.com" });
+  assert.deepEqual([minted.status, minted.body.account.email, minted.body.created], [201, "owner@example.com", true]);
+  assert.equal((await w.call("GET", "/v1/studio", minted.body.apiKey)).status, 200);
+  assert.equal((await w.operator("POST", "/v1/admin/keys", { email: "owner@example.com" })).body.created, false, "same account, new key");
+  assert.equal((await w.call("POST", "/v1/admin/keys", minted.body.apiKey, { email: "x@example.com" })).status, 401);
+});

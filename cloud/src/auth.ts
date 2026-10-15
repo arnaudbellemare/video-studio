@@ -74,6 +74,12 @@ export async function verifyCode(env: Env, input: { email?: unknown; code?: unkn
   // Spend the code: only one caller deletes it, and only that caller gets a key.
   const spent = await env.DB.prepare("DELETE FROM login_codes WHERE email = ? AND code_hash = ?").bind(email, given).run();
   if (spent.meta.changes !== 1) throw wrong;
+  return issueKey(env, email);
+}
+
+/** A new key (shown once) for an email whose owner is proven, creating its account the first time. */
+export async function issueKey(env: Env, address: unknown): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
+  const email = normalEmail(address);
   const existing = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
   const accountId = existing?.id ?? newId("acct");
   const keyId = newId("key");

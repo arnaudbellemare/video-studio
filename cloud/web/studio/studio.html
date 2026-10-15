@@ -710,7 +710,24 @@ function showSignIn(msg) {
       el('label', { class: 'field', for: 'si-code' }, 'Code', input), btn,
       el('button', { class: 'btn', type: 'button', onclick: () => { setErr(''); token = null; panel.replaceChildren(emailForm()); } }, 'Use another email'));
   }
-  box.append(el('h2', { id: 'si-h' }, 'Sign in'), errP, panel);
+  function keyForm() {
+    const input = el('input', { type: 'password', id: 'si-key', autocomplete: 'off', spellcheck: 'false', required: true, placeholder: 'vs_…' });
+    const btn = el('button', { class: 'btn primary', type: 'submit' }, 'Sign in');
+    return el('form', {
+      class: 'form',
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const key = input.value.trim();
+        if (!/^vs_[A-Za-z0-9_-]{20,80}$/.test(key)) return setErr('That does not look like a slopacc key.');
+        btn.disabled = true; btn.textContent = 'Checking…'; setErr('');
+        writeKey(key);
+        try { const d = await api('/v1/studio', { key }); S.key = key; enterApp(d); }
+        catch (er) { writeKey(null); setErr(er.status === 401 ? 'That key was not accepted.' : er.message); btn.disabled = false; btn.textContent = 'Sign in'; }
+      }
+    }, el('label', { class: 'field', for: 'si-key' }, 'Your key', input), btn);
+  }
+  const keyLink = el('button', { class: 'btn', type: 'button', onclick: () => { setErr(''); panel.replaceChildren(keyForm()); keyLink.hidden = true; } }, 'Have a key? Sign in with it');
+  box.append(el('h2', { id: 'si-h' }, 'Sign in'), errP, panel, keyLink);
   $('#view').replaceChildren(el('div', { class: 'wrap' }, box));
   $('#loopHost').replaceChildren();
   fetch('/v1/public').then((r) => r.json()).then((c) => {

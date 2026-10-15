@@ -1,6 +1,6 @@
 // slopacc.com's Worker: the thin API behind the studio page. The page and its assets are static files; every
 // /v1 route lands here. Nothing here runs longer than a request: the browser drives the slow parts.
-import { acceptRights, authenticate, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
+import { acceptRights, authenticate, issueKey, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
 import { billingReady, packList, purchases, startCheckout, stripeWebhook } from "./billing.ts";
 import { usage } from "./budget.ts";
 import { activity, balance, grant, recentEvents } from "./credits.ts";
@@ -96,6 +96,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (parts[1] === "admin" && !(await isOperator(env, request))) throw new HttpError(401, "unauthorized", "operator only");
   if (method === "GET" && url.pathname === "/v1/admin/usage") return json(200, await usage(env));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
+  // The operator signs an email in directly (the owner's own account while sign-in mail is not set up).
+  if (method === "POST" && url.pathname === "/v1/admin/keys") return json(201, await issueKey(env, ((await readJson(request)) as { email?: unknown }).email));
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
     // Accounts exist only for proven emails, so a grant by email reaches the inbox's owner. The reference is
     // required: a retried grant with the same reference adds nothing.
