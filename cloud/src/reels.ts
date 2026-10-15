@@ -9,6 +9,8 @@ import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
+import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
+import { ladderAuto, rewordPrompt } from "./moderation.ts";
 import { latestQa, parseMeasurements, qaSummary, recordQa } from "./qa.ts";
 import { styleById } from "./styles.ts";
 
@@ -45,7 +47,7 @@ const planSchema = z.object({
 }).strict();
 
 type ReelRow = { id: string; key_id: string; account_id: string | null; title: string; plan_json: string; model_json: string | null; credits: number; scene_credits_json: string; status: string; video_media: string | null; quote_expires_at: string; created_at: string; approved_at: string | null; finished_at: string | null };
-type TakeRow = { reel_id: string; scene: number; take: number; status: string; model: string; job_id: string | null; poll_url: string | null; prompt: string; clip_media: string | null; credits: number; cost_usd: number | null; error: string | null; created_at: string; finished_at: string | null };
+type TakeRow = { reel_id: string; scene: number; take: number; status: string; model: string; job_id: string | null; poll_url: string | null; prompt: string; clip_media: string | null; credits: number; cost_usd: number | null; error: string | null; created_at: string; finished_at: string | null; decline_kind: DeclineKind | null; start_json: string | null };
 
 export { plainPerSecond, sceneCredits } from "./pricing.ts";
 
@@ -143,6 +145,35 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   if (audio && !cast.length) throw new HttpError(400, "invalid_request", "only a scene with a cast hears its song slice");
   if (scene.lipSync && !audio) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} sings: send its song slice`);
   const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution">) : await videoModel(env);
+  const { prompt, body } = await sceneRequest(env, origin, plan, sceneIndex, images, audio, parsed.data.change ?? null, model, null);
+  const shares = JSON.parse(row.scene_credits_json) as number[];
+  // Claim the scene before paying the model: of any number of concurrent starts, exactly one inserts its take
+  // and goes on to submit; the others stop here. The start input is kept so a reworded take can be rebuilt.
+  const start: StoredStart = { ...parsed.data, origin };
+  const claim = await env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, start_json, created_at) VALUES (?, ?, 1, 'running', ?, ?, ?, ?, ?)")
+    .bind(id, sceneIndex, model.id, prompt, shares[sceneIndex], JSON.stringify(start), now()).run();
+  if (claim.meta.changes !== 1) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
+  let job: Awaited<ReturnType<typeof submitVideo>>;
+  try {
+    job = await submitVideo(env, body);
+  } catch (error) {
+    // The model refused or could not be reached: release the claim so the scene can be started again. A filter
+    // refusal says which kind it was.
+    await env.DB.prepare("DELETE FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND job_id IS NULL").bind(id, sceneIndex).run();
+    const kind = error instanceof HttpError ? classifyDecline(error.message) : "unknown";
+    if (error instanceof HttpError && isDecline(kind)) throw new HttpError(error.status, error.code, error.message, { ...(error.details as object | undefined), declineKind: kind });
+    throw error;
+  }
+  await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 1").bind(job.id, job.polling_url ?? null, id, sceneIndex).run();
+  return reelView(env, key, id, origin);
+}
+
+type StoredStart = z.infer<typeof startSchema> & { origin: string };
+
+/** The video model's request for a scene; `text` (a reword) stands in for the scene's own prompt. */
+async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex: number, images: MediaRow[], audio: MediaRow | null, change: string | null, model: Pick<VideoModel, "id" | "resolution">, text: string | null): Promise<{ prompt: string; body: Record<string, unknown> }> {
+  const scene = text ? { ...plan.scenes[sceneIndex], prompt: text } : plan.scenes[sceneIndex];
+  const cast = scene.with ?? [];
   const look = styleById(plan.style)?.look ?? null;
   const links = await Promise.all(images.map((image) => fileLink(env, origin, image)));
   let prompt: string;
@@ -150,36 +181,21 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   if (cast.length) {
     const cuts = plan.scenes.map((s) => s.cut ?? s.seconds);
     const ctx: SceneContext = { index: sceneIndex, count: plan.scenes.length, songFrom: plan.song && plan.songStart !== undefined ? plan.songStart + cuts.slice(0, sceneIndex).reduce((a, b) => a + b, 0) : null, plays: cuts[sceneIndex], audio: audio ? (scene.lipSync ? "sung" : "bed") : null, cues: null, look };
-    prompt = castPrompt(plan, scene, parsed.data.change ?? null, ctx);
+    prompt = castPrompt(plan, scene, change, ctx);
     body = {
       model: model.id, resolution: model.resolution, generate_audio: false, prompt, duration: scene.seconds, aspect_ratio: plan.aspect,
       input_references: [...links.map((url) => ({ type: "image_url", image_url: { url } })), ...(audio ? [{ type: "audio_url", audio_url: { url: await fileLink(env, origin, audio) } }] : [])],
     };
   } else {
-    prompt = [scene.prompt, parsed.data.change ? `Change for this take: ${parsed.data.change}` : null, look ? `Look: ${look}` : null].filter(Boolean).join("\n");
+    prompt = [scene.prompt, change ? `Change for this take: ${change}` : null, look ? `Look: ${look}` : null].filter(Boolean).join("\n");
     body = { model: model.id, resolution: model.resolution, generate_audio: false, prompt, duration: scene.seconds, aspect_ratio: plan.aspect, frame_images: [{ type: "image_url", image_url: { url: links[0] }, frame_type: "first_frame" }] };
   }
-  const shares = JSON.parse(row.scene_credits_json) as number[];
-  // Claim the scene before paying the model: of any number of concurrent starts, exactly one inserts its take
-  // and goes on to submit; the others stop here.
-  const claim = await env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, created_at) VALUES (?, ?, 1, 'running', ?, ?, ?, ?)")
-    .bind(id, sceneIndex, model.id, prompt, shares[sceneIndex], now()).run();
-  if (claim.meta.changes !== 1) throw new HttpError(409, "already_started", `scene ${sceneIndex + 1} already has its take`);
-  let job: Awaited<ReturnType<typeof submitVideo>>;
-  try {
-    job = await submitVideo(env, body);
-  } catch (error) {
-    // The model refused or could not be reached: release the claim so the scene can be started again.
-    await env.DB.prepare("DELETE FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND job_id IS NULL").bind(id, sceneIndex).run();
-    throw error;
-  }
-  await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 1").bind(job.id, job.polling_url ?? null, id, sceneIndex).run();
-  return reelView(env, key, id, origin);
+  return { prompt, body };
 }
 
 /** Fails a running take and refunds its scene, in one transaction (the refund only lands if the take failed). */
-async function failTake(env: Env, reel: Pick<ReelRow, "id" | "account_id">, take: Pick<TakeRow, "scene" | "take" | "credits">, reason: string): Promise<void> {
-  const statements = [env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ? AND status = 'running'").bind(reason.slice(0, 1000), now(), reel.id, take.scene, take.take)];
+async function failTake(env: Env, reel: Pick<ReelRow, "id" | "account_id">, take: Pick<TakeRow, "scene" | "take" | "credits">, reason: string, kind: DeclineKind | null = null): Promise<void> {
+  const statements = [env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, decline_kind = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = ? AND status = 'running'").bind(reason.slice(0, 1000), kind, now(), reel.id, take.scene, take.take)];
   if (reel.account_id) statements.push(refundStatement(env, reel.account_id, take.credits, `${reel.id}:scene${take.scene + 1}`, { reelId: reel.id, scene: take.scene, take: take.take }));
   await env.DB.batch(statements);
 }
@@ -208,16 +224,101 @@ async function advanceTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "acco
         .bind(media, typeof job.usage?.cost === "number" ? job.usage.cost : null, now(), reel.id, take.scene, take.take).run();
       // Another poll got there first: its copy is the take's clip, this one goes.
       if (moved.meta.changes !== 1) await deleteMedia(env, media);
+      else if (take.take > 1) await logReword(env, reel.id, take, "succeeded");
       return;
     }
     if (["failed", "cancelled", "expired"].includes(job.status)) {
-      await failTake(env, reel, take, job.error || `the video job ${job.status}`);
+      const reason = job.error || `the video job ${job.status}`;
+      const kind = job.status === "failed" ? classifyDecline(job.error) : "unknown";
+      const declined = isDecline(kind) ? kind : null;
+      if (declined && take.take === 1 && (await rewordTake(env, reel, take, declined, reason))) return;
+      await failTake(env, reel, take, reason, declined);
+      if (take.take > 1) await logReword(env, reel.id, take, declined ? "declined" : "failed");
       return;
     }
   } catch (error) {
     if (ageMinutes(take.created_at) <= TAKE_MAX_MINUTES) throw error;
   }
   if (ageMinutes(take.created_at) > TAKE_MAX_MINUTES) await failTake(env, reel, take, `the video job did not finish within ${TAKE_MAX_MINUTES} minutes`);
+}
+
+/**
+ * A take 1 a filter refused, reworded once on its own (STUDIO_LADDER_AUTO): take 1 fails without a refund and take 2
+ * starts under the same credit, in one batch, so of concurrent polls exactly one moves it on (and a crash before
+ * the submit leaves take 2 to the claim timeout, which refunds). The scene's own text is reworded and the request is
+ * rebuilt with fresh links; the pictures are the same, never altered. Returns false when the ladder offers no
+ * automatic reword, and the caller fails and refunds the take as usual.
+ */
+async function rewordTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "account_id">, take: TakeRow, kind: DeclineKind, reason: string): Promise<boolean> {
+  if (ladderAuto(env) !== "reword" || !take.start_json || !env.OPENROUTER_API_KEY) return false;
+  const row = await env.DB.prepare("SELECT plan_json, model_json, ladder_json FROM reels WHERE id = ?").bind(reel.id).first<{ plan_json: string; model_json: string | null; ladder_json: string | null }>();
+  if (!row) return false;
+  const plan = JSON.parse(row.plan_json) as SlopPlan;
+  const scene = plan.scenes[take.scene];
+  const tried = ((row.ladder_json ? (JSON.parse(row.ladder_json) as Record<string, LadderAttempt[]>) : {})[String(take.scene)] ?? []).map((a) => a.step);
+  if (!scene || nextStep({ kind, sung: Boolean(scene.lipSync), tried, altProvider: false }) !== "reword") return false;
+  const at = now();
+  const [moved] = await env.DB.batch([
+    env.DB.prepare("UPDATE takes SET status = 'failed', error = ?, decline_kind = ?, finished_at = ? WHERE reel_id = ? AND scene = ? AND take = 1 AND status = 'running'").bind(reason.slice(0, 1000), kind, at, reel.id, take.scene),
+    env.DB.prepare("INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, credits, start_json, created_at) SELECT reel_id, scene, 2, 'running', model, '', credits, start_json, ? FROM takes WHERE reel_id = ? AND scene = ? AND take = 1 AND status = 'failed' AND decline_kind IS NOT NULL")
+      .bind(at, reel.id, take.scene),
+  ]);
+  // Another poll moved it on first.
+  if (moved.meta.changes !== 1) return true;
+  const next = { scene: take.scene, take: 2, credits: take.credits };
+  let text: string | null;
+  try {
+    text = await rewordPrompt(env, scene.prompt, kind);
+  } catch {
+    await failTake(env, reel, next, reason, kind);
+    return true;
+  }
+  if (!text) {
+    await failTake(env, reel, next, reason, kind);
+    await logLadder(env, reel.id, take.scene, { step: "reword", take: 2, declineKind: kind, prompt: null, provider: "openrouter", imageSha256: scene.image ?? null, outcome: "needs_user", at: now() }, scene.image ?? null);
+    return true;
+  }
+  try {
+    const start = JSON.parse(take.start_json) as StoredStart;
+    const media = async (ref: string) => {
+      const row = await env.DB.prepare("SELECT * FROM media WHERE id = ? AND key_id = ? AND status = 'ready'").bind(ref.replace(/^media:/, ""), reel.key_id).first<MediaRow>();
+      if (!row) throw new Error("a picture or song slice of this scene is gone");
+      return row;
+    };
+    const images = await Promise.all(start.images.map(media));
+    const audio = start.audio ? await media(start.audio) : null;
+    const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution">) : await videoModel(env);
+    const { prompt, body } = await sceneRequest(env, start.origin, plan, take.scene, images, audio, start.change ?? null, model, text);
+    await env.DB.prepare("UPDATE takes SET prompt = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(prompt, reel.id, take.scene).run();
+    const job = await submitVideo(env, body);
+    await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(job.id, job.polling_url ?? null, reel.id, take.scene).run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const again = classifyDecline(message);
+    await failTake(env, reel, next, message, isDecline(again) ? again : null);
+    await logLadder(env, reel.id, take.scene, { step: "reword", take: 2, declineKind: kind, prompt: text, provider: "openrouter", imageSha256: scene.image ?? null, outcome: isDecline(again) ? "declined" : "failed", at: now() }, scene.image ?? null);
+  }
+  return true;
+}
+
+/** Logs how a reworded take ended. */
+async function logReword(env: Env, reelId: string, take: TakeRow, outcome: LadderAttempt["outcome"]): Promise<void> {
+  const row = await env.DB.prepare("SELECT r.plan_json, t.decline_kind FROM reels r JOIN takes t ON t.reel_id = r.id AND t.scene = ? AND t.take = 1 WHERE r.id = ?").bind(take.scene, reelId).first<{ plan_json: string; decline_kind: DeclineKind | null }>();
+  const image = row ? ((JSON.parse(row.plan_json) as SlopPlan).scenes[take.scene]?.image ?? null) : null;
+  await logLadder(env, reelId, take.scene, { step: "reword", take: take.take, declineKind: row?.decline_kind ?? "unknown", prompt: take.prompt || null, provider: "openrouter", imageSha256: image, outcome, at: now() }, image);
+}
+
+/** Appends a scene's attempt to the reel's ladder (the rules refuse a repeated step and any image change). */
+async function logLadder(env: Env, reelId: string, scene: number, attempt: LadderAttempt, image: string | null): Promise<void> {
+  const row = await env.DB.prepare("SELECT ladder_json FROM reels WHERE id = ?").bind(reelId).first<{ ladder_json: string | null }>();
+  const all = row?.ladder_json ? (JSON.parse(row.ladder_json) as Record<string, LadderAttempt[]>) : {};
+  try {
+    all[String(scene)] = recordAttempt(all[String(scene)] ?? [], attempt, image);
+  } catch (error) {
+    console.error(JSON.stringify({ message: "ladder attempt not logged", reel: reelId, scene, error: String(error) }));
+    return;
+  }
+  await env.DB.prepare("UPDATE reels SET ladder_json = ? WHERE id = ?").bind(JSON.stringify(all), reelId).run();
 }
 
 /** The browser asks about a scene's running take (see advanceTake). */
@@ -292,7 +393,7 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
   };
   const scenes = await Promise.all(plan.scenes.map(async (scene, i) => {
     const take = takes.filter((t) => t.scene === i).at(-1);
-    return { ...scene, credits: shares[i], take: take ? { take: take.take, status: take.status, error: take.error, clip: await linkOf(take.clip_media) } : null };
+    return { ...scene, credits: shares[i], take: take ? { take: take.take, status: take.status, error: take.error, declineKind: take.decline_kind ?? null, clip: await linkOf(take.clip_media) } : null };
   }));
   const style = styleById(plan.style);
   const status = row.status === "quoted" && Date.parse(row.quote_expires_at) < Date.now() ? "expired" : row.status;

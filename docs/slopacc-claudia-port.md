@@ -572,3 +572,12 @@ Add `tests/docs.test.ts`: every row has symptom/cause/fix/see, and every `see` p
   one). `alt_provider_same_image` is never offered: no second provider is configured. A reel refused before it
   finished is refunded per the existing rule and shows `declineKind`; it is recovered by making it again, not through
   `recover` (deviation: the spec's per-scene recovery for an unfinished reel is not built).
+- 2026-10-15 (M2.2, Worker) The Worker has no redo, so its ladder is the automatic reword only: when take 1's job
+  comes back refused by a filter, take 1 fails without a refund and take 2 starts under the same credit, in one D1
+  batch (exactly one of concurrent polls or the sweep moves it on). The scene's text is reworded through OpenRouter
+  chat (`REWORD_SYSTEM`, the director's model, not charged to the customer) and the request is rebuilt from the
+  stored start input (`takes.start_json`: the same picture refs, fresh signed links). A model REFUSE, a chat that is
+  down, or a second refusal fails take 2 and refunds the scene under the scene's existing refund ref. A refusal at
+  submit time still frees the scene (as before) and now carries `declineKind` in the error details. The view shows
+  `scenes[].take.declineKind`. Migration `0007_declines.sql` adds three nullable columns (no row rewritten); applied
+  to the local dev D1 only. A cost for the second video job is ours, not the customer's.
