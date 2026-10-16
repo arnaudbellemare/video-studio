@@ -77,3 +77,12 @@ test("nobody else sees accounts or gives credits, whatever they send", async () 
   assert.equal((await w.call("GET", "/v1/operator/accounts", null)).status, 401);
   assert.equal((await w.call("GET", "/v1/studio", person)).body.credits.balance, 100, "unchanged");
 });
+
+test("one operator gives at most 20,000 credits a day in all", async () => {
+  const boss = await as("boss@example.com");
+  const id = (await w.call("GET", "/v1/operator/accounts?q=second.person", boss)).body.accounts[0].id;
+  const statuses = [];
+  for (let i = 0; i < 5; i += 1) statuses.push((await w.call("POST", `/v1/operator/accounts/${id}/grant`, boss, { credits: 5000, note: "bulk", nonce: nonce() })).status);
+  // 250 were given earlier in this file, so the fourth 5000 already passes 20,000.
+  assert.deepEqual(statuses, [200, 200, 200, 429, 429]);
+});

@@ -3062,7 +3062,7 @@ function boot() {
   }
   window.addEventListener('focus', () => { if (S.key && S.loaded) refresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.key && S.loaded) refresh(); });
-  const why = { google_not_asked: 'That sign-in link was not started from this tab, so it was ignored. Sign in here.', google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
+  const why = { google_not_asked: 'That sign-in link was not started from this tab, so it was ignored. Sign in here.', google_use_email: 'For this email address, sign in with the emailed code below.', google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
   if (S.key && signinError === 'google_not_asked') toast(why.google_not_asked, 'err');
   if (S.key) enterApp(); else showSignIn(signinError ? (why[signinError] || 'Google sign-in did not work; try again or use your email.') : undefined);
 }

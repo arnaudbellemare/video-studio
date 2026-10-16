@@ -46,7 +46,7 @@ async function start() {
   return { to, cookie, state: to.searchParams.get("state") as string };
 }
 const fragment = (r: Response) => new URLSearchParams(new URL(r.headers.get("location") as string).hash.slice(1));
-const good = (sub: string, email: string) => (nonce: string): Claims => ({ iss: "https://accounts.google.com", aud: CLIENT, exp: Math.floor(Date.now() / 1000) + 600, nonce, sub, email, email_verified: true });
+const good = (sub: string, email: string, extra: Claims = {}) => (nonce: string): Claims => ({ ...extra, iss: "https://accounts.google.com", aud: CLIENT, exp: Math.floor(Date.now() / 1000) + 600, nonce, sub, email, email_verified: true });
 
 test("off to Google with PKCE, a nonce and select_account; the flow lives only in a signed, short-lived cookie", async () => {
   const { to, cookie } = await start();
@@ -58,7 +58,7 @@ test("off to Google with PKCE, a nonce and select_account; the flow lives only i
 });
 
 test("a new person signs in with Google: an account, the welcome credits, and a key in the fragment only", async () => {
-  claims = good("google-sub-1", "New.Person@Example.com");
+  claims = good("google-sub-1", "New.Person@Gmail.com");
   const { cookie, state } = await start();
   const back = await go(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie);
   assert.equal(back.status, 302);
@@ -68,15 +68,15 @@ test("a new person signs in with Google: an account, the welcome credits, and a 
   assert.equal(fragment(back).get("n"), PAGE, "the page's own token comes back beside the key");
   assert.match(back.headers.get("set-cookie") as string, /Max-Age=0/, "the flow cookie is cleared");
   const studio = (await w.call("GET", "/v1/studio", key)).body;
-  assert.equal(studio.account.email, "new.person@example.com");
+  assert.equal(studio.account.email, "new.person@gmail.com");
   assert.equal((await w.call("GET", "/v1/billing", key)).body.balance, 100);
   assert.equal(tokenCalls.at(-1)?.get("grant_type"), "authorization_code");
 });
 
 test("Google's sub, not the email, is who they are; an emailed-code account with the same verified email is the same account", async () => {
-  const codeKey = await w.signIn("both@example.com");
+  const codeKey = await w.signIn("both@gmail.com");
   const codeAccount = (await w.call("GET", "/v1/studio", codeKey)).body.account.email;
-  claims = good("google-sub-2", "both@example.com");
+  claims = good("google-sub-2", "both@gmail.com");
   let { cookie, state } = await start();
   const viaGoogle = fragment(await go(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie)).get("signin") as string;
   assert.equal((await w.call("GET", "/v1/studio", viaGoogle)).body.account.email, codeAccount, "linked to the existing account");
@@ -84,7 +84,7 @@ test("Google's sub, not the email, is who they are; an emailed-code account with
   claims = good("google-sub-2", "renamed@example.com");
   ({ cookie, state } = await start());
   const later = fragment(await go(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie)).get("signin") as string;
-  assert.equal((await w.call("GET", "/v1/studio", later)).body.account.email, "both@example.com");
+  assert.equal((await w.call("GET", "/v1/studio", later)).body.account.email, "both@gmail.com");
 });
 
 test("anything off is refused: wrong state, a tampered or missing cookie, a bad code, a wrong nonce or audience, an unverified email", async () => {
@@ -112,4 +112,21 @@ test("a sign-in not started by the page's own token is refused before Google, so
     assert.equal(to.origin, "http://localhost", `${path} stays on the site`);
     assert.equal(new URLSearchParams(to.hash.slice(1)).get("signin_error"), "google_expired", path);
   }
+});
+
+test("Google opens an account by email only where it owns the address: Gmail, or the Workspace domain itself", async () => {
+  const signInAs = async (c: (nonce: string) => Claims) => {
+    claims = c;
+    const { cookie, state } = await start();
+    return fragment(await go(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie));
+  };
+  const owner = await w.signIn("boss@corp.example");
+  const ownerAccount = (await w.call("GET", "/v1/studio", owner)).body.account.id;
+  const stale = await signInAs(good("google-sub-stale", "boss@corp.example"));
+  assert.deepEqual([stale.get("signin"), stale.get("signin_error")], [null, "google_use_email"], "a Google account that only once checked this address gets nothing");
+  const workspace = await signInAs(good("google-sub-workspace", "boss@corp.example", { hd: "corp.example" }));
+  const key = workspace.get("signin") as string;
+  assert.equal((await w.call("GET", "/v1/studio", key)).body.account.id, ownerAccount, "the domain's own Workspace account is the owner");
+  const other = await signInAs(good("google-sub-other", "someone@corp.example", { hd: "elsewhere.example" }));
+  assert.equal(other.get("signin_error"), "google_use_email", "a Workspace claim for another domain does not count");
 });

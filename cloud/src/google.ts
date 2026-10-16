@@ -68,7 +68,17 @@ export async function googleStart(env: Env, origin: string, page: string | null)
   return new Response(null, { status: 302, headers: { location: target.href, "set-cookie": `${COOKIE}=${await sealFlow(env, flow)}; Path=/; Max-Age=${FLOW_SECONDS}; HttpOnly; Secure; SameSite=Lax`, "cache-control": "no-store" } });
 }
 
-type Claims = { iss?: string; aud?: string; exp?: number; nonce?: string; sub?: string; email?: string; email_verified?: boolean | string };
+type Claims = { iss?: string; aud?: string; exp?: number; nonce?: string; sub?: string; email?: string; email_verified?: boolean | string; hd?: string };
+
+/**
+ * Whether Google is the authority for this address: its own mail (gmail.com, googlemail.com), or a Workspace
+ * domain it hosts (the hd claim, for that same domain). For any other address "verified" may only mean it was
+ * checked once, long ago (a former employee, a re-registered domain), so it never opens an account by email.
+ */
+export function googleOwnsEmail(claims: Pick<Claims, "email" | "hd">): boolean {
+  const domain = (claims.email ?? "").toLowerCase().split("@")[1] ?? "";
+  return domain === "gmail.com" || domain === "googlemail.com" || (typeof claims.hd === "string" && claims.hd.toLowerCase() === domain);
+}
 
 /** The claims of an ID token as Google's token endpoint returned it (payload only; see the header comment). */
 export function idClaims(idToken: string): Claims {
@@ -98,6 +108,9 @@ export async function googleCallback(env: Env, request: Request, origin: string,
   if (!verified || !claims.email) return back(origin, "signin_error=google_unverified_email");
   // Known by `sub` first (their email at Google may have changed since); else the account with this verified email.
   const linked = await env.DB.prepare("SELECT a.email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = 'google' AND i.subject = ?").bind(claims.sub).first<{ email: string }>();
+  // A first Google sign-in reaches an account by email only where Google owns that address; otherwise the
+  // emailed code is the way in (it proves the inbox today).
+  if (!linked && !googleOwnsEmail(claims)) return back(origin, "signin_error=google_use_email");
   const issued = await issueKey(env, linked?.email ?? claims.email, ip);
   await env.DB.prepare("INSERT INTO identities (provider, subject, account_id, email, created_at, last_seen_at) VALUES ('google', ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET email = excluded.email, last_seen_at = excluded.last_seen_at")
     .bind(claims.sub, issued.account.id, claims.email.toLowerCase(), now(), now()).run();
