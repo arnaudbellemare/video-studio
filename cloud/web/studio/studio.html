@@ -1911,7 +1911,12 @@ function openAvatar(opener) {
   const av = S.data.avatar;
   const st = { photo: null, voice: null, voiceSig: '', busy: false, consented: false, picking: false, price: null };
   const script = el('textarea', { rows: 4, maxlength: String(av.maxChars), placeholder: 'What they say, word for word. Okay so I tried this serum for a week and…', 'aria-label': 'Script' });
-  const voiceSel = el('select', { 'aria-label': 'Voice' }, ...av.voices.map((v) => el('option', { value: v.id }, v.name + ' · ' + v.note)));
+  // Free voices are made on this device (Kokoro); Standard and Studio are OpenAI's, a few credits (cost x 1.5, capped).
+  const tiers = av.tiers || {};
+  const voiceSel = el('select', { 'aria-label': 'Voice' },
+    el('optgroup', { label: 'Free · made on your device' }, ...FREE_VOICES.map((v) => el('option', { value: 'free:' + v.id }, v.name + ' · ' + v.note))),
+    ...['standard', 'studio'].filter((t) => tiers[t]).map((t) => el('optgroup', { label: tiers[t].name + ' · OpenAI, up to ' + tiers[t].cap + ' credits' },
+      ...av.voices.map((v) => el('option', { value: t + ':' + v.id }, v.name + ' · ' + v.note + (t === 'studio' ? ' (studio)' : ''))))));
   const motion = el('input', { placeholder: 'How they move (optional): holds up the product and smiles', 'aria-label': 'How they move', maxlength: '300' });
   const own = el('input', { type: 'file', hidden: true, accept: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg' });
   const photoFile = el('input', { type: 'file', hidden: true, accept: 'image/*' });
@@ -1965,12 +1970,26 @@ function openAvatar(opener) {
     if (script.value.trim().length < 2) { script.focus(); return toast('Type what they say first.'); }
     if (st.busy) return;
     st.busy = true; render();
+    const [tier, id] = voiceSel.value.split(':');
     try {
-      const v = await api('/v1/avatar/speak', { method: 'POST', body: { text: script.value.trim(), voice: voiceSel.value } });
-      st.voiceSig = sig();
-      setVoice(v, (av.voices.find((x) => x.id === voiceSel.value) || {}).name || 'Voice');
+      if (tier === 'free') {
+        const blob = await freeVoice(script.value.trim(), id, (msg) => { note.textContent = msg; });
+        note.textContent = 'Saving the voice…';
+        const wav = await toWav(new File([blob], 'voice-free.wav', { type: 'audio/wav' }), av.maxSeconds);
+        const item = await window.cloud.upload(new File([wav.blob], 'voice-free-' + id + '.wav', { type: 'audio/wav' }), () => {});
+        st.voiceSig = sig();
+        setVoice({ voice: item.ref, url: item.url, seconds: wav.seconds }, (FREE_VOICES.find((x) => x.id === id) || {}).name + ' · free');
+      } else {
+        const v = await api('/v1/avatar/speak', { method: 'POST', body: { text: script.value.trim(), voice: id, quality: tier } });
+        st.voiceSig = sig();
+        setVoice(v, ((av.voices.find((x) => x.id === id) || {}).name || 'Voice') + ' · ' + plural(v.credits, 'credit'));
+        refresh();
+      }
       player.play().catch(() => {});
-    } catch (e) { if (e.status !== 401) toast(e.message, 'err'); }
+    } catch (e) {
+      if (e.code === 'insufficient_credits') toast(e.message, 'err');
+      else if (e.status !== 401) toast(e.message || 'The voice could not be made.', 'err');
+    }
     st.busy = false; render();
   });
   // A changed script or voice needs hearing again (the price follows the new length).
@@ -2040,6 +2059,28 @@ function openAvatar(opener) {
   document.body.append(sheet);
   render();
   script.focus();
+}
+
+/** Free voices: Kokoro-82M (Apache-2.0 weights) through kokoro-js, run on the person's own device, so the script
+ *  never leaves it and costs nobody anything. Loaded on first use (about 90 MB, then cached by the browser). */
+const FREE_VOICES = [
+  { id: 'af_heart', name: 'Heart', note: 'American, warm' }, { id: 'af_bella', name: 'Bella', note: 'American, lively' },
+  { id: 'af_nicole', name: 'Nicole', note: 'American, soft' }, { id: 'am_michael', name: 'Michael', note: 'American, calm' },
+  { id: 'am_fenrir', name: 'Fenrir', note: 'American, deep' }, { id: 'am_puck', name: 'Puck', note: 'American, playful' },
+  { id: 'bf_emma', name: 'Emma', note: 'British' }, { id: 'bm_george', name: 'George', note: 'British' },
+];
+let kokoro = null;
+function freeVoice(text, voice, say) {
+  if (!kokoro) {
+    say('Getting the free voice ready on this device (once, about 90 MB)…');
+    kokoro = import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm').then(({ KokoroTTS }) => KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+      dtype: 'q8', device: 'wasm',
+      progress_callback: (p) => { if (p && p.status === 'progress' && p.total) say('Getting the free voice ready (once): ' + Math.round((p.loaded / p.total) * 100) + '%'); },
+    }));
+    kokoro.catch(() => { kokoro = null; });
+  }
+  return kokoro.then(async (tts) => { say('Making the voice on this device…'); return (await tts.generate(text, { voice })).toBlob(); })
+    .catch((e) => { throw new Error('The free voice could not run here (' + ((e && e.message) || 'unknown') + '). Try a Standard voice.'); });
 }
 
 /** Any recording the browser can play, as a 24 kHz mono 16-bit WAV (what the server measures), at most `max` s. */

@@ -24,3 +24,13 @@ WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEM
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+
+## Free voices on slopacc.com (loaded in the browser at run time, not bundled)
+
+- **kokoro-js 1.2.1**, Apache-2.0, https://github.com/hexgrad/kokoro (kokoro.js)
+- **Kokoro-82M v1.0 (ONNX)** model weights, Apache-2.0, https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX
+- **@huggingface/transformers** (Transformers.js), Apache-2.0, https://github.com/huggingface/transformers.js
+- **phonemizer.js**, Apache-2.0, https://github.com/xenova/phonemizer.js, which includes **eSpeak NG**, GPL-3.0-or-later.
+  eSpeak NG's source: https://github.com/espeak-ng/espeak-ng. It runs unmodified in the visitor's browser, loaded from
+  jsDelivr; slopacc does not modify or bundle it.

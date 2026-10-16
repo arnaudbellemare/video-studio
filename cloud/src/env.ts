@@ -43,6 +43,8 @@ export type Env = {
   DIRECTOR_MODEL?: string;
   /** The chat model that reads avatar scripts aloud (default openai/gpt-audio-mini). */
   SPEECH_MODEL?: string;
+  /** The studio-quality voice model (default openai/gpt-audio). */
+  SPEECH_STUDIO_MODEL?: string;
   /** "adaptive" prices each model at its cost × PRICE_MARKUP (pricing.ts); anything else keeps the flat rate. */
   PRICE_MODE?: string;
   /** "off" keeps every scene on the default model; anything else lets scenes without a cast go to a cheaper one. */

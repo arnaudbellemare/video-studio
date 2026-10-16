@@ -103,9 +103,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: "speak_script", title: "Voice a script",
-    description: "Reads a script (up to 900 characters, about a minute) aloud in one of the voices (nova, shimmer, alloy, echo, fable, onyx) and saves it as the customer's audio. Free. Returns the voice's media ref, a link to listen, and its length.",
-    inputSchema: obj({ text: str("The script, read exactly as written"), voice: { type: "string", enum: VOICES.map((v) => v.id) } }, ["text", "voice"]),
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    description: "SPENDS A FEW CREDITS: reads a script (up to 900 characters, about a minute) aloud in one of OpenAI's voices (nova, shimmer, alloy, echo, fable, onyx) and saves it as the customer's audio. quality standard costs at most 3 credits, studio (more natural) at most 30; charged at cost x 1.5 once the voice exists. The free voice is made in the browser on slopacc.com, not here. Returns the voice's media ref, a link to listen, its length and the credits charged.",
+    inputSchema: obj({ text: str("The script, read exactly as written"), voice: { type: "string", enum: VOICES.map((v) => v.id) }, quality: { type: "string", enum: ["standard", "studio"] } }, ["text", "voice"]),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     run: async (env, key, args) => speak(env, key, args),
   },
   {

@@ -17,7 +17,7 @@ import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
 import { AVATAR_MAX_SECONDS, avatarEngine, avatarQuote, getAvatarConsent, giveAvatarConsent } from "./avatar.ts";
-import { SCRIPT_MAX_CHARS, speak, VOICES } from "./speech.ts";
+import { SCRIPT_MAX_CHARS, speak, TIERS, VOICES } from "./speech.ts";
 import { AVATAR_CONSENT_TEXT, AVATAR_CONSENT_VERSION } from "../../server/statements.ts";
 import { mcpRoute } from "./mcp.ts";
 import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote, restyleQuote } from "./recast.ts";
@@ -65,7 +65,7 @@ async function studio(env: Env, key: Key, origin: string) {
     // What a video attached in the composer can become here: recast (new people), restyle (new look), continue.
     videoModes: env.OPENROUTER_API_KEY ? ["recast", "restyle", "continue"] : ["continue"],
     // Talking avatars (UGC): a photo and a voice, up to a minute, at the flat credits per second.
-    avatar: env.OPENROUTER_API_KEY ? { available: true, engine: avatarEngine(env), shotSeconds: 10, voices: VOICES, maxChars: SCRIPT_MAX_CHARS, maxSeconds: AVATAR_MAX_SECONDS,
+    avatar: env.OPENROUTER_API_KEY ? { available: true, engine: avatarEngine(env), shotSeconds: 10, voices: VOICES, tiers: Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, { name: t.name, cap: t.cap }])), maxChars: SCRIPT_MAX_CHARS, maxSeconds: AVATAR_MAX_SECONDS,
       perSecond: avatarEngine(env) === "hailuo" ? plainPerSecond(env, await videoModel(env)) : plainPerSecond(env, { id: "heygen/avatar-iv", resolution: "720p", prices: { clip: 0.05 } }), consent: { version: AVATAR_CONSENT_VERSION, text: AVATAR_CONSENT_TEXT } } : { available: false },
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
@@ -194,7 +194,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/v1/recast/consent" && method === "POST") return json(200, await giveRecastConsent(env, key, await readJson(request), ip));
   if (url.pathname === "/v1/recast/quote" && method === "POST") { await requireRights(env, key); return json(201, { reel: await recastQuote(env, key, await readJson(request), origin) }); }
   // Talking avatars: a script read aloud (or the person's own WAV), their consent per photo, and a free quote.
-  if (url.pathname === "/v1/avatar/voices" && method === "GET") return json(200, { voices: VOICES, maxChars: SCRIPT_MAX_CHARS });
+  if (url.pathname === "/v1/avatar/voices" && method === "GET") return json(200, { voices: VOICES, tiers: Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, { name: t.name, cap: t.cap }])), maxChars: SCRIPT_MAX_CHARS });
   if (url.pathname === "/v1/avatar/speak" && method === "POST") return json(201, await speak(env, key, await readJson(request)));
   if (url.pathname === "/v1/avatar/consent" && method === "GET") return json(200, await getAvatarConsent(env, key, url.searchParams.get("photo") ?? ""));
   if (url.pathname === "/v1/avatar/consent" && method === "POST") return json(200, await giveAvatarConsent(env, key, await readJson(request), ip));
