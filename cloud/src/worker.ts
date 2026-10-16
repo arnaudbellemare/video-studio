@@ -113,7 +113,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, google: googleReady(env), billing: { available: billingReady(env), packs: packList(env) } });
   }
   // "Continue with Google": off to Google, and back with the person signed in (the key in the URL fragment).
-  if (method === "GET" && url.pathname === "/v1/auth/google/start") return googleStart(env, origin);
+  if (method === "GET" && url.pathname === "/v1/auth/google/start") return googleStart(env, origin, url.searchParams.get("n"));
   if (method === "GET" && url.pathname === "/v1/auth/google/callback") return googleCallback(env, request, origin, ip);
   if (method === "POST" && (url.pathname === "/v1/auth/code" || url.pathname === "/v1/auth/verify")) {
     if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");

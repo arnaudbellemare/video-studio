@@ -875,9 +875,20 @@ function showSignIn(msg) {
     else panel.replaceChildren(...(c.google ? [googleButton(), el('p', { class: 'or muted' }, 'or with your email')] : []), emailForm());
   }).catch(() => panel.replaceChildren(emailForm()));
 }
-/** "Continue with Google": the server sends the person to Google and back here with their key in the fragment. */
+/**
+ * "Continue with Google": the server sends the person to Google and back here with their key in the fragment. A
+ * one-time token kept in this tab goes along and must come back with the key (see boot), so a link carrying
+ * someone else's key cannot sign this browser in.
+ */
+const GOOGLE_TOKEN = 'slopacc.google';
+function startGoogle(e) {
+  e.preventDefault();
+  const token = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  try { sessionStorage.setItem(GOOGLE_TOKEN, token); } catch (_) { return toast('This browser blocks the storage Google sign-in needs; use your email instead.', 'err'); }
+  location.assign('/v1/auth/google/start?n=' + token);
+}
 function googleButton() {
-  return el('a', { class: 'btn google', href: '/v1/auth/google/start', role: 'button' },
+  return el('a', { class: 'btn google', href: '/v1/auth/google/start', role: 'button', onclick: startGoogle },
     el('svg', { viewBox: '0 0 18 18', width: '18', height: '18', 'aria-hidden': 'true' },
       ...[['#4285F4', 'M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z'],
         ['#34A853', 'M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z'],
@@ -3030,8 +3041,15 @@ function boot() {
   startSky();
   // Back from Google: the key arrives in the fragment (never sent to a server); keep it and clear the address.
   const back = new URLSearchParams(location.hash.slice(1));
-  if (back.get('signin') && /^vs_[A-Za-z0-9_-]{20,80}$/.test(back.get('signin'))) { writeKey(back.get('signin')); history.replaceState(null, '', location.pathname); }
-  const signinError = back.get('signin_error');
+  // Only a key this tab asked for: it comes back with the token startGoogle kept. Any other is ignored.
+  let asked = null;
+  try { asked = sessionStorage.getItem(GOOGLE_TOKEN); sessionStorage.removeItem(GOOGLE_TOKEN); } catch (_) { /* storage blocked */ }
+  let signinError = back.get('signin_error');
+  if (back.get('signin')) {
+    if (/^vs_[A-Za-z0-9_-]{20,80}$/.test(back.get('signin')) && asked && back.get('n') === asked) writeKey(back.get('signin'));
+    else signinError = 'google_not_asked';
+    history.replaceState(null, '', location.pathname);
+  }
   if (signinError) history.replaceState(null, '', location.pathname);
   S.key = readKey();
   const q = new URLSearchParams(location.search).get('credits');
@@ -3044,7 +3062,8 @@ function boot() {
   }
   window.addEventListener('focus', () => { if (S.key && S.loaded) refresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.key && S.loaded) refresh(); });
-  const why = { google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
+  const why = { google_not_asked: 'That sign-in link was not started from this tab, so it was ignored. Sign in here.', google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
+  if (S.key && signinError === 'google_not_asked') toast(why.google_not_asked, 'err');
   if (S.key) enterApp(); else showSignIn(signinError ? (why[signinError] || 'Google sign-in did not work; try again or use your email.') : undefined);
 }
 if (window.cloud) boot(); else window.addEventListener('cloud-ready', boot, { once: true });

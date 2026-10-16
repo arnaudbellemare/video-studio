@@ -5,7 +5,8 @@
 // secret, which Google's guide says makes it trustworthy without a signature check; its issuer, audience, expiry,
 // nonce and verified email are still checked. People are known by Google's stable `sub`, never by email alone; the
 // first sign-in links `sub` to the account with that verified email (created when new, under the same rules and
-// welcome credits as an emailed code). The page gets its key in the URL fragment, which no server or log sees.
+// welcome credits as an emailed code). The page gets its key in the URL fragment, which no server or log sees,
+// with the one-time token the page made when it started, so the page takes only a key it asked for.
 import { issueKey } from "./auth.ts";
 import { type Env, HttpError, now } from "./env.ts";
 
@@ -26,7 +27,10 @@ async function hmac(env: Env, text: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text))));
 }
 
-type Flow = { state: string; verifier: string; nonce: string; exp: number };
+type Flow = { state: string; verifier: string; nonce: string; exp: number; page: string };
+
+/** The page's one-time token for this sign-in (kept in that tab's sessionStorage), echoed back with the key. */
+const PAGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
 async function sealFlow(env: Env, flow: Flow): Promise<string> {
   const body = b64url(new TextEncoder().encode(JSON.stringify(flow)));
@@ -51,10 +55,13 @@ const back = (origin: string, fragment: string, cookie = clearCookie) =>
   new Response(null, { status: 302, headers: { location: `${origin}/#${fragment}`, "set-cookie": cookie, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 
 /** GET /v1/auth/google/start: off to Google's consent page, with the flow in a signed cookie. */
-export async function googleStart(env: Env, origin: string): Promise<Response> {
+export async function googleStart(env: Env, origin: string, page: string | null): Promise<Response> {
   if (!googleReady(env)) return back(origin, "signin_error=google_unavailable");
   if (env.SIGNUPS_OPEN !== "true") return back(origin, "signin_error=signups_closed");
-  const flow: Flow = { state: random(), verifier: random(48), nonce: random(), exp: Math.floor(Date.now() / 1000) + FLOW_SECONDS };
+  // Started from the page, which keeps this token: the key it gets back must come with it, so a link someone
+  // else made (#signin=their key) cannot sign this browser into their account.
+  if (!page || !PAGE_TOKEN.test(page)) return back(origin, "signin_error=google_expired");
+  const flow: Flow = { state: random(), verifier: random(48), nonce: random(), exp: Math.floor(Date.now() / 1000) + FLOW_SECONDS, page };
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flow.verifier))));
   const target = new URL(AUTHORIZE);
   for (const [k, v] of Object.entries({ client_id: env.GOOGLE_CLIENT_ID as string, redirect_uri: redirectUri(origin), response_type: "code", scope: "openid email profile", state: flow.state, nonce: flow.nonce, code_challenge: challenge, code_challenge_method: "S256", prompt: "select_account" })) target.searchParams.set(k, v);
@@ -94,5 +101,5 @@ export async function googleCallback(env: Env, request: Request, origin: string,
   const issued = await issueKey(env, linked?.email ?? claims.email, ip);
   await env.DB.prepare("INSERT INTO identities (provider, subject, account_id, email, created_at, last_seen_at) VALUES ('google', ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET email = excluded.email, last_seen_at = excluded.last_seen_at")
     .bind(claims.sub, issued.account.id, claims.email.toLowerCase(), now(), now()).run();
-  return back(origin, `signin=${issued.apiKey}`);
+  return back(origin, `signin=${issued.apiKey}&n=${flow.page}`);
 }

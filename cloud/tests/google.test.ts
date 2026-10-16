@@ -31,11 +31,13 @@ before(async () => {
 after(async () => { await w.mf.dispose(); });
 
 let pendingNonce = "";
+/** The page's one-time token for the sign-in, which must come back beside the key. */
+const PAGE = "page-token-0123456789abcdef";
 const go = (path: string, cookie?: string) => w.mf.dispatchFetch(`http://localhost${path}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
 
 /** Starts a sign-in and returns the cookie, Google's authorize URL and the state. */
 async function start() {
-  const r = await go("/v1/auth/google/start");
+  const r = await go(`/v1/auth/google/start?n=${PAGE}`);
   assert.equal(r.status, 302);
   const to = new URL(r.headers.get("location") as string);
   const cookie = (r.headers.get("set-cookie") as string).split(";")[0];
@@ -63,6 +65,7 @@ test("a new person signs in with Google: an account, the welcome credits, and a 
   assert.equal(new URL(back.headers.get("location") as string).pathname, "/", "back to the page");
   const key = fragment(back).get("signin") as string;
   assert.match(key, /^vs_/);
+  assert.equal(fragment(back).get("n"), PAGE, "the page's own token comes back beside the key");
   assert.match(back.headers.get("set-cookie") as string, /Max-Age=0/, "the flow cookie is cleared");
   const studio = (await w.call("GET", "/v1/studio", key)).body;
   assert.equal(studio.account.email, "new.person@example.com");
@@ -99,4 +102,14 @@ test("anything off is refused: wrong state, a tampered or missing cookie, a bad 
   assert.equal(await err(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie), "google_invalid");
   claims = (nonce) => ({ ...good("s", "x@example.com")(nonce), email_verified: false });
   assert.equal(await err(`/v1/auth/google/callback?code=good-code&state=${state}`, cookie), "google_unverified_email");
+});
+
+test("a sign-in not started by the page's own token is refused before Google, so no key is ever handed to a link", async () => {
+  for (const path of ["/v1/auth/google/start", "/v1/auth/google/start?n=short", "/v1/auth/google/start?n=bad%20token%20with%20spaces%20here"]) {
+    const r = await go(path);
+    assert.equal(r.status, 302, path);
+    const to = new URL(r.headers.get("location") as string);
+    assert.equal(to.origin, "http://localhost", `${path} stays on the site`);
+    assert.equal(new URLSearchParams(to.hash.slice(1)).get("signin_error"), "google_expired", path);
+  }
 });
