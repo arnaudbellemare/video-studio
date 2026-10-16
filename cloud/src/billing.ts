@@ -58,7 +58,10 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
   const pack = PACKS.find((p) => p.id === (input as { pack?: unknown })?.pack);
   if (!pack) throw new HttpError(400, "invalid_pack", `choose one of: ${PACKS.map((p) => p.id).join(", ")}`);
   const credits = packCredits(env, pack.cents, pack.id);
+  const account = await env.DB.prepare("SELECT email FROM accounts WHERE id = ?").bind(key.accountId).first<{ email: string }>();
   const session = await stripe(env, "POST", "/v1/checkout/sessions", {
+    ...checkoutExtras(env, pack.id, key.accountId),
+    ...(account?.email ? { customer_email: account.email } : {}),
     mode: "payment",
     success_url: `${origin}/?credits=success`,
     cancel_url: `${origin}/?credits=cancel`,
@@ -75,6 +78,39 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
   await env.DB.prepare("INSERT INTO purchases (session_id, account_id, pack, credits, cents, currency, status, created_at) VALUES (?, ?, ?, ?, ?, 'usd', 'pending', ?)")
     .bind(session.id, key.accountId, pack.id, credits, pack.cents, now()).run();
   return { url: session.url, session: session.id };
+}
+
+/**
+ * Stripe Tax and invoices for a pack's Checkout, each switched on by the owner once it is set up in the Dashboard
+ * (docs.stripe.com/tax/checkout/page.md, /receipts.md); both off by default, so checkout works before then.
+ * - STRIPE_TAX=on: automatic tax on the address Checkout collects, at STRIPE_TAX_BEHAVIOR ("exclusive", tax added on
+ *   top, by default; or "inclusive") and STRIPE_TAX_CODE (default txcd_10000000, electronically supplied services);
+ *   business buyers can give a tax ID. Needs Tax activated with an origin address and registrations; where there
+ *   is no registration the tax is 0.
+ * - STRIPE_INVOICES=on: a paid invoice (PDF, emailed with the receipt) for each purchase; Stripe charges 0.4%
+ *   (at most $2) per invoice.
+ */
+export function checkoutExtras(env: Env, pack: string, accountId: string): Record<string, string> {
+  const on = (v: string | undefined) => (v ?? "").trim().toLowerCase() === "on";
+  const extras: Record<string, string> = { locale: "auto" };
+  if (on(env.STRIPE_TAX)) {
+    Object.assign(extras, {
+      "automatic_tax[enabled]": "true",
+      billing_address_collection: "auto",
+      "tax_id_collection[enabled]": "true",
+      "line_items[0][price_data][tax_behavior]": env.STRIPE_TAX_BEHAVIOR?.trim() === "inclusive" ? "inclusive" : "exclusive",
+      "line_items[0][price_data][product_data][tax_code]": /^txcd_\d{8}$/.test(env.STRIPE_TAX_CODE?.trim() ?? "") ? (env.STRIPE_TAX_CODE as string).trim() : "txcd_10000000",
+    });
+  }
+  if (on(env.STRIPE_INVOICES)) {
+    Object.assign(extras, {
+      "invoice_creation[enabled]": "true",
+      "invoice_creation[invoice_data][description]": "slopacc credits",
+      "invoice_creation[invoice_data][metadata][account]": accountId,
+      "invoice_creation[invoice_data][metadata][pack]": pack,
+    });
+  }
+  return extras;
 }
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");

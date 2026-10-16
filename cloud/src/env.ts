@@ -60,6 +60,12 @@ export type Env = {
   PACK_BONUSES?: string;
   /** Credits a new account gets once, to try the studio (0 by default). */
   SIGNUP_CREDITS?: string;
+  /** Stripe Tax on credit packs ("on" once Tax is set up in the Dashboard), its tax behavior and product tax code. */
+  STRIPE_TAX?: string;
+  STRIPE_TAX_BEHAVIOR?: string;
+  STRIPE_TAX_CODE?: string;
+  /** "on": a paid invoice for each pack (Stripe: 0.4%, at most $2, per invoice). */
+  STRIPE_INVOICES?: string;
   /** Director messages a key may send an hour (default 60). */
   DIRECTOR_PER_HOUR?: string;
   /** The most one director message can cost, in credits; it is held before the model is called (default 25). */
