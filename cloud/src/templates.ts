@@ -125,6 +125,15 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    id: "cartoon-chaos", name: "Cartoon chaos", tagline: "Your character as a chunky 3D cartoon in a surreal meme world", group: "slop", tags: ["meme", "cartoon"],
+    aspect: "9:16", pace: "hype", style: "claymation", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as a huge glossy chunky 3D cartoon stands hands on hips in front of a giant glittering pink bubble on a purple gradient, little fuzzy creatures floating around; slow push-in.", seconds: 5 },
+      { prompt: "STAR as a chunky 3D cartoon wobbles and melts like jelly to the beat while tiny copies of STAR dance around; quick zoom.", seconds: 5 },
+      { prompt: "STAR as a chunky 3D cartoon pops the pink bubble and glitter rains everywhere; low-angle orbit.", seconds: 5 },
+    ],
+  },
+  {
     id: "product-360", name: "Product 360°", tagline: "A clean studio spin of your product", group: "marketing", tags: ["product", "ad"],
     aspect: "9:16", pace: "calm", style: "cinematic", inputs: [product],
     scenes: [
@@ -140,6 +149,15 @@ export const TEMPLATES: Template[] = [
       { prompt: "STAR holds PRODUCT up to the phone camera in a bright kitchen and smiles; selfie angle.", seconds: 5 },
       { prompt: "STAR uses PRODUCT naturally on a sunny balcony; handheld phone camera.", seconds: 5 },
       { prompt: "Close-up of STAR's hand placing PRODUCT on a table as they give a thumbs up; phone camera.", seconds: 5 },
+    ],
+  },
+  {
+    id: "app-promo", name: "App promo", tagline: "A creator shows off your app, thumbnail-style", group: "marketing", tags: ["ugc", "ad", "app"],
+    aspect: "9:16", pace: "hype", style: "phone-lofi", inputs: [{ ...product, label: "Your app screen", hint: "A screenshot of the screen to show off." }, { ...character, required: false, label: "Who shows it" }],
+    scenes: [
+      { prompt: "STAR holds a phone showing PRODUCT up to the camera in a room lit by purple neon and points at it, excited; selfie angle, quick push-in.", seconds: 5 },
+      { prompt: "Close-up of the phone screen showing PRODUCT as STAR's finger taps the glowing button; handheld phone camera.", seconds: 5 },
+      { prompt: "STAR reacts with an amazed face and a thumbs up, phone with PRODUCT in hand; phone camera, slight shake.", seconds: 5 },
     ],
   },
   {

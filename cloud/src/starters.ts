@@ -6,7 +6,7 @@ import type { RefRole } from "./refs.ts";
 type Starter = { id: string; name: string; role: RefRole; about: string };
 
 export const STARTERS: Starter[] = [
-  { id: "bowl-cut", name: "BOWL CUT", role: "character", about: "Deadpan guy, mushroom haircut" },
+  { id: "bowl-cut", name: "BOWL CUT", role: "character", about: "Blond bob, curled moustache, houndstooth" },
   { id: "mochi", name: "MOCHI", role: "character", about: "Fuzzy plush mascot" },
   { id: "vibes-guy", name: "VIBES GUY", role: "character", about: "Bearded guy, slogan sweatshirt" },
   { id: "big-dad", name: "BIG DAD", role: "character", about: "Chunky 3D cartoon dad" },
