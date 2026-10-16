@@ -547,7 +547,7 @@ const S = {
   fastUntil: 0, inflight: false, again: false, timer: 0, pollFailed: false,
   wantRights: false, rightsBusy: false, takeStatus: new Map(),
   // With a video attached: re-create its type with new pictures, or recast it (same video, new people).
-  videoMode: 'remake', recastRes: '1080P', lipFix: false, recastOk: new Set(), consentBusy: false
+  videoMode: 'remake', recastRes: '1080P', lipFix: false, recastOk: new Set(), consentBusy: false, contLength: 5
 };
 const RIGHTS_HINT = 'Agree to the rights statement first';
 let ui = null;           // refs to the app view, null when signed out
@@ -953,7 +953,7 @@ function buildComposer() {
   ui.soundBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.useSound = !S.useSound; updateSoundChip(); } });
   ui.lengthBtn = el('button', { class: 'chipbtn', type: 'button', onclick: cycleLength });
   ui.styleBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: cycleStyle });
-  ui.modeBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: () => { S.videoMode = S.videoMode === 'recast' ? 'remake' : 'recast'; updateSoundChip(); } });
+  ui.modeBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, onclick: () => { const ms = videoModes(); S.videoMode = ms[(ms.indexOf(S.videoMode) + 1) % ms.length]; updateSoundChip(); updatePaceBtns(); } });
   ui.resBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, title: '1080P looks sharper; 768P costs less', onclick: () => { S.recastRes = S.recastRes === '1080P' ? '768P' : '1080P'; updateSoundChip(); } });
   ui.lipBtn = el('button', { class: 'chipbtn', type: 'button', hidden: true, 'aria-pressed': 'false', onclick: () => { S.lipFix = !S.lipFix; updateSoundChip(); } });
   ui.consentHost = el('div', { class: 'rights-host' });
@@ -1020,7 +1020,10 @@ function cycleAspect() {
 const PACES = [['calm', 'Long takes'], ['music', 'On the beat'], ['hype', 'Rapid fire']];
 const LENGTHS = [10, 15, 30];
 function cyclePace() { const i = PACES.findIndex((p) => p[0] === S.pace); S.pace = PACES[(i + 1) % PACES.length][0]; updatePaceBtns(); }
-function cycleLength() { const i = LENGTHS.indexOf(S.length); S.length = LENGTHS[(i + 1) % LENGTHS.length]; updatePaceBtns(); }
+function cycleLength() {
+  if (videoMode() === 'continue') { S.contLength = S.contLength === 5 ? 10 : 5; return updatePaceBtns(); }
+  const i = LENGTHS.indexOf(S.length); S.length = LENGTHS[(i + 1) % LENGTHS.length]; updatePaceBtns();
+}
 /* style ("cannon"): the look every scene is made in; picking one also picks the pacing it suits */
 function styles() { return (S.data && S.data.styles) || []; }
 function cycleStyle() {
@@ -1035,14 +1038,20 @@ function updatePaceBtns() {
   const st = styles().find((x) => x.id === S.style) || null;
   if (S.style && !st) S.style = null;
   ui.styleBtn.hidden = !styles().length || recastMode();
+  if (videoMode() === 'continue') {
+    ui.lengthBtn.replaceChildren('+' + S.contLength + ' s', icon('down', 12));
+    ui.lengthBtn.setAttribute('aria-label', 'Adds ' + S.contLength + ' seconds after your video. Activate to change.');
+  }
   ui.styleBtn.replaceChildren(st ? st.name : 'No style', icon('down', 12));
   ui.styleBtn.title = st ? st.tagline : 'Pick a look for every scene';
   ui.styleBtn.setAttribute('aria-label', 'Style: ' + (st ? st.name + ', ' + st.tagline : 'none') + '. Activate to change.');
   const pace = PACES.find((p) => p[0] === S.pace) || PACES[1];
   ui.paceBtn.replaceChildren(pace[1], icon('down', 12));
   ui.paceBtn.setAttribute('aria-label', 'Pace: ' + pace[1] + '. Activate to change.');
-  ui.lengthBtn.replaceChildren(S.length + ' s', icon('down', 12));
-  ui.lengthBtn.setAttribute('aria-label', 'Length about ' + S.length + ' seconds. Activate to change.');
+  if (videoMode() !== 'continue') {
+    ui.lengthBtn.replaceChildren(S.length + ' s', icon('down', 12));
+    ui.lengthBtn.setAttribute('aria-label', 'Length about ' + S.length + ' seconds. Activate to change.');
+  }
 }
 function updateAspectBtn() {
   if (!ui) return;
@@ -1123,6 +1132,26 @@ function toggleMedia(m) {
  * With a video attached: choose re-create (its type, with your pictures; optionally its own sound) or recast
  * (the same video with the people in your photos). Recast shows its resolution, lip-fix and consent.
  */
+/** What an attached video can become on this server: slopacc offers recast, restyle and continue. */
+function videoModes() {
+  const offered = S.data && S.data.videoModes;
+  if (Array.isArray(offered) && offered.length) return offered;
+  return S.data && S.data.recast && S.data.recast.available ? ['remake', 'recast'] : ['remake'];
+}
+/** The attached video's mode, or null without a video. */
+function videoMode() {
+  if (!S.chips.some((c) => c.kind === 'video' && c.status !== 'error')) return null;
+  const ms = videoModes();
+  if (!ms.includes(S.videoMode)) S.videoMode = ms[0];
+  return S.videoMode;
+}
+const MODE_LABEL = { remake: 'Re-create its style', recast: 'Recast: same video, new people', restyle: 'Restyle: same video, new look', continue: 'Continue it: what happens next' };
+const MODE_TITLE = {
+  remake: 'Makes a new video like it with your pictures',
+  recast: 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)',
+  restyle: 'Keeps the motion, people and sound; redoes it in the look you pick or describe',
+  continue: 'Plays your video, then a new part that picks up from its last frame; say what happens next',
+};
 function recastMode() {
   return S.videoMode === 'recast' && Boolean(S.data && S.data.recast && S.data.recast.available) && S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
 }
@@ -1130,14 +1159,16 @@ function updateSoundChip() {
   if (!ui) return;
   const video = S.chips.some((c) => c.kind === 'video' && c.status !== 'error');
   const song = S.chips.some((c) => c.kind === 'audio' && c.status !== 'error');
-  const rc = S.data && S.data.recast, recast = Boolean(video && rc && rc.available && S.videoMode === 'recast');
-  ui.modeBtn.hidden = !video || !rc || !rc.available;
-  ui.modeBtn.replaceChildren(recast ? 'Recast: same video, new people' : 'Re-create its style');
-  ui.modeBtn.title = recast ? 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)' : 'Makes a new video like it with your pictures';
+  const rc = S.data && S.data.recast, mode = videoMode(), recast = mode === 'recast' && Boolean(rc && rc.available);
+  ui.modeBtn.hidden = !video || videoModes().length < 2 && !(S.data && S.data.videoModes);
+  ui.modeBtn.replaceChildren(MODE_LABEL[mode] || MODE_LABEL.remake);
+  ui.modeBtn.title = MODE_TITLE[mode] || MODE_TITLE.remake;
   ui.resBtn.hidden = !recast || (rc && (rc.pictures === false || rc.oneResolution));   // one resolution when the edit model sets it
   ui.lipBtn.hidden = !recast || (rc && rc.lipFix === false);
-  // A recast keeps the source's shape and length window; pace, length and aspect do not apply.
-  ui.paceBtn.hidden = ui.lengthBtn.hidden = ui.aspectBtn.hidden = recast;
+  // A recast or a restyle keeps the source's shape and length; a continuation takes its shape and a new length.
+  const edits = recast || mode === 'restyle';
+  ui.paceBtn.hidden = ui.aspectBtn.hidden = edits || mode === 'continue';
+  ui.lengthBtn.hidden = edits;
   if (rc && rc.perSecond) {
     ui.resBtn.replaceChildren(S.recastRes + ' · ' + rc.perSecond[S.recastRes] + ' cr/s');
     ui.lipBtn.replaceChildren(S.lipFix ? 'Lip-fix: on' : 'Lip-fix: off');
@@ -1146,7 +1177,8 @@ function updateSoundChip() {
   }
   renderConsent();
   updatePaceBtns();
-  if (recast) { ui.soundBtn.hidden = true; return; }
+  // "Its sound" is the re-create mode's switch; recast, restyle and continue keep the video's own sound anyway.
+  if (recast || mode === 'restyle' || mode === 'continue') { ui.soundBtn.hidden = true; return; }
   ui.soundBtn.hidden = !video || song;
   ui.soundBtn.setAttribute('aria-pressed', String(Boolean(S.useSound)));
   ui.soundBtn.replaceChildren(S.useSound ? 'Its sound: on' : 'Its sound: off');
@@ -1348,7 +1380,7 @@ function directorOn() { const chat = S.data && S.data.chat; return Boolean(chat 
 async function send() {
   if (S.sending || !S.data) return;
   // Recasting is planned directly (no director needed): the photos are the new people, left to right.
-  if (!directorOn() || recastMode()) return planDirect();
+  if (!directorOn() || recastMode() || ['restyle', 'continue'].includes(videoMode())) return planDirect();
   if (S.chips.some((c) => c.status === 'uploading')) return toast('Wait for uploads to finish.');
   const raw = ui.input.value.trim();
   const ready = S.chips.filter((c) => c.status === 'ready');
@@ -1406,6 +1438,32 @@ async function send() {
   }
 }
 
+/**
+ * The video's last frame as a PNG, and the reel shape nearest its own, for a continuation. Read in the browser
+ * (the server has no video decoder); the file is the person's own, served from this site.
+ */
+function lastFrame(url) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'auto'; v.playsInline = true;
+    const fail = () => reject(new Error('This video’s last frame could not be read here. Try an MP4.'));
+    const timer = setTimeout(fail, 20000);
+    v.addEventListener('error', () => { clearTimeout(timer); fail(); });
+    v.addEventListener('loadedmetadata', () => { v.currentTime = Math.max(0, v.duration - 0.05); });
+    v.addEventListener('seeked', () => {
+      clearTimeout(timer);
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      if (!c.width || !c.height) return fail();
+      c.getContext('2d').drawImage(v, 0, 0);
+      const r = c.width / c.height;
+      const aspect = r < 0.8 ? '9:16' : r > 1.25 ? '16:9' : '1:1';
+      c.toBlob((blob) => (blob ? resolve({ blob, aspect }) : fail()), 'image/png');
+    }, { once: true });
+    v.src = url;
+  });
+}
+
 /* Planning without the director: the server cuts the attached song on its bars (plan_reel) and quotes it. */
 async function planDirect() {
   if (S.chips.some((c) => c.status === 'uploading')) return toast('Wait for uploads to finish.');
@@ -1415,7 +1473,11 @@ async function planDirect() {
   const song = (ready.find((c) => c.kind === 'audio') || {}).ref || null;
   const source = (ready.find((c) => c.kind === 'video') || {}).ref || null;
   const recasting = Boolean(source) && recastMode();
-  if (!pictures.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
+  const restyling = Boolean(source) && videoMode() === 'restyle';
+  const continuing = Boolean(source) && videoMode() === 'continue';
+  if (restyling && !S.style && raw.length < 3) { ui.input.focus(); return toast('Pick a style or type the look you want (anime, claymation, 90s camcorder…).'); }
+  if (continuing && raw.length < 3) { ui.input.focus(); return toast('Say what happens next in the message box.'); }
+  if (!pictures.length && !restyling && !continuing) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
   if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + plural((S.data.recast && S.data.recast.maxPeople) || 4, 'new person', 'new people') + '.');
   if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
   if (recasting && S.data.recast.pictures === false && raw.length < 10) { ui.input.focus(); return toast('Describe the new character in the message box: this server’s recast model cannot see photos.'); }
@@ -1428,6 +1490,29 @@ async function planDirect() {
   const U = ui;
   try {
     const title = (raw.split(/[.!?\n]/)[0] || 'My video').trim().slice(0, 60) || 'My video';
+    if (restyling || continuing) {
+      const sourceChip = ready.find((c) => c.kind === 'video');
+      let quoted;
+      if (restyling) {
+        const planned = await api('/v1/slop/plan-restyle', { method: 'POST', body: { video: source, style: S.style || null, look: raw ? raw.slice(0, 300) : null, title } });
+        quoted = await api('/v1/slop/quotes', { method: 'POST', body: { plan: planned.plan } });
+      } else {
+        const frame = await lastFrame(sourceChip.url);
+        const shot = await window.cloud.upload(new File([frame.blob], 'last-frame.png', { type: 'image/png' }), () => {});
+        quoted = await api('/v1/slop/quotes', { method: 'POST', body: { model: modelForRequest(), plan: {
+          title, aspect: frame.aspect, song: song || null, continues: source,
+          scenes: [{ prompt: raw.slice(0, 600), seconds: S.contLength, image: shot.ref }], ...(S.style ? { style: S.style } : {}) } } });
+      }
+      typing.remove();
+      if (ui !== U) return;
+      const secsNew = quoted.job.scenes && quoted.job.scenes[0] ? quoted.job.scenes[0].seconds : 0;
+      const text = restyling
+        ? 'I’ll redo your ' + secsNew + ' s video ' + (S.style ? 'in ' + ((styles().find((x) => x.id === S.style) || {}).name || 'that style') : 'in that look') + ', keeping its moves, people and sound. Approve when it looks right.'
+        : 'I’ll play your video, then ' + secsNew + ' s more picking up from its last frame' + (song ? ', all over your song' : ', keeping its own sound') + '. Approve when it looks right.';
+      const reply = { role: 'assistant', text, quote: quoted.job };
+      S.thread.push(reply); mergeJob(quoted.job); appendMessage(reply); refresh();
+      return;
+    }
     const planned = recasting
       ? await api('/v1/slop/plan-recast', { method: 'POST', body: { video: source, people: pictures, ...(song ? { song } : {}), resolution: S.recastRes, lipFix: S.lipFix && S.data.recast.lipFix !== false, ...(raw ? { details: raw.slice(0, 300) } : {}) } })
       : source
@@ -1482,7 +1567,7 @@ function quoteCard(job) {
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
-  const total = el('div', { class: 'q-total' }, plural((job.scenes || []).length, 'scene') + ' · ' + length + (job.song ? ' · with music' : '') + (job.style ? ' · ' + job.style.name : ''));
+  const total = el('div', { class: 'q-total' }, plural((job.scenes || []).length, 'scene') + ' · ' + length + (job.continuesSeconds ? ' · after your ' + Math.round(job.continuesSeconds) + ' s video' : '') + (job.edit === 'restyle' ? ' · restyle of your video' : job.edit === 'recast' ? ' · recast of your video' : '') + (job.song ? ' · with music' : '') + (job.style ? ' · ' + job.style.name : ''));
   return el('div', { class: 'quote' }, head, strip, total, actionsFor(job));
 }
 

@@ -17,7 +17,7 @@ import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
 import { mcpRoute } from "./mcp.ts";
-import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote } from "./recast.ts";
+import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote, restyleQuote } from "./recast.ts";
 import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION } from "../../server/statements.ts";
 import { listModels } from "./models.ts";
 import { listStarters } from "./starters.ts";
@@ -59,6 +59,8 @@ async function studio(env: Env, key: Key, origin: string) {
     recast: env.OPENROUTER_API_KEY
       ? { available: true, maxSeconds: RECAST_MAX_SECONDS, seconds: { min: 1, max: RECAST_MAX_SECONDS }, maxPeople: 1, pictures: true, oneResolution: true, lipFix: false, perSecond: { "768P": Number(env.CREDITS_PER_SECOND), "1080P": Number(env.CREDITS_PER_SECOND) }, lipFixPerSecond: 0, consent: { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT } }
       : { available: false, reason: "Recasting is not configured on this server." },
+    // What a video attached in the composer can become here: recast (new people), restyle (new look), continue.
+    videoModes: env.OPENROUTER_API_KEY ? ["recast", "restyle", "continue"] : ["continue"],
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
     reels: await listReels(env, key, origin),
@@ -185,6 +187,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/v1/recast/consent" && method === "GET") return json(200, await getRecastConsent(env, key, url.searchParams.get("video") ?? ""));
   if (url.pathname === "/v1/recast/consent" && method === "POST") return json(200, await giveRecastConsent(env, key, await readJson(request), ip));
   if (url.pathname === "/v1/recast/quote" && method === "POST") { await requireRights(env, key); return json(201, { reel: await recastQuote(env, key, await readJson(request), origin) }); }
+  if (url.pathname === "/v1/restyle/quote" && method === "POST") return json(201, { reel: await restyleQuote(env, key, await readJson(request), origin) });
   if (method === "GET" && url.pathname === "/v1/reels") return json(200, { reels: await listReels(env, key, origin) });
   if (parts[1] === "reels" && parts.length >= 3) {
     const id = parts[2];

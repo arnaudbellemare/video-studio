@@ -129,3 +129,36 @@ test("approved, the video goes to FLUX by link, the spend is logged as a recast,
   assert.equal(polled.status, "succeeded");
   assert.equal(polled.video, polled.scenes[0].take.clip, "the edited clip, with the source's sound, is the video");
 });
+
+test("restyle: the person's own video in another look, no recast consent needed (nobody is replaced), same price per second", async () => {
+  const a = await person();
+  const b = await person();
+  const quoted = await w.call("POST", "/v1/restyle/quote", a.key, { video: a.clip, style: "anime" });
+  assert.equal(quoted.status, 201, JSON.stringify(quoted.body));
+  const reel = quoted.body.reel as { id: string; credits: number; edit: string; scenes: { prompt: string; seconds: number }[] };
+  assert.deepEqual([reel.credits, reel.scenes[0].seconds, reel.edit], [160, 8, "restyle"]);
+  assert.match(reel.scenes[0].prompt, /^Restyle this whole video as .*anime/i);
+  assert.match(reel.scenes[0].prompt, /keep each person recognisable/);
+  assert.equal((await w.call("POST", "/v1/restyle/quote", a.key, { video: a.clip })).status, 400, "it needs a look");
+  assert.equal((await w.call("POST", "/v1/restyle/quote", a.key, { video: a.clip, style: "nope" })).status, 400);
+  assert.equal((await w.call("POST", "/v1/restyle/quote", b.key, { video: a.clip, look: "oil painting" })).status, 400, "only your own videos");
+  assert.equal((await w.call("POST", `/v1/reels/${reel.id}/approve`, a.key, { credits: reel.credits })).status, 202);
+  const n = submitted.length;
+  assert.equal((await w.call("POST", `/v1/reels/${reel.id}/scenes/1/start`, a.key, { images: [] })).status, 202, "starts without a recast consent");
+  assert.equal((submitted[n] as { model: string; input_references: { type: string }[] }).input_references[0].type, "video_url");
+});
+
+test("continue: the person's video plays first, its length read from the file; only the new scenes are priced", async () => {
+  const a = await person();
+  const b = await person();
+  const plan = (continues: string, image?: string) => ({ title: "Next", aspect: "9:16", continues, scenes: [{ prompt: "the dancer jumps into a pool", seconds: 5, ...(image ? { image } : {}) }] });
+  const quoted = await w.call("POST", "/v1/reels/quote", a.key, { plan: plan(a.clip, a.face) });
+  assert.equal(quoted.status, 201, JSON.stringify(quoted.body));
+  assert.deepEqual([quoted.body.reel.continues, quoted.body.reel.continuesSeconds, quoted.body.reel.credits], [a.clip, 8, 100], "8 s of their video plays first, free; 5 new seconds at 20");
+  const castOnly = { ...plan(a.clip), cast: [{ name: "STAR", image: a.face }], scenes: [{ prompt: "STAR jumps into a pool", seconds: 5, with: ["STAR"] }] };
+  const noFrame = await w.call("POST", "/v1/reels/quote", a.key, { plan: castOnly });
+  assert.equal(noFrame.status, 400, "a continuation opens on the last frame, even with a cast");
+  assert.match(noFrame.body.error.message, /last frame/);
+  assert.equal((await w.call("POST", "/v1/reels/quote", b.key, { plan: plan(a.clip, b.face) })).status, 400, "only your own videos");
+  assert.equal((await w.call("POST", "/v1/reels/quote", a.key, { plan: plan(a.face, a.face) })).status, 400, "a picture is not a video");
+});

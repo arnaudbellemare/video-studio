@@ -15,6 +15,7 @@ import { fileLink, type MediaRow, ownMedia } from "./media.ts";
 import { mp4Seconds } from "./mp4.ts";
 import { sceneCredits } from "./pricing.ts";
 import { storeQuote } from "./reels.ts";
+import { styleById } from "./styles.ts";
 
 export const RECAST_MODEL = "black-forest-labs/flux-video-edit";
 /** FLUX Video Edit's longest input, and the shortest video worth a call. */
@@ -26,6 +27,13 @@ const PUBLIC_FIGURE = "PUBLIC_FIGURE";
 
 const ref = z.string().regex(/^media:med_[0-9a-f]{16}$/);
 const consentInput = z.object({ video: ref, version: z.string() }).strict();
+const restyleInput = z.object({
+  video: ref,
+  style: z.string().max(40).nullish(),
+  look: z.string().trim().max(300).nullish(),
+  title: z.string().trim().min(1).max(80).nullish(),
+  aspect: z.enum(["9:16", "16:9", "1:1"]).nullish(),
+}).strict();
 const recastInput = z.object({
   video: ref,
   photo: ref.nullish(),
@@ -97,6 +105,49 @@ export async function describePhoto(env: Env, photo: Pick<MediaRow, "id" | "ext"
 export const recastPrompt = (who: string) =>
   `Replace the person in this video with ${who.replace(/\.$/, "")}. Keep their exact body motion, gestures, head and mouth movement, timing, camera movement and the background unchanged; keep any on-screen caption text exactly as it is.`;
 
+export const restylePrompt = (look: string) =>
+  `Restyle this whole video as ${look.replace(/\.$/, "")}. Keep every motion, gesture, expression, timing, camera movement and the composition exactly the same, and keep each person recognisable; only the visual style changes. Keep any on-screen caption text exactly as it is.`;
+
+/** The video's length, checked against what one edit call takes; billed to the nearest whole second. */
+async function editableSeconds(env: Env, media: MediaRow): Promise<number> {
+  const seconds = await videoSeconds(env, media);
+  if (seconds === null) throw new HttpError(400, "invalid_video", "this video's length cannot be read; upload it as an MP4 or MOV");
+  if (seconds > RECAST_MAX_SECONDS + 0.05) throw new HttpError(400, "video_too_long", `this takes videos up to ${RECAST_MAX_SECONDS} s; this one is ${seconds.toFixed(1)} s. Trim it and upload it again.`);
+  if (seconds < RECAST_MIN_SECONDS) throw new HttpError(400, "video_too_short", "this video is too short");
+  // Whole seconds, to the nearest (a 6.08 s video is 6 s), never under one.
+  return Math.max(1, Math.round(seconds));
+}
+
+/** A one-scene FLUX edit of the person's video, stored as a quote at the flat credits per second. */
+async function quoteEdit(env: Env, key: Key, plan: SlopPlan, origin: string) {
+  const model = { id: RECAST_MODEL, resolution: "720p", prices: { clip: RECAST_USD_PER_SECOND } };
+  return storeQuote(env, key, plan, { id: model.id, resolution: model.resolution, recast: true }, [sceneCredits(env, plan.scenes[0], model)], origin);
+}
+
+/**
+ * The person's own video (up to 15 s) redone in another look: same motion, timing, camera and sound, through the
+ * same edit model. Their video under the rights they accepted; nobody is replaced, so no recast consent is asked.
+ */
+export async function restyleQuote(env: Env, key: Key, input: unknown, origin: string) {
+  await requireRights(env, key);
+  const parsed = restyleInput.safeParse(input);
+  if (!parsed.success) throw new HttpError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "restyle"}: ${i.message}`).join("; "));
+  const { video, style, look, title, aspect } = parsed.data;
+  const media = await ownMedia(env, key, video, "video");
+  const preset = style ? styleById(style) : null;
+  if (style && !preset) throw new HttpError(400, "invalid_request", `style: ${style} is not one of this studio's styles`);
+  const wanted = [look?.trim() || null, preset ? `${preset.name}: ${preset.look}` : null].filter(Boolean).join("; ");
+  if (!wanted) throw new HttpError(400, "invalid_request", "say which look: a style or a few words (anime, claymation, 90s camcorder…)");
+  const billed = await editableSeconds(env, media);
+  const plan = {
+    title: title ?? (preset ? `${preset.name} version` : "Restyled"), aspect: aspect ?? "9:16", song: null,
+    scenes: [{ prompt: restylePrompt(wanted), seconds: billed }],
+    recast: { video, start: 0, people: [], resolution: "768P", lipFix: false, sound: "source", prompt: wanted, consent: "" },
+    edit: "restyle",
+  } as SlopPlan & { edit: "restyle" };
+  return quoteEdit(env, key, plan, origin);
+}
+
 /** A recast quoted: free, and only with the person's consent for this video. */
 export async function recastQuote(env: Env, key: Key, input: unknown, origin: string) {
   const parsed = recastInput.safeParse(input);
@@ -106,10 +157,7 @@ export async function recastQuote(env: Env, key: Key, input: unknown, origin: st
   if (!(await recastConsented(env, key, media.id))) {
     throw new HttpError(428, "recast_consent_required", "the person must tick the recast consent for this video on the page first", { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT, video });
   }
-  const seconds = await videoSeconds(env, media);
-  if (seconds === null) throw new HttpError(400, "invalid_video", "this video's length cannot be read; upload it as an MP4 or MOV");
-  if (seconds > RECAST_MAX_SECONDS + 0.05) throw new HttpError(400, "video_too_long", `recasting takes up to ${RECAST_MAX_SECONDS} s; this video is ${seconds.toFixed(1)} s. Trim it and upload it again.`);
-  if (seconds < RECAST_MIN_SECONDS) throw new HttpError(400, "video_too_short", "this video is too short to recast");
+  const billed = await editableSeconds(env, media);
   let who = description?.trim() || null;
   let people: { name: string; image: string }[] = [];
   if (photo) {
@@ -121,17 +169,13 @@ export async function recastQuote(env: Env, key: Key, input: unknown, origin: st
     }
   }
   if (!who) throw new HttpError(400, "invalid_request", "say who goes in: a photo of them or a description");
-  // Whole seconds, to the nearest (a 6.08 s video is 6 s), never under one.
-  const billed = Math.max(1, Math.round(seconds));
   const prompt = recastPrompt(who);
   const plan: SlopPlan = {
     title: title ?? "Recast", aspect: aspect ?? "9:16", song: null,
     scenes: [{ prompt, seconds: billed }],
     recast: { video, start: 0, people, resolution: "768P", lipFix: false, sound: "source", prompt: who, consent: RECAST_CONSENT_VERSION },
   };
-  const model = { id: RECAST_MODEL, resolution: "720p", prices: { clip: RECAST_USD_PER_SECOND } };
-  const prices = [sceneCredits(env, plan.scenes[0], model)];
-  return storeQuote(env, key, plan, { id: model.id, resolution: model.resolution, recast: true }, prices, origin);
+  return quoteEdit(env, key, plan, origin);
 }
 
 /** The model request for a recast reel's one scene: the source video by link, and the edit prompt. */

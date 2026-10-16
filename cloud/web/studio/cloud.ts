@@ -77,7 +77,7 @@ function toJob(reel: WorkerReel) {
   const started = reel.scenes.some((s) => s.take);
   const status = reel.status === "approved" ? (drive?.error && !running.has(reel.id) ? "failed" : started ? "running" : "queued") : reel.status;
   const seconds = reel.scenes.reduce((a, s) => a + s.seconds, 0);
-  const cut = reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
+  const cut = (reel.continuesSeconds ?? 0) + reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
   return {
     id: reel.id,
     title: reel.title,
@@ -103,6 +103,8 @@ function toJob(reel: WorkerReel) {
     recast: null,
     style: reel.style ?? null,
     templateId: (reel as WorkerReel & { templateId?: string | null }).templateId ?? null,
+    continuesSeconds: reel.continuesSeconds ?? null,
+    edit: reel.edit ?? null,
   };
 }
 
@@ -181,11 +183,15 @@ async function drive(reelId: string): Promise<void> {
 async function cut(reel: WorkerReel, progress: (share: number, stage: string) => void): Promise<void> {
   const { exportReel } = await import("../export.ts");
   const { measureSung, sceneBeats } = await import("../sync.ts");
-  const decoded = reel.song ? await song(reel.song) : null;
-  const total = reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
+  // "Continue this clip": the person's own video plays first and, without a song, its own sound runs under it.
+  const lead = reel.continues && reel.continuesSeconds ? { ref: reel.continues, seconds: reel.continuesSeconds } : null;
+  const own = lead && !reel.song ? await song(lead.ref).catch(() => null) : null;
+  const decoded = reel.song ? await song(reel.song) : own;
+  const total = (lead?.seconds ?? 0) + reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
   const starts = sliceStarts(reel);
   const sung: { scene: number; offset: number | null; cutAt: number | null }[] = [];
   const clips = [];
+  if (lead) clips.push({ id: "source", name: "Your video", url: mediaUrl(lead.ref) as string, duration: lead.seconds, trimIn: 0, trimOut: lead.seconds } as Project["clips"][number]);
   for (const [i, s] of reel.scenes.entries()) {
     const length = Math.min(s.seconds, s.cut ?? s.seconds);
     const clip = { id: `s${i}`, name: `Scene ${i + 1}`, url: s.take?.clip as string, duration: s.seconds, trimIn: 0, trimOut: length } as Project["clips"][number];
@@ -205,7 +211,8 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
     aspect: reel.aspect,
     reelId: reel.id,
     clips,
-    song: reel.song && decoded ? { url: mediaUrl(reel.song) as string, name: "song", duration: decoded.duration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, total / 4) } : null,
+    song: reel.song && decoded ? { url: mediaUrl(reel.song) as string, name: "song", duration: decoded.duration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, total / 4) }
+      : lead && own ? { url: mediaUrl(lead.ref) as string, name: "its sound", duration: own.duration, offset: 0, volume: 1, fadeIn: 0, fadeOut: 0 } : null,
     captions: [],
     background: { kind: "none", value: "", padding: 0, radius: 0, shadow: 0 },
   };
@@ -249,6 +256,10 @@ async function call(path: string, method: string, body: any): Promise<any> {
     return workerApi("POST", "/v1/slop/plan", body);
   }
   if (method === "POST" && p === "/v1/slop/quotes" && typeof body?.plan?.recastReelId === "string") return { job: toJob((await workerApi<{ reel: WorkerReel }>("GET", `/v1/reels/${encodeURIComponent(body.plan.recastReelId)}`)).reel) };
+  if (method === "POST" && p === "/v1/slop/plan-restyle") {
+    const reel = (await workerApi<{ reel: WorkerReel }>("POST", "/v1/restyle/quote", { video: body?.video, style: body?.style ?? null, look: body?.look ?? null, title: body?.title ?? null })).reel;
+    return { plan: { recastReelId: reel.id } };
+  }
   if (method === "POST" && p === "/v1/slop/quotes") return { job: toJob((await workerApi<{ reel: WorkerReel }>("POST", "/v1/reels/quote", body)).reel) };
   // "Try template": the recipe quoted from the person's inputs, shown like any other quote (a song is read first).
   const tryTpl = /^\/v1\/templates\/([a-z0-9-]+)\/try$/.exec(p);

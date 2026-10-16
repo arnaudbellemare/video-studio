@@ -17,7 +17,7 @@ import { balance, creditsForUsd, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { fileLink, type MediaRow } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
-import { recastQuote } from "./recast.ts";
+import { recastQuote, restyleQuote } from "./recast.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
 import { plainPerSecond, quote, type reelView } from "./reels.ts";
 import { STYLES } from "./styles.ts";
@@ -107,6 +107,21 @@ const TOOLS = [
       },
       additionalProperties: false,
       required: ["pictures", "cast", "song", "seconds", "aspect", "vibe", "pace", "style"],
+    },
+  },
+  {
+    name: "restyle_video",
+    description: "Free; makes a quote card. The customer's own video (up to 15 s) redone in another look (anime, claymation, 90s camcorder, oil painting…): same motion, people, timing and sound. Give a style id and/or a few words for the look.",
+    parameters: {
+      type: "object",
+      properties: {
+        video: { type: "string", description: "media ref of the customer's video." },
+        style: { type: ["string", "null"], description: "A style id from list_styles, or null." },
+        look: { type: ["string", "null"], description: "The look in a few words, or null when a style id says it." },
+        title: { type: ["string", "null"], description: "Short title, or null." },
+      },
+      additionalProperties: false,
+      required: ["video", "style", "look", "title"],
     },
   },
   {
@@ -202,7 +217,8 @@ How to work:
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
 - Recast: when the customer wants their own video redone with someone else in it (same moves, same sound), call recast_video with their video and a photo or description of the new person. Videos up to 15 s. Never recast a video of, or put in the face of, a public figure, celebrity or politician, or anyone the customer does not say agreed; refuse instead. The customer must tick the recast consent under the video on the page themselves; you cannot.
-- Starting a new reel from one of their own videos (other than a recast) is not available here yet; say it is coming soon.
+- Restyle: when they want their own video in another look (same moves, same people, same sound), call restyle_video. Videos up to 15 s.
+- Continue: when they want their video to go on ("what happens next"), tell them to attach it and pick "Continue it" on the video button under the message box; the page grabs its last frame. You cannot continue it from the chat.
 - You never spend credit and never start a render. After quote_reel, tell them to check the quote card and press Approve if it looks right.
 - Refuse plans that put a real, identifiable person in a sexual, humiliating or deceptive scene, that depict minors in any sexual or harmful way, or that impersonate a public figure as if real. Pictures of the customer and friends having fun are fine.`;
 }
@@ -409,6 +425,10 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         quoted = await quote(env, key, JSON.parse(JSON.stringify(plan)), origin, parsed.data.model ?? null);
         const seconds = quoted.scenes.reduce((total, s) => total + s.seconds, 0);
         return { text: `Quote ${quoted.id}: ${seconds} s of video, ${quoted.credits} credits. The customer now sees the quote card with an Approve button; the quote expires in 30 minutes.` };
+      }
+      if (name === "restyle_video") {
+        quoted = await restyleQuote(env, key, withoutNulls(input as Record<string, unknown>, []), origin);
+        return { text: `Quote ${quoted.id}: a ${quoted.scenes[0].seconds} s restyle, ${quoted.credits} credits. The customer now sees the quote card with an Approve button; the quote expires in 30 minutes.` };
       }
       if (name === "recast_video") {
         quoted = await recastQuote(env, key, withoutNulls(input as Record<string, unknown>, []), origin);

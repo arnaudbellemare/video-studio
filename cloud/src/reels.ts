@@ -8,7 +8,7 @@ import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { resolveModel } from "./models.ts";
-import { RECAST_MODEL, recastConsented, recastRequest } from "./recast.ts";
+import { RECAST_MODEL, recastConsented, recastRequest, videoSeconds } from "./recast.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
 import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
@@ -21,6 +21,8 @@ import { styleById } from "./styles.ts";
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
 const QUOTE_MINUTES = 30;
 const QUOTES_PER_DAY = 100;
+/** The longest video a continuation plays before its new scenes (the page cuts them together). */
+const CONTINUE_MAX_SECONDS = 120;
 /** A take still running this long after it started is given up and refunded (Hailuo takes minutes). */
 const TAKE_MAX_MINUTES = 45;
 /** A claimed scene whose job id never got recorded (the submit failed mid-way) is given up after this. */
@@ -45,6 +47,9 @@ const planSchema = z.object({
     line: z.string().trim().max(300).optional(),
   }).strict()).min(1).max(MAX_SCENES),
   cast: z.array(z.object({ name: castName, image: ref, kind: z.enum(REF_ROLES).optional() }).strict()).max(24).optional(),
+  /** "Continue this clip": the person's own video plays first, then these scenes (the first opening on its last
+   *  frame, which the page sends as that scene's picture). Only the new scenes are priced. */
+  continues: ref.optional(),
   songStart: z.number().min(0).optional(),
   bpm: z.number().min(40).max(250).optional(),
   style: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
@@ -81,6 +86,14 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
     if (scene.lipSync && !plan.song) fail(`scenes.${i}: a singing scene needs the reel's song`);
     if (scene.lipSync && !cast.length) fail(`scenes.${i}: here a scene sings through its cast; add who sings (with)`);
     if (scene.cut !== undefined && scene.cut > scene.seconds + 0.001) fail(`scenes.${i}.cut: a scene cannot play longer than the ${scene.seconds} s generated`);
+  }
+  if (parsed.data.continues) {
+    const source = await ownMedia(env, key, parsed.data.continues, "video");
+    const seconds = await videoSeconds(env, source);
+    if (seconds === null) fail("continues: this video's length cannot be read; upload it as an MP4 or MOV");
+    if ((seconds as number) > CONTINUE_MAX_SECONDS) fail(`continues: the video to continue can be at most ${CONTINUE_MAX_SECONDS} s`);
+    if (!plan.scenes[0].image) fail("scenes.0: a continuation opens on the video's last frame; send it as the first scene's picture");
+    (plan as SlopPlan & { continuesSeconds?: number }).continuesSeconds = Math.round((seconds as number) * 1000) / 1000;
   }
   const model = await resolveModel(env, modelId);
   if (model.references === false) fitToModel(plan, model, fail);
@@ -167,7 +180,8 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   const cast = scene.with ?? [];
   if (plan.recast) {
     const video = /^media:(med_[0-9a-f]{16})$/.exec(plan.recast.video)?.[1] ?? "";
-    if (!(await recastConsented(env, key, video))) throw new HttpError(428, "recast_consent_required", "the recast consent for this video is missing");
+    // A restyle replaces nobody (the person's own video, under their rights); a recast needs its consent again.
+    if ((plan as { edit?: string }).edit !== "restyle" && !(await recastConsented(env, key, video))) throw new HttpError(428, "recast_consent_required", "the recast consent for this video is missing");
     if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a recast takes no pictures or sound: its video is the source");
   }
   const expected = plan.recast ? 0 : cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
@@ -469,6 +483,10 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     video: await linkOf(row.video_media),
     qa: qaSummary(await latestQa(env, id)),
     templateId: (await env.DB.prepare("SELECT template_id FROM template_runs WHERE reel_id = ?").bind(id).first<{ template_id: string }>())?.template_id ?? null,
+    // What the page needs to cut it: a continuation's source plays first; an edit says which kind it is.
+    continues: (plan as { continues?: string }).continues ?? null,
+    continuesSeconds: (plan as { continuesSeconds?: number }).continuesSeconds ?? null,
+    edit: plan.recast ? ((plan as { edit?: string }).edit ?? "recast") : null,
   };
 }
 

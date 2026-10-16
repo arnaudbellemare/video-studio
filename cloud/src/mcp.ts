@@ -9,7 +9,7 @@ import { type Env, HttpError } from "./env.ts";
 import { listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, startScene } from "./reels.ts";
-import { recastQuote } from "./recast.ts";
+import { recastQuote, restyleQuote } from "./recast.ts";
 import { listRefs } from "./refs.ts";
 import { listStarters } from "./starters.ts";
 import { listTemplates, tryTemplate } from "./templates.ts";
@@ -84,6 +84,13 @@ const TOOLS: Tool[] = [
     inputSchema: obj({ plan: { type: "object", description: "The reel plan" }, model: str("Optional video model id from list_models") }, ["plan"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (env, key, args, origin) => ({ reel: await quote(env, key, args.plan, origin, typeof args.model === "string" ? args.model : null) }),
+  },
+  {
+    name: "restyle_video", title: "Quote a restyle",
+    description: "Free quote: the customer's own video (up to 15 s, from list_media) redone in another look, same motion, people, timing and sound. Give a style id (list_templates shows styles by name; the director's list_styles has ids) and/or a few words for the look.",
+    inputSchema: obj({ video: str("media ref of the video"), style: str("Optional style id"), look: str("Optional: the look in a few words"), title: str("Optional title") }, ["video"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (env, key, args, origin) => ({ reel: await restyleQuote(env, key, args, origin) }),
   },
   {
     name: "recast_video", title: "Quote a recast",
