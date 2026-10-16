@@ -475,7 +475,14 @@ export async function sweepReels(env: Env, limit = 5): Promise<{ advanced: numbe
     }
   }
   const before = new Date(Date.now() - ABANDONED_HOURS * 3600_000).toISOString();
-  const stale = (await env.DB.prepare("SELECT id, account_id, plan_json, model_json, scene_credits_json FROM reels WHERE status = 'approved' AND approved_at < ? ORDER BY approved_at LIMIT ?").bind(before, limit).all<ReelRow>()).results;
+  // Only reels with a scene still unstarted: one whose every scene has a take (made but never cut, say) stays
+  // approved for good, and picking it again each run would hold back the refunds of the reels behind it.
+  const stale = (await env.DB.prepare(
+    `SELECT id, account_id, plan_json, model_json, scene_credits_json FROM reels
+     WHERE status = 'approved' AND approved_at < ?
+       AND json_array_length(scene_credits_json) > (SELECT COUNT(DISTINCT t.scene) FROM takes t WHERE t.reel_id = reels.id)
+     ORDER BY approved_at LIMIT ?`,
+  ).bind(before, limit).all<ReelRow>()).results;
   let abandoned = 0;
   for (const reel of stale) {
     const shares = JSON.parse(reel.scene_credits_json) as number[];

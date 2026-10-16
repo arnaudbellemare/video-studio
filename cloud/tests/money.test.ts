@@ -144,6 +144,24 @@ test("the sweep refunds an approved reel nobody started, and it cannot start aft
   assert.equal(await balance(key), start, "never refunded twice");
 });
 
+test("old reels with every scene started, but never finished, do not hold back a newer reel's refund", async () => {
+  const { key, image } = await ready();
+  // Six reels whose one scene was made but never cut into a video (the tab closed): they stay approved for good.
+  for (let i = 0; i < 6; i += 1) {
+    const stuck = await approvedReel(key, image);
+    assert.equal((await w.call("POST", `/v1/reels/${stuck}/scenes/1/start`, key, { images: [image] })).status, 202);
+    jobs.set(await jobOf(stuck), { status: "completed" });
+    await w.call("POST", `/v1/reels/${stuck}/scenes/1/poll`, key);
+    await backdate("reels", "approved_at", stuck, 72 * 60 + i);
+  }
+  const start = await balance(key);
+  const untouched = await approvedReel(key, image);
+  await backdate("reels", "approved_at", untouched, 25 * 60);
+  await sweep();
+  assert.equal(await balance(key), start, "the untouched reel's scene comes back on the first sweep");
+  assert.equal((await w.call("GET", `/v1/reels/${untouched}`, key)).body.reel.status, "failed");
+});
+
 test("R2 writes stop at the month's Class A limit instead of being billed", async () => {
   const { key } = await ready();
   const month = new Date().toISOString().slice(0, 7);
