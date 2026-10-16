@@ -358,6 +358,7 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .slot.drag .box { border-color: var(--blue); }
 .picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; padding: 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
 .picker .tile { aspect-ratio: 1; }
+.picker-label { grid-column: 1 / -1; font-size: 11px; color: var(--muted); margin-top: 4px; }
 .sheet-go { margin-top: auto; display: grid; gap: 6px; }
 .sheet-go .btn.primary { padding: 10px 14px; font-size: 14px; }
 .sheet-close { align-self: flex-end; }
@@ -1695,8 +1696,21 @@ function renderMedia() {
  * matches what the button said, approved at once; when it differs, the button shows the new price and asks again.
  */
 const tpl = { list: null, filter: 'all', error: null };
+/** The starter cast (made for slopacc): a starter is copied into the person's own pictures, once per visit, then used like any upload. */
+let starters = [];
+const starterCopies = new Map();
+function starterMedia(s) {
+  if (!starterCopies.has(s.id)) {
+    const copy = fetch(s.url).then((r) => { if (!r.ok) throw new Error('Could not load ' + s.name); return r.blob(); })
+      .then((b) => window.cloud.upload(new File([b], s.id + '.webp', { type: 'image/webp' }), () => {}));
+    copy.catch(() => starterCopies.delete(s.id));
+    starterCopies.set(s.id, copy);
+  }
+  return starterCopies.get(s.id);
+}
+const STARTER_ROLE = { character: 'character', outfit: 'wardrobe' };
 async function loadTemplates() {
-  try { tpl.list = (await api('/v1/templates')).templates; tpl.error = null; }
+  try { const r = await api('/v1/templates'); tpl.list = r.templates; if (r.starters) starters = r.starters; tpl.error = null; }
   catch (e) { tpl.error = e.message; }
   renderTemplates();
 }
@@ -1761,6 +1775,16 @@ function openTemplate(t, opener) {
     node.file = file;
     return node;
   }
+  function starterTiles(input) {
+    const list = starters.filter((s) => s.role === STARTER_ROLE[input.id]);
+    if (!list.length) return [];
+    return [el('span', { class: 'picker-label' }, 'Starter cast'), ...list.map((s) => el('button', { class: 'tile', type: 'button', title: s.name + ' · ' + s.about, 'aria-label': 'Use ' + s.name,
+      onclick: async () => {
+        st.picking = null; renderSheet();
+        try { chosen[input.id] = await starterMedia(s); refresh(); } catch (e) { toast(e.message, 'err'); }
+        renderSheet();
+      } }, setSrc(el('img', { alt: s.name, loading: 'lazy' }), s.url)))];
+  }
   function renderSheet() {
     const nodes = t.inputs.map(slot);
     slots.replaceChildren(...nodes);
@@ -1772,7 +1796,8 @@ function openTemplate(t, opener) {
         el('button', { class: 'tile', type: 'button', 'aria-label': 'Upload a new ' + (input.kind === 'image' ? 'picture' : 'song'), onclick: () => node.file.click() }, '+'),
         ...mine.map((m) => el('button', { class: 'tile' + (m.kind === 'audio' ? ' audio' : ''), type: 'button', title: m.name, 'aria-label': 'Use ' + m.name,
           onclick: () => { chosen[input.id] = m; st.picking = null; renderSheet(); } },
-          m.kind === 'image' ? setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url) : ['♪', el('span', null, m.name)]))));
+          m.kind === 'image' ? setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url) : ['♪', el('span', null, m.name)])),
+        ...(STARTER_ROLE[input.id] ? starterTiles(input) : [])));
     } else picker.replaceChildren();
     go.disabled = !(ready() && rightsOk()) || st.busy;
     go.textContent = st.busy ? 'Starting…' : 'Make it · ' + fmt(st.price) + ' credits';
@@ -1922,7 +1947,7 @@ const ROLE_ONE = { character: 'person', place: 'place', wardrobe: 'outfit', prop
 let refsData = null, refsBusy = false, refsSig = '', refsMenu = null, refsAdd = null, refsDragging = false;
 const unnamed = [];   // pictures added but not named yet: { ref, url, name, role }
 async function loadRefs() {
-  try { refsData = await api('/v1/refs'); } catch (e) { if (e.status !== 401) refsData = refsData || { refs: [], arena: { connected: false }, error: e.message }; }
+  try { refsData = await api('/v1/refs'); if (refsData.starters) starters = refsData.starters; } catch (e) { if (e.status !== 401) refsData = refsData || { refs: [], arena: { connected: false }, error: e.message }; }
   renderRefs(true);
 }
 async function refsDo(fn, ok) {
@@ -2022,7 +2047,17 @@ function renderRefs(fresh) {
   if (refsAdd === 'menu') addPanel = el('div', { class: 'addmenu' },
     el('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Upload pictures'),
     el('button', { class: 'btn', type: 'button', disabled: !pictures.length, onclick: () => { refsAdd = 'mine'; renderRefs(true); } }, 'From my pictures'),
-    el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = 'arena'; renderRefs(true); } }, 'From Are.na'));
+    el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = 'arena'; renderRefs(true); } }, 'From Are.na'),
+    el('button', { class: 'btn', type: 'button', disabled: !starters.length, onclick: () => { refsAdd = 'starters'; renderRefs(true); } }, 'Starter cast'));
+  if (refsAdd === 'starters') {
+    const have = new Set(items.map((r) => r.name.toLowerCase()));
+    const left = starters.filter((s) => !have.has(s.name.toLowerCase()));
+    addPanel = el('div', { class: 'addmenu col' }, el('span', { class: 'muted' }, left.length ? 'Ready-made characters and clothes. Tap one to add it.' : 'You have the whole starter cast already.'),
+      el('div', { class: 'refpick' }, ...left.map((s) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Add ' + s.name, title: s.name + ' · ' + s.about,
+        onclick: () => refsDo(async () => { const m = await starterMedia(s); await api('/v1/refs', { method: 'POST', body: { media: m.ref, name: s.name, role: s.role } }); }, 'Added ' + s.name + '.') },
+        setSrc(el('img', { alt: s.name, loading: 'lazy' }), s.url)))),
+      el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = null; renderRefs(true); } }, 'Done'));
+  }
   if (refsAdd === 'mine') addPanel = el('div', { class: 'addmenu col' }, el('span', { class: 'muted' }, pictures.length ? 'Tap the pictures to add, then name them.' : 'All your pictures are here already. Upload more with Add.'),
     el('div', { class: 'refpick' }, ...pictures.map((m) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Add ' + m.name, title: m.name, onclick: () => { addUnnamed(m); renderRefs(true); } }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url)))),
     el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = null; renderRefs(true); } }, 'Done'));

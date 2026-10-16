@@ -98,6 +98,33 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    id: "drip-cartoon", name: "Drip cartoon", tagline: "Your character, iced out in the big city", group: "slop", tags: ["meme", "featured"],
+    aspect: "9:16", pace: "hype", style: null, inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR in a shiny silver puffer jacket and a chunky gold chain struts down a snowy big-city street sipping a purple slushie; fisheye lens, low angle.", seconds: 5 },
+      { prompt: "STAR grins with gold teeth and flashes gold rings at the camera as taxis blur past; fisheye close-up, handheld.", seconds: 5 },
+      { prompt: "STAR leans on a lamppost under falling snow and nods to the beat; slow fisheye orbit.", seconds: 5 },
+    ],
+  },
+  {
+    id: "fruit-drama", name: "Fruit drama", tagline: "An absurd farm soap opera starring your character", group: "slop", tags: ["meme", "cartoon"],
+    aspect: "9:16", pace: "calm", style: "claymation", inputs: [character],
+    scenes: [
+      { prompt: "STAR digs a hole in front of a red barn while a buff orange with a grumpy face watches suspiciously; 3D cartoon, slow push-in.", seconds: 5 },
+      { prompt: "The buff orange flexes and points at STAR, outraged, as chickens scatter; 3D cartoon, quick zoom.", seconds: 5 },
+      { prompt: "STAR and the orange stare each other down at sunset, wind blowing straw between them; 3D cartoon, dramatic western framing.", seconds: 5 },
+    ],
+  },
+  {
+    id: "creature-walk", name: "Creature walk", tagline: "Your character wanders somewhere strange and beautiful", group: "slop", tags: ["weird", "cinematic"],
+    aspect: "9:16", pace: "calm", style: "cinematic", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR walks toward the camera along a dusty path through golden grass at sunset; slow tracking shot, shallow depth of field.", seconds: 5 },
+      { prompt: "STAR stops, tilts their head and stares into the lens; slow push-in.", seconds: 5 },
+      { prompt: "STAR wanders away into the dusk as the sky turns violet; wide shot, slow pull-back.", seconds: 5 },
+    ],
+  },
+  {
     id: "product-360", name: "Product 360°", tagline: "A clean studio spin of your product", group: "marketing", tags: ["product", "ad"],
     aspect: "9:16", pace: "calm", style: "cinematic", inputs: [product],
     scenes: [

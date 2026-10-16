@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Key } from "./auth.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { fileLink, ownMedia, sniff, storeMedia } from "./media.ts";
+import { listStarters } from "./starters.ts";
 
 export const REF_ROLES = ["character", "place", "wardrobe", "prop", "style"] as const;
 export type RefRole = (typeof REF_ROLES)[number];
@@ -28,7 +29,7 @@ export async function listRefs(env: Env, key: Key) {
   const arena = Boolean(await env.DB.prepare("SELECT 1 FROM arena_keys WHERE key_id = ?").bind(key.id).first());
   return {
     refs: await Promise.all(rows.map(async (r) => ({ id: r.id, ref: `media:${r.media_id}`, url: await fileLink(env, "", { id: r.media_id, ext: r.ext }), name: r.name, role: r.role, lead: Boolean(r.lead), everywhere: Boolean(r.everywhere), position: r.position, origin: r.origin }))),
-    roles: REF_ROLES, perScene: SCENE_REFERENCES, max: MAX_REFS, arena: { connected: arena },
+    roles: REF_ROLES, perScene: SCENE_REFERENCES, max: MAX_REFS, arena: { connected: arena }, starters: listStarters(),
   };
 }
 

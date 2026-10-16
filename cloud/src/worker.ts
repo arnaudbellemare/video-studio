@@ -16,6 +16,7 @@ import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
+import { listStarters } from "./starters.ts";
 import { isOperatorAccount, listTemplates, setOwnPreview, setPreview, tryTemplate } from "./templates.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
@@ -138,7 +139,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (method === "POST") return json(201, await saveAnalysis(env, key, parts[2], await readJson(request, ANALYSIS_BODY_BYTES)));
   }
   // Templates (Melius-style "Try template"): the catalogue, and a recipe quoted from the person's inputs.
-  if (method === "GET" && url.pathname === "/v1/templates") return json(200, { templates: await listTemplates(env) });
+  if (method === "GET" && url.pathname === "/v1/templates") return json(200, { templates: await listTemplates(env), starters: listStarters() });
   if (method === "POST" && url.pathname === "/v1/templates/preview") return json(200, await setOwnPreview(env, key, String(((await readJson(request)) as { reel?: unknown }).reel ?? "")));
   if (method === "POST" && parts[1] === "templates" && parts[3] === "try" && parts.length === 4) return json(201, await tryTemplate(env, key, parts[2], await readJson(request), origin));
   // The reference bank (slop.cc's reference pool) and Are.na import into it.

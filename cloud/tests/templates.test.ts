@@ -52,6 +52,20 @@ test("the catalogue lists slop and marketing templates with what they need and a
   assert.equal((await w.call("GET", "/v1/templates", null)).status, 401);
 });
 
+test("a starter cast of characters and clothes comes with the catalogue and the reference bank, every picture in the repo", async () => {
+  const a = await person();
+  const { starters } = (await w.call("GET", "/v1/templates", a.key)).body as { starters: { id: string; name: string; role: string; url: string }[] };
+  assert.ok(starters.length >= 12);
+  assert.deepEqual([...new Set(starters.map((s) => s.role))].sort(), ["character", "wardrobe"]);
+  for (const s of starters) assert.ok(existsSync(new URL(`../web${s.url}`, import.meta.url)), `${s.url} is in the repo`);
+  assert.deepEqual((await w.call("GET", "/v1/refs", a.key)).body.starters, starters, "the same cast in Cast & references");
+  const plank = starters.find((s) => s.id === "plank") as { name: string; role: string };
+  assert.equal((await w.call("POST", "/v1/refs", a.key, { media: a.face, name: plank.name, role: plank.role })).status, 201, "a starter's name and role are valid for the bank");
+  const tried = await w.call("POST", "/v1/templates/fruit-drama/try", a.key, { inputs: { character: a.face } });
+  assert.equal(tried.status, 201, JSON.stringify(tried.body));
+  assert.ok((tried.body.reel as { scenes: Scene[] }).scenes.every((s) => s.prompt.includes("STAR") && s.with?.join() === "STAR"));
+});
+
 test("trying a template turns your picture into a quote from its recipe, nothing spent", async () => {
   const a = await person();
   const before = (await w.call("GET", "/v1/studio", a.key)).body.credits.balance;
