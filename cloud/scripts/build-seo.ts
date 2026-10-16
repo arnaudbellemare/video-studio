@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 // The Worker first, in its own module order (its modules import each other in a cycle that only resolves from there).
 import "../src/worker.ts";
 import { join } from "node:path";
-import { PACKS, packCredits } from "../src/billing.ts";
+import { PACKS, packBonus, packCredits } from "../src/billing.ts";
 import type { Env } from "../src/env.ts";
 import { TEMPLATES, type Template } from "../src/templates.ts";
 import { GUIDES } from "./guides.ts";
@@ -30,7 +30,7 @@ function vars(): Record<string, string> {
 }
 const env = vars() as unknown as Env;
 const welcome = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
-const packs = PACKS.map((p) => ({ ...p, dollars: p.cents / 100, credits: packCredits(env, p.cents, p.id) }));
+const packs = PACKS.map((p) => ({ ...p, dollars: p.cents / 100, credits: packCredits(env, p.cents, p.id), bonus: packBonus(env, p.id) }));
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -96,23 +96,32 @@ function studioPage(): void {
   html = html.replace(/<title>slop\/acc<\/title>\n<link rel="icon"[^\n]*\n/, `${head}\n`);
   if (!html.includes('rel="canonical"')) throw new Error("build-seo: the studio page's <title> and icon lines changed; update studioPage()");
   const featured = TEMPLATES.slice(0, 12);
+  const models = ["Hailuo", "Kling", "Veo", "Runway", "Wan", "Grok Imagine"];
+  const steps: [string, string][] = [
+    ["Pick a template", `${TEMPLATES.length} ready-made formats, or tell the director what you want.`],
+    ["Add your pictures", "Your character, product or outfit, or a starter cast member. A song if it should cut on the beat."],
+    ["See the price", "Every scene is priced before anything is paid. A scene that fails is refunded."],
+    ["Get the video", "Each scene is made by an AI video model and cut into one vertical video in your browser."],
+  ];
   const about = `<section class="about" id="about" aria-labelledby="about-h">
+<p class="about-kicker">slop/acc</p>
 <h2 id="about-h">AI videos for memes, UGC and marketing</h2>
-<p>${esc(DESCRIPTION)}</p>
+<p class="about-lede">${esc(DESCRIPTION)}</p>
+<div class="about-models" aria-label="Video models">${models.map((m) => `<span>${m}</span>`).join("")}</div>
+
 <h3>How it works</h3>
-<ol>
-<li><strong>Pick a template or describe it.</strong> ${TEMPLATES.length} ready-made formats, from <a href="/templates/rave-celebration/">rave celebrations</a> to <a href="/templates/product-in-hand/">product-in-hand ads</a>, or tell the director what you want.</li>
-<li><strong>Add your pictures.</strong> Your character, product or outfit (or one of the starter cast), and a song if it should be cut on the beat.</li>
-<li><strong>See the price, then approve.</strong> Every scene is priced before anything is paid; a scene that fails is refunded.</li>
-<li><strong>Get one finished video.</strong> Each scene is made with an AI video model (Hailuo, Kling, Veo, Runway, Wan or Grok Imagine) and cut together in your browser.</li>
-</ol>
-<h3>Templates</h3>
-<ul class="about-tpl">${featured.map((t) => `<li><a href="/templates/${t.id}/">${esc(t.name)}</a>: ${esc(t.tagline)}</li>`).join("")}</ul>
-<p><a href="/templates/">All ${TEMPLATES.length} templates →</a> · <a href="/guides/">How-to guides</a></p>
+<ol class="about-steps">${steps.map(([title, text], i) => `<li><span class="about-num">${String(i + 1).padStart(2, "0")}</span><strong>${title}</strong><span>${esc(text)}</span></li>`).join("")}</ol>
+
+<div class="about-head"><h3>Templates</h3><a href="/templates/">All ${TEMPLATES.length} →</a></div>
+<ul class="about-tpl">${featured.map((t) => `<li><a href="/templates/${t.id}/"><img src="/templates/${t.id}.webp" alt="" width="576" height="1008" loading="lazy" decoding="async"><strong>${esc(t.name)}</strong><span>${esc(t.tagline)}</span></a></li>`).join("")}</ul>
+<p class="about-more"><a href="/guides/">How-to guides</a> for the formats people ask about most.</p>
+
 <h3>Pricing</h3>
-<p>Credits, 1 credit = 1 cent: ${packs.map((p) => `<strong>$${p.dollars}</strong> for ${fmt(p.credits)}`).join(" · ")}.${welcome ? ` ${welcome} free credits when you sign up.` : ""} No subscription.</p>
+<ul class="about-packs">${packs.map((p) => `<li><span class="about-price">$${p.dollars}</span><span>${fmt(p.credits)} credits</span>${p.bonus ? `<em>+${p.bonus}% bonus</em>` : ""}</li>`).join("")}</ul>
+<p class="about-note">1 credit = 1 cent. Most videos cost about 10 to 45 credits a second, depending on the model.${welcome ? ` <strong>${welcome} free credits</strong> when you sign up.` : ""} No subscription.</p>
+
 <h3>Questions</h3>
-<dl>${FAQ.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join("")}</dl>
+<div class="about-faq">${FAQ.map(([q, a], i) => `<details${i === 0 ? " open" : ""}><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
 </section>
 `;
   html = html.replace('<footer class="legal">', `${about}<footer class="legal"><a href="/templates/">Templates</a><a href="/guides/">Guides</a>`);
@@ -138,6 +147,8 @@ const pageHead = (title: string, description: string, url: string, image: string
 <meta property="og:url" content="${url}">
 <meta property="og:image" content="${image ?? `${SITE}/og.jpg`}">
 <meta name="twitter:card" content="${image ? "summary" : "summary_large_image"}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Pixel&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/legal.css">
 <link rel="stylesheet" href="/site.css">
 ${extra}
