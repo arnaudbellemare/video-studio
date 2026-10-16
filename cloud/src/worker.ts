@@ -229,14 +229,30 @@ async function route(request: Request, env: Env): Promise<Response> {
   throw new HttpError(404, "not_found", `no route ${method} ${url.pathname}`);
 }
 
+// The same security headers web/_headers puts on the static pages: that file never reaches the Worker's responses.
+const SECURITY_HEADERS: Record<string, string> = {
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "content-security-policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
+
+function secured(response: Response): Response {
+  // Responses passed through from R2 or ASSETS can have immutable headers, so copy before setting.
+  const out = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(name)) out.headers.set(name, value);
+  return out;
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     try {
-      return await route(request, env);
+      return secured(await route(request, env));
     } catch (error) {
-      if (error instanceof HttpError) return errorResponse(error);
+      if (error instanceof HttpError) return secured(errorResponse(error));
       console.error(error);
-      return errorResponse(new HttpError(500, "internal", "something went wrong"));
+      return secured(errorResponse(new HttpError(500, "internal", "something went wrong")));
     }
   },
   async scheduled(_controller, env, ctx): Promise<void> {
