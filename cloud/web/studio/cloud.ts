@@ -22,10 +22,10 @@ const mediaUrl = (ref: string | null | undefined) => (ref ? media.get(ref)?.url 
 /** Slices and finished cuts this module uploads; the page's library shows only what people uploaded. */
 const isWorkFile = (m: Media) => m.source === "take" || /^(slice|reel)-/.test(m.name);
 
-function song(ref: string): Promise<AudioBuffer> {
+function song(ref: string, link?: string | null): Promise<AudioBuffer> {
   let decoded = songs.get(ref);
   if (!decoded) {
-    const url = mediaUrl(ref);
+    const url = mediaUrl(ref) ?? link ?? null;
     if (!url) return Promise.reject(new ApiError(400, "no_song", "the reel's song is not in your files"));
     decoded = fetch(url).then((r) => r.arrayBuffer()).then(decodeSong);
     decoded.catch(() => songs.delete(ref));
@@ -135,7 +135,7 @@ async function drive(reelId: string): Promise<void> {
       const images = cast.length ? [...cast, ...(scene.image ? [scene.image] : [])] : scene.image ? [scene.image] : [];
       let audio: string | null = null;
       if (cast.length && reel.song) {
-        const slice = wavSlice(await song(reel.song), starts[i], scene.seconds);
+        const slice = wavSlice(await song(reel.song, reel.songUrl), starts[i], scene.seconds);
         audio = (await uploadFile(slice, `slice-${reel.id}-${i + 1}.wav`)).ref;
       }
       try {
@@ -185,13 +185,13 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
   const { measureSung, sceneBeats } = await import("../sync.ts");
   // "Continue this clip": the person's own video plays first and, without a song, its own sound runs under it.
   const lead = reel.continues && reel.continuesSeconds ? { ref: reel.continues, seconds: reel.continuesSeconds } : null;
-  const own = lead && !reel.song ? await song(lead.ref).catch(() => null) : null;
-  const decoded = reel.song ? await song(reel.song) : own;
+  const own = lead && !reel.song ? await song(lead.ref, reel.continuesUrl).catch(() => null) : null;
+  const decoded = reel.song ? await song(reel.song, reel.songUrl) : own;
   const total = (lead?.seconds ?? 0) + reel.scenes.reduce((a, s) => a + (s.cut ?? s.seconds), 0);
   const starts = sliceStarts(reel);
   const sung: { scene: number; offset: number | null; cutAt: number | null }[] = [];
   const clips = [];
-  if (lead) clips.push({ id: "source", name: "Your video", url: mediaUrl(lead.ref) as string, duration: lead.seconds, trimIn: 0, trimOut: lead.seconds } as Project["clips"][number]);
+  if (lead) clips.push({ id: "source", name: "Your video", url: (mediaUrl(lead.ref) ?? reel.continuesUrl) as string, duration: lead.seconds, trimIn: 0, trimOut: lead.seconds } as Project["clips"][number]);
   for (const [i, s] of reel.scenes.entries()) {
     const length = Math.min(s.seconds, s.cut ?? s.seconds);
     const clip = { id: `s${i}`, name: `Scene ${i + 1}`, url: s.take?.clip as string, duration: s.seconds, trimIn: 0, trimOut: length } as Project["clips"][number];
@@ -211,8 +211,8 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
     aspect: reel.aspect,
     reelId: reel.id,
     clips,
-    song: reel.song && decoded ? { url: mediaUrl(reel.song) as string, name: "song", duration: decoded.duration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, total / 4) }
-      : lead && own ? { url: mediaUrl(lead.ref) as string, name: "its sound", duration: own.duration, offset: 0, volume: 1, fadeIn: 0, fadeOut: 0 } : null,
+    song: reel.song && decoded ? { url: (mediaUrl(reel.song) ?? reel.songUrl) as string, name: "song", duration: decoded.duration, offset: reel.songStart ?? 0, volume: 1, fadeIn: 0, fadeOut: Math.min(1.5, total / 4) }
+      : lead && own ? { url: (mediaUrl(lead.ref) ?? reel.continuesUrl) as string, name: "its sound", duration: own.duration, offset: 0, volume: 1, fadeIn: 0, fadeOut: 0 } : null,
     captions: [],
     background: { kind: "none", value: "", padding: 0, radius: 0, shadow: 0 },
   };

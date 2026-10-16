@@ -58,7 +58,7 @@ test("a template tried on a picked model keeps it on the quote; clip lengths are
   assert.equal(kling.status, 201, JSON.stringify(kling.body));
   assert.equal(kling.body.reel.credits, 300);
   const row = await w.db.prepare("SELECT model_json FROM reels WHERE id = ?").bind(kling.body.reel.id).first<{ model_json: string }>();
-  assert.deepEqual(JSON.parse(row?.model_json ?? "{}"), { id: "kwaivgi/kling-v3.0-pro", resolution: "720p", references: false });
+  assert.deepEqual(JSON.parse(row?.model_json ?? "{}"), { id: "kwaivgi/kling-v3.0-pro", resolution: "720p", references: false, name: "Kling 3 Pro" });
 
   const veo = await w.call("POST", "/v1/templates/rave-celebration/try", a.key, { inputs: { character: a.face }, model: "google/veo-3.1-fast" });
   assert.equal(veo.status, 201, JSON.stringify(veo.body));
@@ -71,9 +71,9 @@ test("a template tried on a picked model keeps it on the quote; clip lengths are
   assert.match(square.body.error.message, /does not make 1:1/);
   const unknown = await w.call("POST", "/v1/reels/quote", a.key, { model: "bytedance/seedance-2.5", plan: { title: "X", aspect: "9:16", scenes: [{ prompt: "a cat", seconds: 5, image: a.face }] } });
   assert.deepEqual([unknown.status, unknown.body.error.code], [400, "invalid_model"]);
-  const plain = await w.call("POST", "/v1/reels/quote", a.key, { plan: { title: "Default", aspect: "9:16", scenes: [{ prompt: "a cat", seconds: 5, image: a.face }] } });
-  const def = await w.db.prepare("SELECT model_json FROM reels WHERE id = ?").bind(plain.body.reel.id).first<{ model_json: string }>();
-  assert.deepEqual(JSON.parse(def?.model_json ?? "{}"), { id: "minimax/hailuo-3", resolution: "2K" }, "no model named: the default, as before");
+  const forced = await w.call("POST", "/v1/reels/quote", a.key, { model: "minimax/hailuo-3", plan: { title: "Hailuo", aspect: "9:16", scenes: [{ prompt: "a cat", seconds: 5, image: a.face }] } });
+  const def = await w.db.prepare("SELECT model_json FROM reels WHERE id = ?").bind(forced.body.reel.id).first<{ model_json: string }>();
+  assert.deepEqual(JSON.parse(def?.model_json ?? "{}"), { id: "minimax/hailuo-3", resolution: "2K", name: "Hailuo (default)" }, "picking Hailuo makes every scene on it");
 });
 
 test("on a model without references a cast scene opens on its picture and the prompt drops the names; the spend guard knows its price", async () => {
@@ -90,4 +90,45 @@ test("on a model without references a cast scene opens on its picture and the pr
   assert.ok(!body.prompt.includes("STAR") && body.prompt.includes("the character"), body.prompt);
   const spend = await w.db.prepare("SELECT est_usd, price_source FROM spend_ledger WHERE reel_id = ?").bind(reel.id).first<{ est_usd: number; price_source: string | null }>();
   assert.deepEqual([spend?.est_usd, spend?.price_source], [0.56, "openrouter listed prices"], "5 s at Kling's listed $0.112");
+});
+
+test("auto: a cast scene stays on Hailuo, a scene from its own picture goes to the cheapest model that fits; picking or switching it off overrides", async () => {
+  const a = await person();
+  const plan = (aspect: string) => ({ title: "Mixed", aspect, cast: [{ name: "STAR", image: a.face }], scenes: [
+    { prompt: "STAR dances in the rain", seconds: 5, with: ["STAR"] },
+    { prompt: "a neon city at night, slow drone shot", seconds: 5, image: a.face },
+  ] });
+  const auto = await w.call("POST", "/v1/reels/quote", a.key, { plan: plan("9:16") });
+  assert.equal(auto.status, 201, JSON.stringify(auto.body));
+  const scenes = auto.body.reel.scenes as { seconds: number; cut?: number; model: { id: string; name: string | null } }[];
+  assert.deepEqual(scenes.map((s) => s.model.id), ["minimax/hailuo-3", "kwaivgi/kling-v3.0-pro"], "Veo Fast costs us less but would bill 6 s for a 5 s scene; Kling makes 5 s at the same 100 credits");
+  assert.deepEqual([scenes[1].seconds, scenes[1].cut, (auto.body.reel.scenes[1] as { credits: number }).credits], [5, undefined, 100], "never dearer for the person than Hailuo");
+  const stored = JSON.parse((await w.db.prepare("SELECT model_json FROM reels WHERE id = ?").bind(auto.body.reel.id).first<{ model_json: string }>())?.model_json ?? "{}");
+  assert.deepEqual(stored.scenes.map((m: { id: string }) => m.id), ["minimax/hailuo-3", "kwaivgi/kling-v3.0-pro"]);
+
+  const square = (await w.call("POST", "/v1/reels/quote", a.key, { plan: plan("1:1") })).body.reel.scenes as { model: { id: string } }[];
+  assert.equal(square[1].model.id, "kwaivgi/kling-v3.0-pro", "1:1 too");
+
+  assert.equal((await w.call("POST", `/v1/reels/${auto.body.reel.id}/approve`, a.key, { credits: auto.body.reel.credits })).status, 202);
+  const n = submitted.length;
+  assert.equal((await w.call("POST", `/v1/reels/${auto.body.reel.id}/scenes/2/start`, a.key, { images: [a.face] })).status, 202);
+  assert.equal(submitted[n].model, "kwaivgi/kling-v3.0-pro", "each scene runs on its own model");
+  assert.equal((await w.call("POST", `/v1/reels/${auto.body.reel.id}/scenes/1/start`, a.key, { images: [a.face] })).status, 202);
+  assert.equal(submitted[n + 1].model, "minimax/hailuo-3");
+});
+
+test("auto, with adaptive prices: the 6 s Veo clip is now the cheapest for the person, so it wins; MODEL_ROUTER=off keeps Hailuo", async () => {
+  const outbound = async (request: Request) => new URL(request.url).pathname === "/api/v1/videos/models" ? Response.json({ data: LISTING }) : new Response("unexpected", { status: 500 });
+  for (const [bindings, want] of [[{ PRICE_MODE: "adaptive", PRICE_MARKUP: "1.8" }, "google/veo-3.1-fast"], [{ MODEL_ROUTER: "off" }, "minimax/hailuo-3"]] as const) {
+    const v = await startWorker(outbound, bindings);
+    try {
+      const key = await v.signIn("router@example.com");
+      const { version } = (await v.call("GET", "/v1/rights", key)).body;
+      await v.call("POST", "/v1/rights", key, { version });
+      const face = (await v.upload(key, "me.png", png())).body.ref as string;
+      const q = await v.call("POST", "/v1/reels/quote", key, { plan: { title: "B-roll", aspect: "9:16", scenes: [{ prompt: "a neon city at night", seconds: 5, image: face }] } });
+      assert.equal(q.status, 201, JSON.stringify(q.body));
+      assert.equal(q.body.reel.scenes[0].model.id, want, JSON.stringify(bindings));
+    } finally { await v.mf.dispose(); }
+  }
 });

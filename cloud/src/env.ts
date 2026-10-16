@@ -45,6 +45,10 @@ export type Env = {
   SPEECH_MODEL?: string;
   /** "adaptive" prices each model at its cost × PRICE_MARKUP (pricing.ts); anything else keeps the flat rate. */
   PRICE_MODE?: string;
+  /** "off" keeps every scene on the default model; anything else lets scenes without a cast go to a cheaper one. */
+  MODEL_ROUTER?: string;
+  /** Talking avatars: "hailuo" (default; the singing path, proven live) or "heygen" (Avatar IV, once confirmed). */
+  AVATAR_ENGINE?: string;
   PRICE_MARKUP?: string;
   MIN_CREDITS_PER_SECOND?: string;
   /** Value-based rates in adaptive mode: video edits (recast, restyle) and talking avatars, credits a second. */

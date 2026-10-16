@@ -2,7 +2,7 @@
 // default openai/gpt-audio-mini): streamed raw 16-bit PCM at 24 kHz, wrapped here into a WAV and stored as the
 // person's audio, so they can hear it before paying for the video. OpenRouter's audio guide documents streaming
 // output with `modalities` and `audio: { voice, format }` and base64 chunks in `delta.audio.data`; the exact
-// behaviour for this model is confirmed by the first real call (docs/failures.md). Free to the person (a fraction
+// behaviour for this model is confirmed by the first real call (docs/failures.md E8). Free to the person (a fraction
 // of a cent), and bounded per day.
 import { z } from "zod";
 import { type Key, requireRights } from "./auth.ts";

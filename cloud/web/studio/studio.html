@@ -1566,7 +1566,7 @@ function quoteCard(job) {
       s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
       el('p', { title: s.prompt }, s.prompt),
       s.line ? el('span', { class: 'ln', title: 'Sung here: ' + s.line }, '♪ ' + s.line) : null,
-      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '')))));
+      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '') + (s.model && s.model.name ? ' · ' + s.model.name : '')))));
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
@@ -1814,8 +1814,10 @@ async function loadModels() {
 }
 function fillModelPick(sel) {
   const list = vm.list || [];
-  sel.replaceChildren(...(list.length ? list : [{ id: '', name: 'Hailuo (default)', creditsPerSecond: null, default: true }]).map((m) =>
-    el('option', { value: m.default ? '' : m.id, title: m.note || '' }, m.name + (m.creditsPerSecond ? ' · ' + fmt(m.creditsPerSecond) + ' cr/s' : ''))));
+  // Auto (the default): each scene gets the model that fits it, Hailuo for your cast and singing, a cheaper one for
+  // scenes made from a picture alone. Picking a model makes every scene with it.
+  sel.replaceChildren(el('option', { value: '', title: 'Hailuo for your cast and singing; a cheaper model for scenes from a picture alone' }, 'Auto · best model per scene'),
+    ...list.map((m) => el('option', { value: m.id, title: m.note || '' }, (m.default ? 'Hailuo' : m.name) + (m.creditsPerSecond ? ' · ' + fmt(m.creditsPerSecond) + ' cr/s' : ''))));
   sel.value = pickedModel() ? vm.pick : '';
 }
 /** The starter cast (made for slopacc): a starter is copied into the person's own pictures, once per visit, then used like any upload. */
@@ -1924,8 +1926,13 @@ function openAvatar(opener) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
   const sig = () => JSON.stringify([script.value.trim(), voiceSel.value]);
+  const estimate = (s) => {
+    if (av.engine !== 'hailuo') return Math.max(1, Math.round(s)) * av.perSecond;
+    const shots = Math.max(1, Math.ceil(s / av.shotSeconds)), share = s / shots;
+    return shots * Math.min(av.shotSeconds, Math.max(5, Math.ceil(share))) * av.perSecond;
+  };
   const setVoice = (v, label) => {
-    st.voice = v; st.price = Math.max(1, Math.round(v.seconds)) * av.perSecond;
+    st.voice = v; st.price = estimate(v.seconds);
     setSrc(player, v.url); player.hidden = false;
     meta.textContent = label + ' · ' + v.seconds.toFixed(1) + ' s · ' + fmt(st.price) + ' credits';
     render();

@@ -40,10 +40,11 @@ export const MAX_SCENE_REFERENCES = 5;
 export const PROMPT_LIMIT = 7000;
 
 /**
- * Where a scene sits and what it hears. `audio`: "sung" (its slice of the song, performed by the singer), "bed" (the
- * slice with the voice filtered out, so motion follows the beat with nobody singing) or null (no audio sent).
+ * Where a scene sits and what it hears. `audio`: "sung" (its slice of the song, performed by the singer), "spoken"
+ * (a slice of a voice, said to camera by the speaker: talking avatars), "bed" (the slice with the voice filtered out,
+ * so motion follows the beat with nobody singing) or null (no audio sent).
  */
-export type SceneContext = { index: number; count: number; songFrom: number | null; plays: number; audio: "sung" | "bed" | null; cues: string | null; look?: string | null };
+export type SceneContext = { index: number; count: number; songFrom: number | null; plays: number; audio: "sung" | "spoken" | "bed" | null; cues: string | null; look?: string | null };
 
 const clock = (t: number) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(3).padStart(6, "0")}`;
 
@@ -78,8 +79,10 @@ export function castPrompt(plan: SlopPlan, scene: SlopScene, change: string | nu
   const direction = [scene.prompt, change ? `Change for this take: ${change}` : null].filter(Boolean).join("\n");
   const rules = ["Never render captions, lyrics, signs, logos or any on-screen text."];
   if (ctx.audio === "sung") rules.push(`${singer} is the only performer: ${singer} visibly sings Audio 1, lips and jaw articulating every word in time with it. Every other mouth stays closed or resting unless it is explicitly given a line.`);
+  else if (ctx.audio === "spoken") rules.push(`${singer} is the only speaker: ${singer} says Audio 1 naturally, talking to the camera, lips and jaw articulating every word in time with it, with natural head movement and expressions. Not singing. Every other mouth stays closed or resting.`);
   else rules.push("Nobody sings, speaks or lip-syncs in this shot: keep every visible mouth naturally closed or resting. Bodies and the camera may still move with the music.");
-  if (ctx.audio) rules.push(`Audio 1 is the only music and timing reference for this shot: follow its beat, energy${ctx.audio === "sung" ? " and vocal entrances" : ""}; never add or change music.`);
+  if (ctx.audio === "spoken") rules.push("Audio 1 is the speaker's voice and the timing reference for this shot; add no music.");
+  else if (ctx.audio) rules.push(`Audio 1 is the only music and timing reference for this shot: follow its beat, energy${ctx.audio === "sung" ? " and vocal entrances" : ""}; never add or change music.`);
   const blocks = [scope, `Who is who:\n${who.join("\n")}`, ...(ctx.look ? [`Look (the reel's style, for every shot):\n${ctx.look}`] : []), `Scene:\n${direction}`, `Rules:\n${rules.join("\n")}`];
   const withCues = ctx.audio === "sung" && ctx.cues ? [...blocks, `Vocal cues:\n${ctx.cues}`].join("\n\n") : null;
   return withCues && withCues.length <= PROMPT_LIMIT ? withCues : blocks.join("\n\n");

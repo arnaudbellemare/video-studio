@@ -48,7 +48,7 @@ before(async () => {
     if (job?.[2]) return new Response(mp4(3000), { headers: { "content-type": "video/mp4", "content-length": String(mp4(3000).length) } });
     if (job) return Response.json({ id: job[1], status: "completed", usage: { cost: 0.15 } });
     return new Response("unexpected", { status: 500 });
-  });
+  }, { AVATAR_ENGINE: "heygen" });
 });
 after(async () => { await w.mf.dispose(); });
 

@@ -5,7 +5,8 @@
 import { clipPricePerSecond, type ListedVideoModel } from "../../pipeline/video-models.ts";
 import { type Env, HttpError } from "./env.ts";
 import { type VideoModel, videoModel } from "./openrouter.ts";
-import { plainPerSecond } from "./pricing.ts";
+import { plainPerSecond, sceneCredits } from "./pricing.ts";
+import type { SlopScene } from "../../server/prompt.ts";
 
 /** The models offered besides the default, best known first. Seedance is left out until its per-token price can be
  *  turned into a per-second one; models outside OpenRouter (new providers) are never listed here. */
@@ -78,6 +79,32 @@ export async function resolveModel(env: Env, id: string | null | undefined): Pro
   const found = (await offered(env)).find((m) => m.id === id);
   if (!found) throw new HttpError(400, "invalid_model", `${id} is not one of this studio's video models`);
   return found;
+}
+
+/**
+ * The automatic choice for one scene (no model picked): a scene with a cast or a song to sing stays on the default
+ * (only it takes reference pictures and hears audio); a scene made from its own picture alone goes to the routable
+ * model that makes the reel's shape and costs the person least (its clip length fitted, so a 5 s scene on a 4/6/8 s
+ * model is priced at 6 s), then costs us least, and never costs the person more than the default would.
+ * Choices are by capability and price only: quality across model families is not measured here.
+ * MODEL_ROUTER=off keeps every scene on the default.
+ */
+const ROUTABLE = ["google/veo-3.1-lite", "google/veo-3.1-fast", "kwaivgi/kling-v3.0-std", "kwaivgi/kling-v3.0-pro"];
+
+export async function routeScene(env: Env, aspect: string, scene: { with?: string[]; lipSync?: boolean; seconds: number }): Promise<VideoModel> {
+  const fallback = asDefault(await videoModel(env));
+  if ((env.MODEL_ROUTER ?? "").trim().toLowerCase() === "off" || scene.with?.length || scene.lipSync) return fallback;
+  const made = (m: VideoModel) => m.durations?.length ? m.durations.find((d) => d >= scene.seconds) ?? null : scene.seconds;
+  const theirs = sceneCredits(env, scene as SlopScene, fallback);
+  const options = (await offered(env)).flatMap((m) => {
+    const seconds = made(m);
+    if (!ROUTABLE.includes(m.id) || seconds === null || (m.aspects && !m.aspects.includes(aspect))) return [];
+    const credits = sceneCredits(env, { ...(scene as SlopScene), seconds }, m);
+    const cost = m.prices.clip * seconds;
+    return credits <= theirs && cost < fallback.prices.clip * scene.seconds ? [{ m, credits, cost }] : [];
+  });
+  options.sort((a, b) => a.credits - b.credits || a.cost - b.cost);
+  return options[0]?.m ?? fallback;
 }
 
 /** A model's listed prices for the spend guard, whichever model a reel was quoted on; null when unknown. */

@@ -32,6 +32,9 @@ rewritten here as the port spec (`docs/slopacc-claudia-port.md`) states it; Clau
 | E4 | A take that sang most of its length at a new offset was not flagged | The lag is one global best match, so it aligns to the majority | Open: recorded as a known limit | docs/slopacc-claudia-port.md | [slopacc] |
 | E5 | MiniMax refused a song slice | Its audio link did not end in `.wav` or `.mp3` | Model-facing links end in the file's own extension | server/slop.ts | [slopacc] |
 | E6 | An unmeasured sung take read as fine | No sound back meant no number, and no number was not a failure | The lipsync gate fails a singing take with no measured sync | pipeline/qa/lipsync.ts; tests/studio.test.ts | [claudia] |
+| E7 | A talking avatar may fail or ignore the voice at HeyGen | OpenRouter documents no full Avatar IV request: photo and voice are sent as input_references image_url + audio_url, HeyGen settings under provider.options.heygen.parameters, from the general video schema | Avatars run on Hailuo's singing path by default (proven live); HeyGen is opt-in (AVATAR_ENGINE=heygen) after one short paid call (about 5 s, about $0.25) confirms or corrects the body | cloud/src/avatar.ts | [slopacc] |
+| E8 | A voice may come back empty or refused | OpenRouter's audio guide shows streaming audio with a different example model; gpt-audio-mini's voices and pcm16 streaming are not documented for it | Open: one real call (a fraction of a cent) confirms voices and format; the code already refuses empty audio | cloud/src/speech.ts | [slopacc] |
+| E9 | Recast, restyle and continue have not run on real models | All tests use fakes (no paid calls in tests) | Open: the first approved short run of each confirms FLUX Video Edit's body and the clip-as-video finish | cloud/src/recast.ts; cloud/src/reels.ts | [slopacc] |
 
 ## F. Moderation
 
@@ -81,14 +84,6 @@ rewritten here as the port spec (`docs/slopacc-claudia-port.md`) states it; Clau
 | ID | Symptom | Cause | Fix | See | Source |
 |----|---------|-------|-----|-----|--------|
 | L1 | Sign-in codes could be requested by bots | No challenge in front of the mail | Turnstile, checked server-side for its action and allowed hostnames | cloud/src/turnstile.ts; cloud/src/auth.ts | [slopacc] |
-
-## N. Unconfirmed provider shapes (open until the first real call)
-
-| ID | Symptom | Cause | Fix | See | Source |
-|----|---------|-------|-----|-----|--------|
-| N1 | A talking avatar may fail or ignore the voice at HeyGen | OpenRouter documents no full Avatar IV request: photo and voice are sent as input_references image_url + audio_url, HeyGen settings under provider.options.heygen.parameters, from the general video schema | Open: one short paid call (about 5 s, about $0.25) confirms or corrects the body; if the photo belongs in frame_images, move it there | cloud/src/avatar.ts | [slopacc] |
-| N2 | A voice may come back empty or refused | OpenRouter's audio guide shows streaming audio with a different example model; gpt-audio-mini's voices and pcm16 streaming are not documented for it | Open: one real call (a fraction of a cent) confirms voices and format; the code already refuses empty audio | cloud/src/speech.ts | [slopacc] |
-| N3 | Recast, restyle and continue have not run on real models | All tests use fakes (no paid calls in tests) | Open: the first approved short run of each confirms FLUX Video Edit's body and the clip-as-video finish | cloud/src/recast.ts; cloud/src/reels.ts | [slopacc] |
 
 ## M. Process
 

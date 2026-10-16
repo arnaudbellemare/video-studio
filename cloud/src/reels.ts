@@ -7,8 +7,8 @@ import { type Key, requireRights } from "./auth.ts";
 import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
-import { resolveModel } from "./models.ts";
-import { AVATAR_MODEL, type AvatarSpec, avatarRequest, avatarStillConsented } from "./avatar.ts";
+import { resolveModel, routeScene } from "./models.ts";
+import { AVATAR_MODEL, type AvatarSpec, avatarConsented, avatarRequest, avatarStillConsented } from "./avatar.ts";
 import { RECAST_MODEL, recastConsented, recastRequest, videoSeconds } from "./recast.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
@@ -51,6 +51,10 @@ const planSchema = z.object({
   /** "Continue this clip": the person's own video plays first, then these scenes (the first opening on its last
    *  frame, which the page sends as that scene's picture). Only the new scenes are priced. */
   continues: ref.optional(),
+  /** A talking avatar made through the singing path: the song is a voice, said to camera, not sung. */
+  spoken: z.boolean().optional(),
+  /** The photo whose avatar consent must be on record (checked at the quote and again at each start). */
+  consentFor: ref.optional(),
   songStart: z.number().min(0).optional(),
   bpm: z.number().min(40).max(250).optional(),
   style: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
@@ -96,10 +100,29 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
     if (!plan.scenes[0].image) fail("scenes.0: a continuation opens on the video's last frame; send it as the first scene's picture");
     (plan as SlopPlan & { continuesSeconds?: number }).continuesSeconds = Math.round((seconds as number) * 1000) / 1000;
   }
-  const model = await resolveModel(env, modelId);
-  if (model.references === false) fitToModel(plan, model, fail);
-  const prices = plan.scenes.map((scene) => sceneCredits(env, scene, model));
-  return storeQuote(env, key, plan, { id: model.id, resolution: model.resolution, ...(model.references === false ? { references: false } : {}) }, prices, origin);
+  if (parsed.data.consentFor && !(await avatarConsented(env, key, (await ownMedia(env, key, parsed.data.consentFor, "image")).id))) {
+    throw new HttpError(428, "avatar_consent_required", "the person must tick the avatar consent for this photo on the page first");
+  }
+  // A picked model makes every scene; with none picked, each scene gets its own (routeScene).
+  const picked = modelId ? await resolveModel(env, modelId) : null;
+  const models: VideoModel[] = [];
+  for (const [i, scene] of plan.scenes.entries()) {
+    const model = picked ?? (await routeScene(env, plan.aspect, scene));
+    if (model.references === false) fitScene(plan, i, model, fail);
+    models.push(model);
+  }
+  const prices = plan.scenes.map((scene, i) => sceneCredits(env, scene, models[i]));
+  const main = picked ?? models.find((m) => m.references !== false) ?? models[0];
+  const stored = (m: VideoModel) => ({ id: m.id, resolution: m.resolution, ...(m.references === false ? { references: false } : {}), ...(m.name ? { name: m.name } : {}) });
+  const mixed = models.some((m) => m.id !== main.id);
+  return storeQuote(env, key, plan, { ...stored(main), ...(mixed ? { scenes: models.map(stored) } : {}) }, prices, origin);
+}
+
+/** The model a scene runs on: its own when the router gave scenes different models, else the reel's. */
+function sceneModel(modelJson: string | null, index: number): Pick<VideoModel, "id" | "resolution" | "references"> | null {
+  if (!modelJson) return null;
+  const parsed = JSON.parse(modelJson) as Pick<VideoModel, "id" | "resolution" | "references"> & { scenes?: Pick<VideoModel, "id" | "resolution" | "references">[] };
+  return parsed.scenes?.[index] ?? parsed;
 }
 
 /** Stores a priced plan as a quote (30 minutes), within the day's quote limit. Charges nothing. */
@@ -156,17 +179,16 @@ const startSchema = z.object({
  * shape it renders, and each scene generated at the shortest clip length it makes that covers the scene (a 5 s
  * scene on a 4/6/8 s model is made at 6 s, priced at 6 s, and cut back to 5 s).
  */
-function fitToModel(plan: SlopPlan, model: VideoModel, fail: (message: string) => never) {
+function fitScene(plan: SlopPlan, i: number, model: VideoModel, fail: (message: string) => never) {
   const name = model.name ?? model.id;
   if (model.aspects && !model.aspects.includes(plan.aspect)) fail(`${name} does not make ${plan.aspect} videos; pick ${model.aspects.join(" or ")}, or another model`);
-  for (const [i, scene] of plan.scenes.entries()) {
-    if (scene.lipSync) fail(`scenes.${i}: singing scenes need the default model (Hailuo), which hears the song`);
-    const lengths = model.durations ?? [];
-    if (!lengths.length || lengths.includes(scene.seconds)) continue;
-    const made = lengths.find((d) => d >= scene.seconds) ?? lengths[lengths.length - 1];
-    const plays = Math.min(scene.cut ?? scene.seconds, made);
-    plan.scenes[i] = { ...scene, seconds: made, ...(plays < made ? { cut: plays } : {}) };
-  }
+  const scene = plan.scenes[i];
+  if (scene.lipSync) fail(`scenes.${i}: singing scenes need the default model (Hailuo), which hears the song`);
+  const lengths = model.durations ?? [];
+  if (!lengths.length || lengths.includes(scene.seconds)) return;
+  const made = lengths.find((d) => d >= scene.seconds) ?? lengths[lengths.length - 1];
+  const plays = Math.min(scene.cut ?? scene.seconds, made);
+  plan.scenes[i] = { ...scene, seconds: made, ...(plays < made ? { cut: plays } : {}) };
 }
 
 /** Starts a scene's clip at the video model. Take 1 of each scene is paid by the approval. */
@@ -184,6 +206,8 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
     if (!(await avatarStillConsented(env, key, avatar))) throw new HttpError(428, "avatar_consent_required", "the avatar consent for this photo is missing");
     if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a talking video takes no pictures or sound here: its photo and voice are in the plan");
   }
+  const consentFor = (plan as SlopPlan & { consentFor?: string }).consentFor;
+  if (consentFor && !(await avatarConsented(env, key, /^media:(med_[0-9a-f]{16})$/.exec(consentFor)?.[1] ?? ""))) throw new HttpError(428, "avatar_consent_required", "the avatar consent for this photo is missing");
   if (plan.recast) {
     const video = /^media:(med_[0-9a-f]{16})$/.exec(plan.recast.video)?.[1] ?? "";
     // A restyle replaces nobody (the person's own video, under their rights); a recast needs its consent again.
@@ -198,7 +222,7 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   if (audio && audio.ext !== "wav") throw new HttpError(400, "invalid_request", "the scene's audio must be a WAV slice");
   if (audio && !cast.length) throw new HttpError(400, "invalid_request", "only a scene with a cast hears its song slice");
   if (scene.lipSync && !audio) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} sings: send its song slice`);
-  const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution" | "references">) : await videoModel(env);
+  const model = sceneModel(row.model_json, sceneIndex) ?? await videoModel(env);
   const { prompt, body } = await sceneRequest(env, origin, plan, sceneIndex, images, audio, parsed.data.change ?? null, model, null);
   const shares = JSON.parse(row.scene_credits_json) as number[];
   // Claim the scene before paying the model: of any number of concurrent starts, exactly one inserts its take
@@ -259,7 +283,7 @@ async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex
     body = { model: model.id, resolution: model.resolution, generate_audio: false, prompt, duration: scene.seconds, aspect_ratio: plan.aspect, frame_images: [{ type: "image_url", image_url: { url: first }, frame_type: "first_frame" }] };
   } else if (cast.length) {
     const cuts = plan.scenes.map((s) => s.cut ?? s.seconds);
-    const ctx: SceneContext = { index: sceneIndex, count: plan.scenes.length, songFrom: plan.song && plan.songStart !== undefined ? plan.songStart + cuts.slice(0, sceneIndex).reduce((a, b) => a + b, 0) : null, plays: cuts[sceneIndex], audio: audio ? (scene.lipSync ? "sung" : "bed") : null, cues: null, look };
+    const ctx: SceneContext = { index: sceneIndex, count: plan.scenes.length, songFrom: plan.song && plan.songStart !== undefined ? plan.songStart + cuts.slice(0, sceneIndex).reduce((a, b) => a + b, 0) : null, plays: cuts[sceneIndex], audio: audio ? (scene.lipSync ? ((plan as SlopPlan & { spoken?: boolean }).spoken ? "spoken" : "sung") : "bed") : null, cues: null, look };
     prompt = castPrompt(plan, scene, change, ctx);
     body = {
       model: model.id, resolution: model.resolution, generate_audio: false, prompt, duration: scene.seconds, aspect_ratio: plan.aspect,
@@ -371,7 +395,7 @@ async function rewordTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "accou
     };
     const images = await Promise.all(start.images.map(media));
     const audio = start.audio ? await media(start.audio) : null;
-    const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution" | "references">) : await videoModel(env);
+    const model = sceneModel(row.model_json, take.scene) ?? await videoModel(env);
     const { prompt, body } = await sceneRequest(env, start.origin, plan, take.scene, images, audio, start.change ?? null, model, text);
     await env.DB.prepare("UPDATE takes SET prompt = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(prompt, reel.id, take.scene).run();
     const call = await recordCall(env, { accountId: reel.account_id, reelId: reel.id, scene: take.scene, take: 2, model: model.id, sceneSpec: { ...scene, prompt: text }, credits: take.credits, recast: Boolean(plan.recast) });
@@ -479,7 +503,8 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
   };
   const scenes = await Promise.all(plan.scenes.map(async (scene, i) => {
     const take = takes.filter((t) => t.scene === i).at(-1);
-    return { ...scene, credits: shares[i], take: take ? { take: take.take, status: take.status, error: take.error, declineKind: take.decline_kind ?? null, clip: await linkOf(take.clip_media) } : null };
+    const runs = sceneModel(row.model_json, i) as { id: string; name?: string } | null;
+    return { ...scene, credits: shares[i], model: runs ? { id: runs.id, name: runs.name ?? null } : null, take: take ? { take: take.take, status: take.status, error: take.error, declineKind: take.decline_kind ?? null, clip: await linkOf(take.clip_media) } : null };
   }));
   const style = styleById(plan.style);
   const status = row.status === "quoted" && Date.parse(row.quote_expires_at) < Date.now() ? "expired" : row.status;
@@ -492,6 +517,11 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     templateId: (await env.DB.prepare("SELECT template_id FROM template_runs WHERE reel_id = ?").bind(id).first<{ template_id: string }>())?.template_id ?? null,
     // What the page needs to cut it: a continuation's source plays first; an edit says which kind it is.
     continues: (plan as { continues?: string }).continues ?? null,
+    // Links to the song and the continued video, so the page can cut the reel even when they are no longer among the
+    // newest files it lists.
+    songUrl: plan.song ? await linkOf(/^media:(med_[0-9a-f]{16})$/.exec(plan.song)?.[1] ?? null) : null,
+    continuesUrl: await linkOf(/^media:(med_[0-9a-f]{16})$/.exec((plan as { continues?: string }).continues ?? "")?.[1] ?? null),
+    spoken: Boolean((plan as { spoken?: boolean }).spoken),
     continuesSeconds: (plan as { continuesSeconds?: number }).continuesSeconds ?? null,
     edit: plan.recast ? ((plan as { edit?: string }).edit ?? "recast") : (plan as { avatar?: unknown }).avatar ? "avatar" : null,
   };

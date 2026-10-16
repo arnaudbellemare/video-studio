@@ -65,7 +65,7 @@ export type Media = { id: string; ref: string; kind: "image" | "audio" | "video"
 export type Style = { id: string; name: string; tagline: string; pace: string };
 export type Take = { take: number; status: "running" | "succeeded" | "failed"; error: string | null; clip: string | null };
 export type ReelScene = { prompt: string; seconds: number; cut?: number; line?: string; image?: string; with?: string[]; singer?: string; lipSync?: boolean; credits: number; take: Take | null };
-export type Reel = { id: string; title: string; status: string; credits: number; aspect: "9:16" | "16:9" | "1:1"; song: string | null; songStart: number | null; bpm?: number | null; cast?: { name: string; image: string }[]; style?: { id: string; name: string } | null; finishedAt?: string | null; scenes: ReelScene[]; quoteExpiresAt: string | null; createdAt: string; video: string | null; continues?: string | null; continuesSeconds?: number | null; edit?: "recast" | "restyle" | null };
+export type Reel = { id: string; title: string; status: string; credits: number; aspect: "9:16" | "16:9" | "1:1"; song: string | null; songStart: number | null; bpm?: number | null; cast?: { name: string; image: string }[]; style?: { id: string; name: string } | null; finishedAt?: string | null; scenes: ReelScene[]; quoteExpiresAt: string | null; createdAt: string; video: string | null; continues?: string | null; continuesSeconds?: number | null; songUrl?: string | null; continuesUrl?: string | null; spoken?: boolean; edit?: "recast" | "restyle" | null };
 export type Studio = {
   account: { id: string | null };
   credits: { balance: number; perSecond: number; multiplier: number; centsPerCredit: number };

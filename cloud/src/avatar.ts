@@ -13,7 +13,7 @@ import { fileLink, type MediaRow, ownMedia } from "./media.ts";
 import { wavSeconds } from "./mp4.ts";
 import { sceneCredits } from "./pricing.ts";
 import { describePhoto } from "./recast.ts";
-import { storeQuote } from "./reels.ts";
+import { quote, storeQuote } from "./reels.ts";
 
 export const AVATAR_MODEL = "heygen/avatar-iv";
 /** The longest voice a talking video takes here, and the shortest worth a call. */
@@ -83,6 +83,7 @@ export async function avatarQuote(env: Env, key: Key, input: unknown, origin: st
   if (seconds < AVATAR_MIN_SECONDS) throw new HttpError(400, "voice_too_short", "the voice is too short");
   // The same chat check as recasting: it refuses a recognisable public figure.
   if (!(await describePhoto(env, picture, origin))) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
+  if (avatarEngine(env) === "hailuo") return quote(env, key, hailuoPlan(seconds, { photo, voice, motion: motion?.trim() || null, title: title ?? null, aspect: aspect ?? null }), origin, null);
   const billed = Math.max(1, Math.round(seconds));
   const plan = {
     title: title ?? "Talking video", aspect: aspect ?? "9:16", song: null,
@@ -91,6 +92,33 @@ export async function avatarQuote(env: Env, key: Key, input: unknown, origin: st
   } as SlopPlan & { avatar: AvatarSpec };
   const model = { id: AVATAR_MODEL, resolution: "720p", prices: { clip: AVATAR_USD_PER_SECOND } };
   return storeQuote(env, key, plan, { id: model.id, resolution: model.resolution, avatar: true }, [sceneCredits(env, plan.scenes[0], model)], origin);
+}
+
+/** Which model makes talking avatars: Hailuo through the singing path (the default, proven live) or HeyGen Avatar IV. */
+export function avatarEngine(env: Env): "hailuo" | "heygen" {
+  return (env.AVATAR_ENGINE ?? "").trim().toLowerCase() === "heygen" ? "heygen" : "hailuo";
+}
+
+/** Hailuo's longest clip used for a talking shot; longer voices are said over several shots, cut together. */
+const SHOT_SECONDS = 10;
+
+/**
+ * A talking avatar as an ordinary reel on the singing path: the voice is the reel's song (said, not sung), the photo
+ * the one cast member, and the voice is split into equal shots of at most 10 s, each generated at 5–10 s and cut
+ * to its share, so the shots join into the whole voice.
+ */
+export function hailuoPlan(seconds: number, a: { photo: string; voice: string; motion: string | null; title: string | null; aspect: "9:16" | "16:9" | "1:1" | null }) {
+  const shots = Math.max(1, Math.ceil(seconds / SHOT_SECONDS - 1e-9));
+  const share = Math.round((seconds / shots) * 1000) / 1000;
+  const angles = ["", " Slightly closer framing.", " A small change of angle, same setting.", " Back to the first framing."];
+  return {
+    title: a.title ?? "Talking video", aspect: a.aspect ?? "9:16", song: a.voice, songStart: 0, spoken: true, consentFor: a.photo,
+    cast: [{ name: "SPEAKER", image: a.photo, kind: "character" as const }],
+    scenes: Array.from({ length: shots }, (_, i) => ({
+      prompt: `SPEAKER talks straight to the camera like a creator filming themselves${a.motion ? `; ${a.motion}` : ""}.${angles[i % angles.length]}`,
+      seconds: Math.min(SHOT_SECONDS, Math.max(5, Math.ceil(share - 1e-9))), with: ["SPEAKER"], lipSync: true, singer: "SPEAKER", cut: Math.max(1, share),
+    })),
+  };
 }
 
 export type AvatarSpec = { photo: string; voice: string; motion: string | null; consent: string };
@@ -105,7 +133,7 @@ export async function avatarStillConsented(env: Env, key: Key, spec: AvatarSpec)
 /**
  * The model request: the photo and the voice by expiring links, the motion as the prompt. OpenRouter documents
  * input_references for images and audio and provider.options.heygen.parameters for HeyGen's own settings; the
- * exact Avatar IV shape is confirmed by the first real call (docs/failures.md).
+ * exact Avatar IV shape is confirmed by the first real call (docs/failures.md E7).
  */
 export async function avatarRequest(env: Env, origin: string, plan: SlopPlan, change: string | null) {
   const spec = (plan as SlopPlan & { avatar: AvatarSpec }).avatar;

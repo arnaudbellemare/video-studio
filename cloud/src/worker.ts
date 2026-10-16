@@ -16,7 +16,7 @@ import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
-import { AVATAR_MAX_SECONDS, avatarQuote, getAvatarConsent, giveAvatarConsent } from "./avatar.ts";
+import { AVATAR_MAX_SECONDS, avatarEngine, avatarQuote, getAvatarConsent, giveAvatarConsent } from "./avatar.ts";
 import { SCRIPT_MAX_CHARS, speak, VOICES } from "./speech.ts";
 import { AVATAR_CONSENT_TEXT, AVATAR_CONSENT_VERSION } from "../../server/statements.ts";
 import { mcpRoute } from "./mcp.ts";
@@ -65,7 +65,8 @@ async function studio(env: Env, key: Key, origin: string) {
     // What a video attached in the composer can become here: recast (new people), restyle (new look), continue.
     videoModes: env.OPENROUTER_API_KEY ? ["recast", "restyle", "continue"] : ["continue"],
     // Talking avatars (UGC): a photo and a voice, up to a minute, at the flat credits per second.
-    avatar: env.OPENROUTER_API_KEY ? { available: true, voices: VOICES, maxChars: SCRIPT_MAX_CHARS, maxSeconds: AVATAR_MAX_SECONDS, perSecond: Number(env.CREDITS_PER_SECOND), consent: { version: AVATAR_CONSENT_VERSION, text: AVATAR_CONSENT_TEXT } } : { available: false },
+    avatar: env.OPENROUTER_API_KEY ? { available: true, engine: avatarEngine(env), shotSeconds: 10, voices: VOICES, maxChars: SCRIPT_MAX_CHARS, maxSeconds: AVATAR_MAX_SECONDS,
+      perSecond: avatarEngine(env) === "hailuo" ? plainPerSecond(env, await videoModel(env)) : plainPerSecond(env, { id: "heygen/avatar-iv", resolution: "720p", prices: { clip: 0.05 } }), consent: { version: AVATAR_CONSENT_VERSION, text: AVATAR_CONSENT_TEXT } } : { available: false },
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
     reels: await listReels(env, key, origin),
