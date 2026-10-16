@@ -20,6 +20,7 @@ import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECOND
 import { AVATAR_MAX_SECONDS, avatarEngine, avatarQuote, getAvatarConsent, giveAvatarConsent } from "./avatar.ts";
 import { SCRIPT_MAX_CHARS, speak, TIERS, VOICES } from "./speech.ts";
 import { AVATAR_CONSENT_TEXT, AVATAR_CONSENT_VERSION } from "../../server/statements.ts";
+import { googleCallback, googleReady, googleStart } from "./google.ts";
 import { mcpRoute } from "./mcp.ts";
 import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote, restyleQuote } from "./recast.ts";
 import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION } from "../../server/statements.ts";
@@ -108,8 +109,11 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/health") return json(200, { ok: true, service: "slopacc" });
   // What the page needs before anyone signs in.
   if (method === "GET" && url.pathname === "/v1/public") {
-    return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, billing: { available: billingReady(env), packs: packList(env) } });
+    return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, google: googleReady(env), billing: { available: billingReady(env), packs: packList(env) } });
   }
+  // "Continue with Google": off to Google, and back with the person signed in (the key in the URL fragment).
+  if (method === "GET" && url.pathname === "/v1/auth/google/start") return googleStart(env, origin);
+  if (method === "GET" && url.pathname === "/v1/auth/google/callback") return googleCallback(env, request, origin);
   if (method === "POST" && (url.pathname === "/v1/auth/code" || url.pathname === "/v1/auth/verify")) {
     if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");
     const body = (await readJson(request)) as Record<string, unknown>;

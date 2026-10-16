@@ -5,7 +5,12 @@ import { grant } from "./credits.ts";
 import { sendMail } from "./mail.ts";
 import { checkTurnstile } from "./turnstile.ts";
 
-export type Key = { id: string; accountId: string | null };
+/**
+ * Who a request acts as. `id` is the account's home key (its first key): every key of an account works as it, so
+ * pictures, references, reels and consents are the account's, on every device and every sign-in (emailed code or
+ * Google). `keyId` is the key actually sent, for anything about that one key.
+ */
+export type Key = { id: string; accountId: string | null; keyId?: string };
 
 const SIGNUPS_PER_IP_PER_HOUR = 5;
 
@@ -14,9 +19,13 @@ export async function authenticate(env: Env, request: Request): Promise<Key> {
   const header = request.headers.get("authorization") ?? "";
   const token = /^Bearer (vs_[A-Za-z0-9_-]{20,80})$/.exec(header)?.[1];
   if (!token) throw new HttpError(401, "unauthorized", "send Authorization: Bearer <your key>");
-  const row = await env.DB.prepare("SELECT id, account_id FROM api_keys WHERE hash = ?").bind(await sha256Hex(token)).first<{ id: string; account_id: string | null }>();
+  const row = await env.DB.prepare(
+    `SELECT k.id, k.account_id,
+       COALESCE((SELECT h.id FROM api_keys h WHERE h.account_id = k.account_id ORDER BY h.created_at, h.id LIMIT 1), k.id) AS home
+     FROM api_keys k WHERE k.hash = ?`,
+  ).bind(await sha256Hex(token)).first<{ id: string; account_id: string | null; home: string }>();
   if (!row) throw new HttpError(401, "unauthorized", "unknown key");
-  return { id: row.id, accountId: row.account_id };
+  return { id: row.home, accountId: row.account_id, keyId: row.id };
 }
 
 const CODE_MINUTES = 15;

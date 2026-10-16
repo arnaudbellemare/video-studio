@@ -60,6 +60,9 @@ export type Env = {
   PACK_BONUSES?: string;
   /** Credits a new account gets once, to try the studio (0 by default). */
   SIGNUP_CREDITS?: string;
+  /** "Continue with Google": the OAuth client's public id (a var) and its secret (a Worker secret). */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   /** Stripe Tax on credit packs ("on" once Tax is set up in the Dashboard), its tax behavior and product tax code. */
   STRIPE_TAX?: string;
   STRIPE_TAX_BEHAVIOR?: string;
