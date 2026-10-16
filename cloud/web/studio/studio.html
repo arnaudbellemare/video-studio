@@ -44,6 +44,15 @@ button:disabled { cursor: not-allowed; }
 /* hero */
 .hero { position: relative; height: clamp(300px, 46vh, 440px); overflow: hidden; background: #0b1530; }
 .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+/* The full-page background: a pixel-dithered loop fixed behind everything, dimmed further down the page so the
+   panels and text read over it. While it plays the hero is clear (no drawn sky, no navy fill). */
+.page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #05091a; }
+.page-bg video { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
+.page-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(16, 17, 20, .1) 0, rgba(16, 17, 20, .45) 40vh, rgba(16, 17, 20, .72) 75vh, rgba(16, 17, 20, .8) 100%); }
+.page-bg::before { content: ''; position: absolute; inset: 0; z-index: 1; background: rgba(16, 17, 20, .74); opacity: var(--dim, 0); }
+body.video-bg { background: transparent; }
+body.video-bg .hero { background: transparent; }
+body.video-bg .hero canvas, body.video-bg .hero::after { display: none; }
 .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(to bottom, rgba(22, 23, 26, 0), var(--bg)); pointer-events: none; }
 .hero h1 { position: absolute; left: 16px; right: 16px; bottom: 26px; z-index: 2; margin: 0; text-align: center; font-size: clamp(28px, 5.2vw, 46px); line-height: 1.1; font-weight: 600; letter-spacing: -.02em; color: #fff; text-shadow: 0 2px 14px rgba(0, 0, 24, .85), 0 0 3px rgba(0, 0, 24, .9); }
 .topbar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; }
@@ -510,6 +519,7 @@ body:not(.signed-in) #view { min-height: 440px; }
 <script type="module" src="/studio-cloud.js"></script>
 </head>
 <body>
+<div class="page-bg" id="pageBg" aria-hidden="true"><video id="bgVideo" muted loop playsinline preload="auto" poster="/bg-poster.png" tabindex="-1"><source src="/bg-loop.mp4" type="video/mp4"></video></div>
 <div class="hero" id="hero">
   <canvas id="sky" aria-hidden="true"></canvas>
   <header class="topbar" id="topbar"></header>
@@ -656,6 +666,27 @@ function onUnauthorized() {
 
 /* ---------------------------------------------------------------- hero sky */
 /* Value-noise fBm clouds, 4x4 Bayer dither to a 6-colour navy palette, low-res buffer scaled up. */
+/**
+ * The page background: a pixel-dithered video loop (web/brand/bg-loop.mp4, the night sky's palette and dithering
+ * applied to footage) behind the whole page; its still frame for anyone who asks for reduced motion; and the drawn
+ * night sky in the hero if the video cannot play.
+ */
+function startHero() {
+  const box = $('#pageBg'), v = $('#bgVideo');
+  if (!box || !v) return startSky();
+  document.body.classList.add('video-bg');
+  const fallBack = () => { box.remove(); document.body.classList.remove('video-bg'); startSky(); };
+  v.addEventListener('error', fallBack, { once: true });
+  v.querySelector('source')?.addEventListener('error', fallBack, { once: true });
+  // Past the hero the page darkens over the video, so text below always reads (the hero itself stays bright).
+  let ticking = false;
+  const dim = () => { ticking = false; box.style.setProperty('--dim', String(Math.min(1, Math.max(0, scrollY / Math.max(1, $('#hero').offsetHeight))))); };
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(dim); } }, { passive: true });
+  dim();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const play = v.play();
+  if (play && play.catch) play.catch(() => { /* autoplay refused: the poster frame stays */ });
+}
 function startSky() {
   const cv = $('#sky');
   const ctx = cv.getContext('2d', { alpha: false });
@@ -3091,7 +3122,7 @@ async function refresh() {
 
 /* --------------------------------------------------------------------- boot */
 function boot() {
-  startSky();
+  startHero();
   // Back from Google: the key arrives in the fragment (never sent to a server); keep it and clear the address.
   const back = new URLSearchParams(location.hash.slice(1));
   // Only a key this tab asked for: it comes back with the token startGoogle kept. Any other is ignored.
