@@ -101,6 +101,30 @@ export async function describePhoto(env: Env, photo: Pick<MediaRow, "id" | "ext"
   return text.slice(0, 400);
 }
 
+/**
+ * Whether a typed description names or unmistakably points at a real person (a celebrity, politician or anyone by
+ * name), asked of the same chat model as the photo check. Fails closed: an unreachable chat refuses the recast.
+ */
+export async function namesRealPerson(env: Env, text: string): Promise<boolean> {
+  if (!env.OPENROUTER_API_KEY) throw new HttpError(503, "chat_unavailable", "checking a description is not configured on this server");
+  const response = await fetch(new URL(`${env.OPENROUTER_BASE}/api/v1/chat/completions`), {
+    method: "POST",
+    redirect: "manual",
+    headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "X-Title": "slopacc" },
+    body: JSON.stringify({
+      model: directorConfig(env).model, max_tokens: 10,
+      messages: [
+        { role: "system", content: `You check what someone typed to describe a person for a video edit. If it names a real person or unmistakably points at one (a celebrity, politician, public figure, or any specific person by name), answer only ${PUBLIC_FIGURE}. Otherwise answer only OK.` },
+        { role: "user", content: text },
+      ],
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await response.json().catch(() => null)) as { choices?: { message?: { content?: string | null } }[] } | null;
+  if (!response.ok || !body) throw new HttpError(502, "provider_error", `checking the description failed (${response.status})`);
+  return (body.choices?.[0]?.message?.content ?? "").toUpperCase().includes(PUBLIC_FIGURE);
+}
+
 /** The edit prompt: the local studio's wording (pipeline/openrouter-video.ts). */
 export const recastPrompt = (who: string) =>
   `Replace the person in this video with ${who.replace(/\.$/, "")}. Keep their exact body motion, gestures, head and mouth movement, timing, camera movement and the background unchanged; keep any on-screen caption text exactly as it is.`;
@@ -158,17 +182,20 @@ export async function recastQuote(env: Env, key: Key, input: unknown, origin: st
     throw new HttpError(428, "recast_consent_required", "the person must tick the recast consent for this video on the page first", { version: RECAST_CONSENT_VERSION, text: RECAST_CONSENT_TEXT, video });
   }
   const billed = await editableSeconds(env, media);
-  let who = description?.trim() || null;
+  const typed = description?.trim() || null;
+  let who = typed;
   let people: { name: string; image: string }[] = [];
   if (photo) {
+    // A photo is always checked, even with a description beside it.
     const picture = await ownMedia(env, key, photo, "image");
     people = [{ name: "NEW", image: photo }];
-    if (!who) {
-      who = await describePhoto(env, picture, origin);
-      if (!who) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
-    }
+    const described = await describePhoto(env, picture, origin);
+    if (!described) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
+    who = typed ?? described;
   }
   if (!who) throw new HttpError(400, "invalid_request", "say who goes in: a photo of them or a description");
+  // Typed words get the same rule as photos: never a real, named or recognisable person.
+  if (typed && (await namesRealPerson(env, typed))) throw new HttpError(400, "description_refused", "that description cannot be used: describe how they look, not who they are (no real or famous people)");
   const prompt = recastPrompt(who);
   const plan: SlopPlan = {
     title: title ?? "Recast", aspect: aspect ?? "9:16", song: null,

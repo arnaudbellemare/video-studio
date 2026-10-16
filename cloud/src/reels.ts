@@ -9,7 +9,7 @@ import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { resolveModel, routeScene } from "./models.ts";
 import { AVATAR_MODEL, type AvatarSpec, avatarConsented, avatarRequest, avatarStillConsented } from "./avatar.ts";
-import { RECAST_MODEL, recastConsented, recastRequest, videoSeconds } from "./recast.ts";
+import { describePhoto, RECAST_MODEL, recastConsented, recastRequest, videoSeconds } from "./recast.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
 import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
@@ -100,8 +100,17 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
     if (!plan.scenes[0].image) fail("scenes.0: a continuation opens on the video's last frame; send it as the first scene's picture");
     (plan as SlopPlan & { continuesSeconds?: number }).continuesSeconds = Math.round((seconds as number) * 1000) / 1000;
   }
-  if (parsed.data.consentFor && !(await avatarConsented(env, key, (await ownMedia(env, key, parsed.data.consentFor, "image")).id))) {
-    throw new HttpError(428, "avatar_consent_required", "the person must tick the avatar consent for this photo on the page first");
+  // A talking video ("spoken") is someone's face saying words: whichever route quotes it, its one photo needs the
+  // person's avatar consent and must not be a public figure, and no other picture may appear in it.
+  if (parsed.data.spoken && !parsed.data.consentFor) fail("a talking video needs the avatar consent for its photo (consentFor)");
+  if (parsed.data.spoken) {
+    const photo = parsed.data.consentFor as string;
+    if ((plan.cast ?? []).some((c) => c.image !== photo) || plan.scenes.some((s) => s.image)) fail("a talking video shows only its consented photo");
+  }
+  if (parsed.data.consentFor) {
+    const picture = await ownMedia(env, key, parsed.data.consentFor, "image");
+    if (!(await avatarConsented(env, key, picture.id))) throw new HttpError(428, "avatar_consent_required", "the person must tick the avatar consent for this photo on the page first");
+    if (!(await describePhoto(env, picture, origin))) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
   }
   // A picked model makes every scene; with none picked, each scene gets its own (routeScene).
   const picked = modelId ? await resolveModel(env, modelId) : null;
@@ -214,8 +223,11 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
     if ((plan as { edit?: string }).edit !== "restyle" && !(await recastConsented(env, key, video))) throw new HttpError(428, "recast_consent_required", "the recast consent for this video is missing");
     if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a recast takes no pictures or sound: its video is the source");
   }
-  const expected = plan.recast || avatar ? 0 : cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
-  if (parsed.data.images.length !== expected) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} takes ${expected} picture(s): ${cast.length ? "its cast in order, then its own picture" : "its picture"}`);
+  // The pictures are the plan's own (checked and consented at the quote), never others swapped in at the start.
+  const planned = plan.recast || avatar ? [] : sceneImages(plan, sceneIndex);
+  if (parsed.data.images.length !== planned.length || parsed.data.images.some((image, i) => image !== planned[i])) {
+    throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} takes the plan's ${planned.length} picture(s): ${cast.length ? "its cast in order, then its own picture" : "its picture"}`);
+  }
   const images: MediaRow[] = [];
   for (const image of parsed.data.images) images.push(await ownMedia(env, key, image, "image"));
   const audio = parsed.data.audio ? await ownMedia(env, key, parsed.data.audio, "audio") : null;
@@ -261,6 +273,13 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
 }
 
 type StoredStart = z.infer<typeof startSchema> & { origin: string };
+
+/** A scene's pictures as its start sends them: its cast's photos in `with` order, then its own picture. */
+export function sceneImages(plan: SlopPlan, index: number): string[] {
+  const scene = plan.scenes[index];
+  const cast = (scene.with ?? []).map((n) => plan.cast?.find((c) => c.name.toLowerCase() === n.toLowerCase())?.image).filter((x): x is string => Boolean(x));
+  return [...cast, ...(scene.image ? [scene.image] : [])];
+}
 
 /** The video model's request for a scene; `text` (a reword) stands in for the scene's own prompt. */
 async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex: number, images: MediaRow[], audio: MediaRow | null, change: string | null, model: Pick<VideoModel, "id" | "resolution" | "references">, text: string | null): Promise<{ prompt: string; body: Record<string, unknown> }> {

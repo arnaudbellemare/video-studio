@@ -81,9 +81,10 @@ export async function avatarQuote(env: Env, key: Key, input: unknown, origin: st
   if (seconds === null) throw new HttpError(400, "invalid_voice", "the voice must be a WAV file (the page converts recordings)");
   if (seconds > AVATAR_MAX_SECONDS + 0.05) throw new HttpError(400, "voice_too_long", `a talking video takes up to ${AVATAR_MAX_SECONDS} s of voice; this one is ${seconds.toFixed(1)} s`);
   if (seconds < AVATAR_MIN_SECONDS) throw new HttpError(400, "voice_too_short", "the voice is too short");
+  // On Hailuo the plan is a talking ("spoken") reel, and quote() checks its photo (consent, no public figure).
+  if (avatarEngine(env) === "hailuo") return quote(env, key, hailuoPlan(seconds, { photo, voice, motion: motion?.trim() || null, title: title ?? null, aspect: aspect ?? null }), origin, null);
   // The same chat check as recasting: it refuses a recognisable public figure.
   if (!(await describePhoto(env, picture, origin))) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
-  if (avatarEngine(env) === "hailuo") return quote(env, key, hailuoPlan(seconds, { photo, voice, motion: motion?.trim() || null, title: title ?? null, aspect: aspect ?? null }), origin, null);
   const billed = Math.max(1, Math.round(seconds));
   const plan = {
     title: title ?? "Talking video", aspect: aspect ?? "9:16", song: null,

@@ -8,7 +8,7 @@ import { balance } from "./credits.ts";
 import { type Env, HttpError } from "./env.ts";
 import { importMedia, listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
-import { approve, pollScene, quote, reelView, startScene } from "./reels.ts";
+import { approve, pollScene, quote, reelView, sceneImages, startScene } from "./reels.ts";
 import { avatarQuote } from "./avatar.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
 import { speak, VOICES } from "./speech.ts";
@@ -40,11 +40,6 @@ const reelId = (args: Record<string, unknown>) => {
 };
 
 /** The pictures a scene is started with, from its plan: its cast in `with` order, then its own picture. */
-function sceneImages(plan: SlopPlan, index: number): string[] {
-  const scene = plan.scenes[index];
-  const cast = (scene.with ?? []).map((n) => plan.cast?.find((c) => c.name.toLowerCase() === n.toLowerCase())?.image).filter((x): x is string => Boolean(x));
-  return [...cast, ...(scene.image ? [scene.image] : [])];
-}
 
 const TOOLS: Tool[] = [
   {
