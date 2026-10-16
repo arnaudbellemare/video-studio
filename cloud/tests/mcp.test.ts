@@ -52,7 +52,7 @@ test("an AI app connects with the customer's key: the handshake, the tools, and 
   const note = await w.call("POST", "/mcp", a.key, { jsonrpc: "2.0", method: "notifications/initialized" });
   assert.deepEqual([note.status, note.body], [202, null]);
   const { tools } = (await rpc(a.key, "tools/list")).body.result as { tools: { name: string; annotations: { destructiveHint?: boolean } }[] };
-  assert.deepEqual(tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["approve_reel"], "only approving spends");
+  assert.deepEqual(tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name).sort(), ["approve_reel", "speak_script"], "only approving a reel and a paid voice spend");
   assert.ok(["list_templates", "list_models", "try_template", "quote_reel", "make_scenes", "check_reel"].every((n) => tools.some((t) => t.name === n)));
 
   const anonymous = await rpc(null, "tools/list");
