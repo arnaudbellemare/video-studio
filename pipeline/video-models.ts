@@ -28,6 +28,21 @@ export function listedPrices(entry: ListedVideoModel | undefined, resolution?: s
   return { clip: perSecond, reference: perSecond, ...(perImage > 0 ? { referenceImage: perImage } : {}) };
 }
 
+/**
+ * The per-second price of a silent clip (we always send generate_audio: false) at `resolution`, in USD, for models
+ * whose listing is not in Hailuo's shape: per-resolution, silent-only, image-to-video and per-cent SKUs. Null when
+ * no per-second price can be read, e.g. Seedance's per-token pricing, so such a model is never offered.
+ */
+export function clipPricePerSecond(entry: ListedVideoModel | undefined, resolution: string): number | null {
+  const skus = entry?.pricing_skus ?? {};
+  const r = resolution.toLowerCase();
+  const usd = [`duration_seconds_without_audio_${r}`, `image_to_video_duration_seconds_${r}`, `duration_seconds_${r}`, "duration_seconds_without_audio", "duration_seconds"];
+  for (const k of usd) { const v = Number(skus[k]); if (v > 0) return v; }
+  const cents = [`cents_per_second_output_${r}`, `cents_per_video_output_second_${r}`, "cents_per_second_output"];
+  for (const k of cents) { const v = Number(skus[k]); if (v > 0) return v / 100; }
+  return null;
+}
+
 /** The model's current prices from GET /api/v1/videos/models, or null when it is not listed or has no per-second price. */
 export async function fetchOpenRouterVideoPrices(model: string, fetcher: typeof fetch = fetch): Promise<VideoPrices | null> {
   return listedPrices((await listVideoModels(fetcher)).find((m) => m.id === model));

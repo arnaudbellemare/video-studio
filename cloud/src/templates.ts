@@ -345,7 +345,7 @@ export async function listTemplates(env: Env) {
   }));
 }
 
-const tryInput = z.object({ inputs: z.record(z.string(), z.string()) }).strict();
+const tryInput = z.object({ inputs: z.record(z.string(), z.string()), model: z.string().max(100).nullish() }).strict();
 
 /** "Try template": the person's inputs make a plan from the recipe, quoted at its exact price (nothing is spent). */
 export async function tryTemplate(env: Env, key: Key, id: string, input: unknown, origin: string) {
@@ -384,7 +384,7 @@ export async function tryTemplate(env: Env, key: Key, id: string, input: unknown
   // A scene names no one when its only reference was an optional input left out: give it the first picture.
   const fallback = cast[0]?.image;
   plan = { ...plan, scenes: plan.scenes.map((s) => (s.with?.length || s.image || !fallback ? s : { ...s, image: fallback })) };
-  const reel = await quote(env, key, { ...plan, cast }, origin);
+  const reel = await quote(env, key, { ...plan, cast }, origin, parsed.data.model ?? null);
   await env.DB.prepare("INSERT OR IGNORE INTO template_runs (reel_id, template_id, created_at) VALUES (?, ?, ?)").bind(reel.id, template.id, now()).run();
   return { reel: { ...reel, templateId: template.id }, template: template.id };
 }

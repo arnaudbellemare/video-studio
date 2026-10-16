@@ -16,6 +16,7 @@ import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
+import { listModels } from "./models.ts";
 import { listStarters } from "./starters.ts";
 import { isOperatorAccount, listTemplates, setOwnPreview, setPreview, tryTemplate } from "./templates.ts";
 
@@ -167,7 +168,11 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (method === "POST" && url.pathname === "/v1/slop/plan") return json(200, await planReel(env, key, await readJson(request)));
   if (method === "POST" && url.pathname === "/v1/chat") return json(200, await chat(env, key, await readJson(request, CHAT_BODY_BYTES), origin));
-  if (method === "POST" && url.pathname === "/v1/reels/quote") return json(201, { reel: await quote(env, key, ((await readJson(request)) as { plan?: unknown }).plan, origin) });
+  if (method === "POST" && url.pathname === "/v1/reels/quote") {
+    const body = (await readJson(request)) as { plan?: unknown; model?: unknown };
+    return json(201, { reel: await quote(env, key, body.plan, origin, typeof body.model === "string" ? body.model : null) });
+  }
+  if (method === "GET" && url.pathname === "/v1/models") return json(200, await listModels(env));
   if (method === "GET" && url.pathname === "/v1/reels") return json(200, { reels: await listReels(env, key, origin) });
   if (parts[1] === "reels" && parts.length >= 3) {
     const id = parts[2];

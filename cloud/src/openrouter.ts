@@ -5,7 +5,9 @@ import { chooseVideoModel, type ListedVideoModel, listedPrices } from "../../pip
 import type { VideoPrices } from "../../pipeline/types.ts";
 import { type Env, HttpError } from "./env.ts";
 
-export type VideoModel = { id: string; resolution: string; prices: VideoPrices };
+/** A video model and its prices. Picker models (models.ts) also say what they can do: no reference pictures, which
+ *  reel shapes and clip lengths; the default Hailuo takes references and every shape and length a plan allows. */
+export type VideoModel = { id: string; resolution: string; prices: VideoPrices; references?: boolean; aspects?: string[]; durations?: number[]; name?: string; note?: string };
 export type VideoJob = { id: string; polling_url?: string; status: string; error?: string | null; unsigned_urls?: string[]; usage?: { cost?: number | null } };
 
 const FALLBACK: VideoModel = { id: "minimax/hailuo-3", resolution: "2K", prices: { clip: 0.13, reference: 0.13, referenceImage: 0.04 } };

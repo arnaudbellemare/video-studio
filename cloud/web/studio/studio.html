@@ -61,7 +61,8 @@ main { padding: 0 16px 96px; }
 .composer.drag { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(76, 141, 255, .25), 0 12px 44px rgba(0, 0, 0, .4); }
 .drop-hint { position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; background: rgba(27, 28, 31, .88); border-radius: 12px; color: var(--blue); font-weight: 500; pointer-events: none; }
 .composer.drag .drop-hint { display: flex; }
-.tabs { display: flex; gap: 4px; padding: 8px 10px 0; }
+.tabs { display: flex; gap: 4px; padding: 8px 10px 0; align-items: center; }
+.model-pick { margin-left: auto; max-width: 46%; min-width: 0; font: inherit; font-size: 12px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .tab { background: none; border: 0; color: var(--muted); padding: 4px 8px; border-radius: 6px; font-size: 12px; }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); background: var(--surface-2); }
@@ -905,7 +906,16 @@ function buildComposer() {
   const tabMaking = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-making', 'aria-controls': 'pane-making', onclick: () => setTab('making') }, 'Making', ui.makingCount);
   const tabTpl = el('button', { class: 'tab', type: 'button', role: 'tab', id: 'tab-templates', 'aria-controls': 'pane-templates', onclick: () => setTab('templates') }, 'Templates');
   ui.tabs = { chat: tabChat, templates: tabTpl, making: tabMaking };
-  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Composer' }, tabChat, tabTpl, tabMaking);
+  ui.modelPick = el('select', { class: 'model-pick', 'aria-label': 'Video model', title: 'Which video model makes your next quote' });
+  ui.modelPick.addEventListener('change', () => {
+    vm.pick = ui.modelPick.value;
+    try { if (vm.pick) localStorage.setItem('slopacc.model', vm.pick); else localStorage.removeItem('slopacc.model'); } catch (_) { /* this visit only */ }
+    const m = pickedModel();
+    if (m && !m.references) toast(m.name + ' does not take reference pictures: each scene opens on your picture, and songs are not sung.', 'ok');
+  });
+  fillModelPick(ui.modelPick);
+  if (!vm.list) loadModels();
+  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Composer' }, tabChat, tabTpl, tabMaking, ui.modelPick);
   tabs.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const order = ['chat', 'templates', 'making'], at = order.indexOf(S.tab);
@@ -1360,7 +1370,7 @@ async function send() {
   try {
     const r = await api('/v1/chat', {
       method: 'POST', signal: ctl.signal,
-      body: { messages: S.thread.map((x) => ({ role: x.role, text: x.text, attachments: (x.attachments || []).map((a) => a.ref) })) }
+      body: { messages: S.thread.map((x) => ({ role: x.role, text: x.text, attachments: (x.attachments || []).map((a) => a.ref) })), model: modelForRequest() }
     });
     typing.remove();
     if (ui !== U) return;
@@ -1699,6 +1709,22 @@ function renderMedia() {
  * matches what the button said, approved at once; when it differs, the button shows the new price and asks again.
  */
 const tpl = { list: null, filter: 'all', error: null };
+/** The video model picker: the default (Hailuo) unless the person picks another; remembered on this device only. */
+const vm = { list: null, pick: '' };
+try { vm.pick = localStorage.getItem('slopacc.model') || ''; } catch (_) { /* no storage: the default */ }
+const pickedModel = () => (vm.list || []).find((m) => m.id === vm.pick) || null;
+const modelForRequest = () => (pickedModel() ? vm.pick : undefined);
+async function loadModels() {
+  try { vm.list = (await api('/v1/models')).models; } catch (_) { vm.list = []; }
+  if (vm.pick && !pickedModel()) vm.pick = '';
+  if (ui && ui.modelPick) fillModelPick(ui.modelPick);
+}
+function fillModelPick(sel) {
+  const list = vm.list || [];
+  sel.replaceChildren(...(list.length ? list : [{ id: '', name: 'Hailuo (default)', creditsPerSecond: null, default: true }]).map((m) =>
+    el('option', { value: m.default ? '' : m.id, title: m.note || '' }, m.name + (m.creditsPerSecond ? ' · ' + fmt(m.creditsPerSecond) + ' cr/s' : ''))));
+  sel.value = pickedModel() ? vm.pick : '';
+}
 /** The starter cast (made for slopacc): a starter is copied into the person's own pictures, once per visit, then used like any upload. */
 let starters = [];
 const starterCopies = new Map();
@@ -1814,9 +1840,10 @@ function openTemplate(t, opener) {
     try {
       const inputs = Object.fromEntries(Object.entries(chosen).map(([k, m]) => [k, m.ref]));
       // Pressed again with the same inputs: the quote made last time, while it still waits, is the one approved.
-      const sig = JSON.stringify(inputs);
+      const model = modelForRequest();
+      const sig = JSON.stringify([inputs, model || null]);
       const kept = st.job && st.sig === sig ? latestJob(st.job) : null;
-      const job = kept && kept.status === 'quoted' ? kept : ((await api('/v1/templates/' + encodeURIComponent(t.id) + '/try', { method: 'POST', body: { inputs } })) || {}).job;
+      const job = kept && kept.status === 'quoted' ? kept : ((await api('/v1/templates/' + encodeURIComponent(t.id) + '/try', { method: 'POST', body: { inputs, model } })) || {}).job;
       st.job = job; st.sig = sig;
       if (!job) throw new ApiError(0, 'bad_response', 'The template could not be priced.');
       mergeJob(job);
@@ -1842,7 +1869,7 @@ function openTemplate(t, opener) {
   });
   const side = el('div', { class: 'sheet-side' },
     el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'),
-    el('h3', null, t.name), el('span', { class: 'meta' }, t.tagline), el('span', { class: 'meta' }, '1 video · ' + t.seconds + ' s · ' + (t.style || 'its own look')),
+    el('h3', null, t.name), el('span', { class: 'meta' }, t.tagline), el('span', { class: 'meta' }, '1 video · ' + t.seconds + ' s · ' + (t.style || 'its own look') + (pickedModel() ? ' · ' + pickedModel().name : '')),
     slots, picker, el('div', { class: 'sheet-go' }, go, note));
   const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.name, onclick: (e) => { if (e.target === sheet) close(); } },
     el('div', { class: 'sheet-box' }, el('div', { class: 'sheet-pv' }, pv), side));

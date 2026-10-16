@@ -68,6 +68,8 @@ const requestSchema = z.object({
     text: z.string().max(4000),
     attachments: z.array(z.string().regex(MEDIA_REF)).max(8).optional(),
   })).min(1).max(MAX_TURNS),
+  /** The video model the customer picked; quotes from this chat run on it (the default when absent). */
+  model: z.string().max(100).nullish(),
 });
 
 // OpenRouter's chat completions speak OpenAI's message shapes.
@@ -387,7 +389,7 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
           scenes: (Array.isArray(raw.scenes) ? raw.scenes : []).map((sc) =>
             sc && typeof sc === "object" ? Object.fromEntries(Object.entries(sc).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) : sc),
         };
-        quoted = await quote(env, key, JSON.parse(JSON.stringify(plan)), origin);
+        quoted = await quote(env, key, JSON.parse(JSON.stringify(plan)), origin, parsed.data.model ?? null);
         const seconds = quoted.scenes.reduce((total, s) => total + s.seconds, 0);
         return { text: `Quote ${quoted.id}: ${seconds} s of video, ${quoted.credits} credits. The customer now sees the quote card with an Approve button; the quote expires in 30 minutes.` };
       }

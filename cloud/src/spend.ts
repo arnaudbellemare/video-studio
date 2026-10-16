@@ -4,7 +4,7 @@
 import { drifted, priceRoseMessage, sceneCostUsd, spendGuard, type SpendKind, spendKind, type SpendStatus } from "../../pipeline/spend-core.ts";
 import type { SlopScene } from "../../server/prompt.ts";
 import { type Env, now } from "./env.ts";
-import { videoModel } from "./openrouter.ts";
+import { pricesOf } from "./models.ts";
 
 /** A call refused because the model's price rose above what its approved credits are worth (SPEND_GUARD=enforce). */
 export class PriceRoseError extends Error {}
@@ -15,9 +15,8 @@ export class PriceRoseError extends Error {}
  * recorded or paid, and the caller fails and refunds the take.
  */
 export async function recordCall(env: Env, call: { accountId: string | null; reelId: string; scene: number; take: number; model: string; sceneSpec: SlopScene; credits: number }): Promise<string> {
-  const listed = await videoModel(env).catch(() => null);
-  // The listing's prices, when the call runs on the model they are for.
-  const prices = listed && listed.id === call.model ? listed.prices : null;
+  // The listed prices of the model the call runs on (the default or a picked one), when they are known.
+  const prices = await pricesOf(env, call.model).catch(() => null);
   const kind: SpendKind = spendKind(call.sceneSpec, Boolean(call.sceneSpec.lipSync), false);
   const estUsd = sceneCostUsd(call.sceneSpec, Boolean(call.sceneSpec.lipSync), prices);
   const drift = drifted(estUsd, call.credits, Number(env.CENTS_PER_CREDIT));
