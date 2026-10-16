@@ -41,3 +41,24 @@ export async function mp4Seconds(read: ReadRange, size: number, maxBoxes = 64): 
   }
   return null;
 }
+
+/** A WAV file's length from its RIFF header (byte rate and data size), read a few bytes at a time; null if unreadable. */
+export async function wavSeconds(read: ReadRange, size: number, maxChunks = 32): Promise<number | null> {
+  const head = await read(0, 12);
+  if (!head || head.length < 12 || type(head, 0) !== "RIFF" || type(head, 8) !== "WAVE") return null;
+  const le = (b: Uint8Array, at: number) => b[at] + (b[at + 1] << 8) + (b[at + 2] << 16) + ((b[at + 3] << 24) >>> 0);
+  let byteRate = 0;
+  let offset = 12;
+  for (let n = 0; n < maxChunks && offset + 8 <= size; n += 1) {
+    const chunk = await read(offset, 20);
+    if (!chunk || chunk.length < 8) return null;
+    const id = type(chunk, 0);
+    const length = le(chunk, 4);
+    // fmt: format (2), channels (2), sample rate (4), then the byte rate.
+    if (id === "fmt " && chunk.length >= 20) byteRate = le(chunk, 16);
+    // The data chunk's declared size; streams that leave it 0 or oversized are measured to the end of the file.
+    if (id === "data") return byteRate > 0 ? Math.min(length || size, size - offset - 8) / byteRate : null;
+    offset += 8 + length + (length % 2);
+  }
+  return null;
+}

@@ -9,7 +9,9 @@ import { type Env, HttpError } from "./env.ts";
 import { listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, startScene } from "./reels.ts";
+import { avatarQuote } from "./avatar.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
+import { speak, VOICES } from "./speech.ts";
 import { listRefs } from "./refs.ts";
 import { listStarters } from "./starters.ts";
 import { listTemplates, tryTemplate } from "./templates.ts";
@@ -98,6 +100,20 @@ const TOOLS: Tool[] = [
     inputSchema: obj({ video: str("media ref of the video"), photo: str("Optional media ref of a photo of the new person"), description: str("Optional: the new person in words"), title: str("Optional title") }, ["video"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (env, key, args, origin) => ({ reel: await recastQuote(env, key, args, origin) }),
+  },
+  {
+    name: "speak_script", title: "Voice a script",
+    description: "Reads a script (up to 900 characters, about a minute) aloud in one of the voices (nova, shimmer, alloy, echo, fable, onyx) and saves it as the customer's audio. Free. Returns the voice's media ref, a link to listen, and its length.",
+    inputSchema: obj({ text: str("The script, read exactly as written"), voice: { type: "string", enum: VOICES.map((v) => v.id) } }, ["text", "voice"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    run: async (env, key, args) => speak(env, key, args),
+  },
+  {
+    name: "quote_talking_video", title: "Quote a talking avatar",
+    description: "Free quote: a lip-synced talking video (UGC style) from one photo of a person and a voice (a ref from speak_script, or the customer's own WAV). Up to 60 s, priced per second of voice. Needs the customer's own avatar consent for that photo, ticked on slopacc.com (you cannot give it). Never a public figure or anyone who did not agree.",
+    inputSchema: obj({ photo: str("media ref of the photo"), voice: str("media ref of the WAV voice"), motion: str("Optional: how they move, e.g. holds up the product and smiles"), title: str("Optional title"), aspect: { type: "string", enum: ["9:16", "16:9", "1:1"] } }, ["photo", "voice"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (env, key, args, origin) => ({ reel: await avatarQuote(env, key, args, origin) }),
   },
   {
     name: "get_reel", title: "Reel", description: "A reel's status, price, scenes and, once made, each scene's clip link.",

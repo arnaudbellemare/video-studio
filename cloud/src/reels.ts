@@ -8,6 +8,7 @@ import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { resolveModel } from "./models.ts";
+import { AVATAR_MODEL, type AvatarSpec, avatarRequest, avatarStillConsented } from "./avatar.ts";
 import { RECAST_MODEL, recastConsented, recastRequest, videoSeconds } from "./recast.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
@@ -178,13 +179,18 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   const parsed = startSchema.safeParse(input);
   if (!parsed.success) throw new HttpError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const cast = scene.with ?? [];
+  const avatar = (plan as SlopPlan & { avatar?: AvatarSpec }).avatar;
+  if (avatar) {
+    if (!(await avatarStillConsented(env, key, avatar))) throw new HttpError(428, "avatar_consent_required", "the avatar consent for this photo is missing");
+    if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a talking video takes no pictures or sound here: its photo and voice are in the plan");
+  }
   if (plan.recast) {
     const video = /^media:(med_[0-9a-f]{16})$/.exec(plan.recast.video)?.[1] ?? "";
     // A restyle replaces nobody (the person's own video, under their rights); a recast needs its consent again.
     if ((plan as { edit?: string }).edit !== "restyle" && !(await recastConsented(env, key, video))) throw new HttpError(428, "recast_consent_required", "the recast consent for this video is missing");
     if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a recast takes no pictures or sound: its video is the source");
   }
-  const expected = plan.recast ? 0 : cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
+  const expected = plan.recast || avatar ? 0 : cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
   if (parsed.data.images.length !== expected) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} takes ${expected} picture(s): ${cast.length ? "its cast in order, then its own picture" : "its picture"}`);
   const images: MediaRow[] = [];
   for (const image of parsed.data.images) images.push(await ownMedia(env, key, image, "image"));
@@ -204,7 +210,7 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   // The paid call goes in the spend ledger before it is made.
   let call: string;
   try {
-    call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex], recast: Boolean(plan.recast) });
+    call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: avatar ? { ...scene, lipSync: true } : scene, credits: shares[sceneIndex], recast: Boolean(plan.recast) });
   } catch (error) {
     // The price rose since the quote: the scene is not made, and its credits come back with the failed take.
     if (!(error instanceof PriceRoseError)) throw error;
@@ -234,6 +240,7 @@ type StoredStart = z.infer<typeof startSchema> & { origin: string };
 
 /** The video model's request for a scene; `text` (a reword) stands in for the scene's own prompt. */
 async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex: number, images: MediaRow[], audio: MediaRow | null, change: string | null, model: Pick<VideoModel, "id" | "resolution" | "references">, text: string | null): Promise<{ prompt: string; body: Record<string, unknown> }> {
+  if ((plan as SlopPlan & { avatar?: AvatarSpec }).avatar) return avatarRequest(env, origin, text ? { ...plan, scenes: [{ ...plan.scenes[0], prompt: text }] } : plan, change);
   if (plan.recast) return recastRequest(env, origin, text ? { ...plan, scenes: [{ ...plan.scenes[0], prompt: text }] } : plan, change);
   const scene = text ? { ...plan.scenes[sceneIndex], prompt: text } : plan.scenes[sceneIndex];
   const cast = scene.with ?? [];
@@ -300,7 +307,7 @@ async function advanceTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "acco
       else {
         await settleStatement(env, { reelId: reel.id, scene: take.scene, take: take.take }, "succeeded", typeof job.usage?.cost === "number" ? job.usage.cost : null).run();
         if (take.take > 1) await logReword(env, reel.id, take, "succeeded");
-        if (take.model === RECAST_MODEL) await env.DB.prepare("UPDATE reels SET status = 'succeeded', video_media = ?, finished_at = ? WHERE id = ? AND status = 'approved'").bind(media, now(), reel.id).run();
+        if (take.model === RECAST_MODEL || take.model === AVATAR_MODEL) await env.DB.prepare("UPDATE reels SET status = 'succeeded', video_media = ?, finished_at = ? WHERE id = ? AND status = 'approved'").bind(media, now(), reel.id).run();
       }
       return;
     }
@@ -486,7 +493,7 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     // What the page needs to cut it: a continuation's source plays first; an edit says which kind it is.
     continues: (plan as { continues?: string }).continues ?? null,
     continuesSeconds: (plan as { continuesSeconds?: number }).continuesSeconds ?? null,
-    edit: plan.recast ? ((plan as { edit?: string }).edit ?? "recast") : null,
+    edit: plan.recast ? ((plan as { edit?: string }).edit ?? "recast") : (plan as { avatar?: unknown }).avatar ? "avatar" : null,
   };
 }
 

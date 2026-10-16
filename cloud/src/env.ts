@@ -41,6 +41,8 @@ export type Env = {
   STUDIO_LADDER_AUTO?: string;
   /** The director chat's OpenRouter model id (default anthropic/claude-sonnet-5.5). */
   DIRECTOR_MODEL?: string;
+  /** The chat model that reads avatar scripts aloud (default openai/gpt-audio-mini). */
+  SPEECH_MODEL?: string;
   /** Director messages a key may send an hour (default 60). */
   DIRECTOR_PER_HOUR?: string;
   /** The most one director message can cost, in credits; it is held before the model is called (default 25). */

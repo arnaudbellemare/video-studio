@@ -24,8 +24,9 @@ const PICKS: { id: string; name: string; note: string }[] = [
 const SHAPES = ["9:16", "16:9", "1:1"];
 const RES_ORDER = ["1080p", "768p", "720p", "480p"];
 const LISTING_MS = 6 * 3600_000;
-let cache: { at: number; models: VideoModel[]; recast: number | null } | null = null;
-const RECAST_ID = "black-forest-labs/flux-video-edit";
+let cache: { at: number; models: VideoModel[]; extras: Record<string, number | null> } | null = null;
+/** Models used by their own features (recasting, talking avatars), not picks; the spend guard needs their prices. */
+const EXTRAS = ["black-forest-labs/flux-video-edit", "heygen/avatar-iv"];
 
 /** A pick from its listing at its best resolution up to 1080p, or null when it is not listed or has no usable price. */
 export function pickFromListing(pick: (typeof PICKS)[number], entry: ListedVideoModel | undefined): VideoModel | null {
@@ -43,7 +44,7 @@ async function offered(env: Env): Promise<VideoModel[]> {
   return (await listing(env)).models;
 }
 
-async function listing(env: Env): Promise<{ models: VideoModel[]; recast: number | null }> {
+async function listing(env: Env): Promise<{ models: VideoModel[]; extras: Record<string, number | null> }> {
   if (cache && Date.now() - cache.at < LISTING_MS) return cache;
   let listed: ListedVideoModel[] = [];
   try {
@@ -51,9 +52,8 @@ async function listing(env: Env): Promise<{ models: VideoModel[]; recast: number
     if (response.ok) listed = ((await response.json()) as { data?: ListedVideoModel[] }).data ?? [];
   } catch { /* the listing being down leaves only the default */ }
   const models = PICKS.map((p) => pickFromListing(p, listed.find((m) => m.id === p.id))).filter((m): m is VideoModel => m !== null);
-  // FLUX Video Edit (recasting) is not a pick, but the spend guard needs its listed price too.
-  const recast = clipPricePerSecond(listed.find((m) => m.id === RECAST_ID), "720p");
-  const fresh = { at: Date.now(), models, recast };
+  const extras = Object.fromEntries(EXTRAS.map((id) => [id, clipPricePerSecond(listed.find((m) => m.id === id), "720p")]));
+  const fresh = { at: Date.now(), models, extras };
   if (listed.length) cache = fresh;
   return fresh;
 }
@@ -85,7 +85,7 @@ export async function pricesOf(env: Env, id: string) {
   const fallback = await videoModel(env).catch(() => null);
   if (fallback && fallback.id === id) return fallback.prices;
   const listed = await listing(env).catch(() => null);
-  if (id === RECAST_ID) return listed?.recast ? { clip: listed.recast } : null;
+  if (EXTRAS.includes(id)) { const clip = listed?.extras[id]; return clip ? { clip, lipSync: clip } : null; }
   return listed?.models.find((m) => m.id === id)?.prices ?? null;
 }
 

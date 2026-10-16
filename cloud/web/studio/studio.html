@@ -353,6 +353,9 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .connect-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .connect-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; background: var(--surface-3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .connect-label { font-size: 12px; color: var(--muted); }
+.sheet-side textarea, .sheet-side input:not([type]), .sheet-side select { font: inherit; font-size: 13px; width: 100%; min-width: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.sheet-side textarea { resize: vertical; }
+.sheet-side audio { width: 100%; }
 .sheet-side .meta { color: var(--muted); font-size: 13px; }
 .slots { display: flex; gap: 10px; flex-wrap: wrap; }
 .slot { width: 96px; display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
@@ -1849,7 +1852,12 @@ function renderTemplates() {
   const filters = el('div', { class: 'tpl-filters', role: 'group', 'aria-label': 'Filter templates' }, ...[['all', 'All'], ['slop', 'Slop'], ['marketing', 'Marketing']].map(([v, label]) =>
     el('button', { class: 'chipbtn', type: 'button', 'aria-pressed': String(tpl.filter === v), onclick: () => { tpl.filter = v; renderTemplates(); } }, label)));
   const items = tpl.list.filter((t) => tpl.filter === 'all' || t.group === tpl.filter);
-  ui.tplPane.replaceChildren(filters, el('div', { class: 'tpl-grid' }, ...items.map((t) => {
+  const av = S.data && S.data.avatar;
+  const avatarCard = av && av.available && tpl.filter !== 'slop'
+    ? el('button', { class: 'tpl', type: 'button', 'aria-label': 'Talking avatar: a photo and a voice become a talking video, ' + fmt(av.perSecond) + ' credits a second', onclick: (e) => openAvatar(e.currentTarget) },
+      setSrc(el('img', { alt: '', loading: 'lazy' }), '/cast/creator.webp'), el('div', { class: 'cap' }, el('strong', null, 'Talking avatar'), el('span', null, 'UGC · ' + fmt(av.perSecond) + ' cr/s of voice')))
+    : null;
+  ui.tplPane.replaceChildren(filters, el('div', { class: 'tpl-grid' }, avatarCard, ...items.map((t) => {
     const pv = previewNode(t);
     const card = el('button', { class: 'tpl', type: 'button', 'aria-label': t.name + ', about ' + fmt(t.credits) + ' credits', onclick: (e) => openTemplate(t, e.currentTarget) },
       pv, el('div', { class: 'cap' }, el('strong', null, t.name), el('span', null, fmt(t.credits) + ' credits · ' + t.seconds + ' s')));
@@ -1892,6 +1900,159 @@ function openConnect(opener) {
   document.body.append(sheet);
   side.querySelector('.btn:not(.sheet-close)').focus();
 }
+/**
+ * "Talking avatar" (UGC): a photo and a voice become a lip-synced talking video (HeyGen Avatar IV). The script is
+ * read aloud first so it can be heard before anything is paid; or the person's own recording is turned into a WAV
+ * here. The photo needs their consent tick; the button shows the exact price of the voice's length.
+ */
+function openAvatar(opener) {
+  const av = S.data.avatar;
+  const st = { photo: null, voice: null, voiceSig: '', busy: false, consented: false, picking: false, price: null };
+  const script = el('textarea', { rows: 4, maxlength: String(av.maxChars), placeholder: 'What they say, word for word. Okay so I tried this serum for a week and…', 'aria-label': 'Script' });
+  const voiceSel = el('select', { 'aria-label': 'Voice' }, ...av.voices.map((v) => el('option', { value: v.id }, v.name + ' · ' + v.note)));
+  const motion = el('input', { placeholder: 'How they move (optional): holds up the product and smiles', 'aria-label': 'How they move', maxlength: '300' });
+  const own = el('input', { type: 'file', hidden: true, accept: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg' });
+  const photoFile = el('input', { type: 'file', hidden: true, accept: 'image/*' });
+  const player = el('audio', { controls: true, hidden: true });
+  const meta = el('span', { class: 'meta' });
+  const consentHost = el('div');
+  const picker = el('div');
+  const slotBox = el('div');
+  const go = el('button', { class: 'btn primary', type: 'button' });
+  const hear = el('button', { class: 'btn', type: 'button' }, 'Hear it');
+  const note = el('span', { class: 'muted' });
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  const sig = () => JSON.stringify([script.value.trim(), voiceSel.value]);
+  const setVoice = (v, label) => {
+    st.voice = v; st.price = Math.max(1, Math.round(v.seconds)) * av.perSecond;
+    setSrc(player, v.url); player.hidden = false;
+    meta.textContent = label + ' · ' + v.seconds.toFixed(1) + ' s · ' + fmt(st.price) + ' credits';
+    render();
+  };
+  async function checkConsent() {
+    st.consented = false;
+    if (!st.photo) return render();
+    try { st.consented = (await api('/v1/avatar/consent?photo=' + encodeURIComponent(st.photo.ref))).consented; } catch (_) { /* asked again below */ }
+    render();
+  }
+  function choosePhoto(m) { st.photo = m; st.picking = false; checkConsent(); }
+  photoFile.addEventListener('change', async () => {
+    const f = photoFile.files && photoFile.files[0]; photoFile.value = '';
+    if (!f) return;
+    try { choosePhoto(await window.cloud.upload(f, () => {})); refresh(); } catch (e) { toast(e.message, 'err'); }
+  });
+  own.addEventListener('change', async () => {
+    const f = own.files && own.files[0]; own.value = '';
+    if (!f) return;
+    try {
+      note.textContent = 'Preparing your recording…';
+      const wav = await toWav(f, av.maxSeconds);
+      const item = await window.cloud.upload(new File([wav.blob], 'voice-own.wav', { type: 'audio/wav' }), () => {});
+      st.voiceSig = 'own';
+      setVoice({ voice: item.ref, url: item.url, seconds: wav.seconds }, 'Your recording');
+      note.textContent = '';
+    } catch (e) { note.textContent = ''; toast(e.message, 'err'); }
+  });
+  hear.addEventListener('click', async () => {
+    if (script.value.trim().length < 2) { script.focus(); return toast('Type what they say first.'); }
+    if (st.busy) return;
+    st.busy = true; render();
+    try {
+      const v = await api('/v1/avatar/speak', { method: 'POST', body: { text: script.value.trim(), voice: voiceSel.value } });
+      st.voiceSig = sig();
+      setVoice(v, (av.voices.find((x) => x.id === voiceSel.value) || {}).name || 'Voice');
+      player.play().catch(() => {});
+    } catch (e) { if (e.status !== 401) toast(e.message, 'err'); }
+    st.busy = false; render();
+  });
+  // A changed script or voice needs hearing again (the price follows the new length).
+  const stale = () => { if (st.voice && st.voiceSig !== 'own' && st.voiceSig !== sig()) { st.voice = null; st.price = null; player.hidden = true; meta.textContent = ''; } render(); };
+  script.addEventListener('input', stale); voiceSel.addEventListener('change', stale);
+  go.addEventListener('click', async () => {
+    if (st.busy || !st.photo || !st.voice || !st.consented) return;
+    st.busy = true; render();
+    const promised = st.price;
+    try {
+      const r = await api('/v1/avatar/quote', { method: 'POST', body: { photo: st.photo.ref, voice: st.voice.voice, motion: motion.value.trim() || null } });
+      const job = (await api('/v1/slop/quotes', { method: 'POST', body: { plan: { recastReelId: r.reel.id } } })).job;
+      mergeJob(job);
+      if (job.credits !== promised) { st.price = job.credits; st.busy = false; render(); return toast('The exact price is ' + fmt(job.credits) + ' credits. Press again to make it.', 'ok'); }
+      await approve(job);
+      if (latestJob(job).status === 'quoted') {
+        st.busy = false; render();
+        const n = S.notes.get(job.id);
+        note.textContent = n && n.kind === 'short' ? 'Not enough credit (needs ' + fmt(n.needed) + '). Buy credits, then press Make it again.' : (n && n.text) || 'Not started yet. Press Make it again.';
+        return;
+      }
+      close(); setTab('making');
+    } catch (e) {
+      st.busy = false; render();
+      if (e.code === 'avatar_consent_required') { st.consented = false; render(); toast('Tick the consent for this photo first.'); }
+      else if (e.code === 'rights_required') onRightsRequired(); else if (e.status !== 401) toast(e.message, 'err');
+    }
+  });
+  function render() {
+    const have = st.photo;
+    slotBox.replaceChildren(el('div', { class: 'slots' }, el('div', { class: 'slot' },
+      el('button', { class: 'box' + (have ? ' filled' : ''), type: 'button', 'aria-label': have ? 'Change the photo' : 'Add the photo', onclick: () => { st.picking = !st.picking; render(); } },
+        have ? setSrc(el('img', { alt: '' }), have.url) : el('span', null, '+')),
+      el('span', null, 'Who talks'))));
+    const mine = (S.data ? S.data.media : []).filter((m) => m.kind === 'image').slice(0, 12);
+    const cast = starters.filter((x) => x.role === 'character');
+    picker.replaceChildren(st.picking ? el('div', { class: 'picker' },
+      el('button', { class: 'tile', type: 'button', 'aria-label': 'Upload a photo', onclick: () => photoFile.click() }, '+'),
+      ...mine.map((m) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Use ' + m.name, onclick: () => choosePhoto(m) }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url))),
+      ...(cast.length ? [el('span', { class: 'picker-label' }, 'Starter cast'), ...cast.map((x) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Use ' + x.name, title: x.about,
+        onclick: async () => { try { choosePhoto(await starterMedia(x)); refresh(); } catch (e) { toast(e.message, 'err'); } } }, setSrc(el('img', { alt: x.name, loading: 'lazy' }), x.url)))] : [])) : '');
+    if (have && !st.consented) {
+      const tick = el('input', { type: 'checkbox', id: 'avatar-tick' });
+      tick.addEventListener('change', async () => {
+        if (!tick.checked) return;
+        tick.disabled = true;
+        try { await api('/v1/avatar/consent', { method: 'POST', body: { photo: have.ref, version: av.consent.version } }); st.consented = true; render(); }
+        catch (e) { tick.checked = false; tick.disabled = false; if (e.code === 'rights_required') onRightsRequired(); else toast(e.message, 'err'); }
+      });
+      consentHost.replaceChildren(el('label', { class: 'rights', for: 'avatar-tick' }, tick, ' ', av.consent.text));
+    } else consentHost.replaceChildren();
+    hear.disabled = st.busy;
+    hear.textContent = st.busy && !st.voice ? 'Making the voice…' : st.voice && st.voiceSig !== 'own' ? 'Hear it again' : 'Hear it';
+    go.disabled = st.busy || !have || !st.voice || !st.consented || !rightsOk();
+    go.textContent = st.busy && st.voice ? 'Starting…' : st.price ? 'Make it · ' + fmt(st.price) + ' credits' : 'Make it';
+    note.textContent = !rightsOk() ? RIGHTS_HINT : !have ? 'Pick who talks.' : !st.voice ? 'Type the script and press Hear it, or use your own recording.' : !st.consented ? 'Tick the box for this photo.' : 'Nothing is spent until you press it.';
+  }
+  const side = el('div', { class: 'sheet-side' },
+    el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'),
+    el('h3', null, 'Talking avatar'), el('span', { class: 'meta' }, 'A photo and a voice become a lip-synced talking video, up to ' + av.maxSeconds + ' s. Made for UGC ads, reviews and hooks.'),
+    slotBox, picker, script, el('div', { class: 'connect-row' }, voiceSel, hear),
+    el('button', { class: 'btn', type: 'button', onclick: () => own.click() }, 'Use my own recording instead'), player, meta, motion, consentHost,
+    el('div', { class: 'sheet-go' }, go, note), own, photoFile);
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Talking avatar', onclick: (e) => { if (e.target === sheet) close(); } },
+    el('div', { class: 'sheet-box' }, el('div', { class: 'sheet-pv' }, setSrc(el('img', { alt: '' }), '/cast/creator.webp')), side));
+  document.addEventListener('keydown', onKey);
+  document.body.append(sheet);
+  render();
+  script.focus();
+}
+
+/** Any recording the browser can play, as a 24 kHz mono 16-bit WAV (what the server measures), at most `max` s. */
+async function toWav(file, max) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const decoded = await new AC().decodeAudioData(await file.arrayBuffer()).catch(() => { throw new Error('That recording could not be read. Try an MP3, M4A or WAV.'); });
+  if (decoded.duration > max + 0.05) throw new Error('A talking video takes up to ' + max + ' s of voice; this recording is ' + decoded.duration.toFixed(1) + ' s.');
+  const rate = 24000, frames = Math.ceil(decoded.duration * rate);
+  const off = new OfflineAudioContext(1, frames, rate);
+  const src = off.createBufferSource(); src.buffer = decoded; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const tag = (at, t) => { for (let i = 0; i < 4; i += 1) out.setUint8(at + i, t.charCodeAt(i)); };
+  tag(0, 'RIFF'); out.setUint32(4, 36 + pcm.length * 2, true); tag(8, 'WAVE'); tag(12, 'fmt '); out.setUint32(16, 16, true);
+  out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true);
+  out.setUint16(32, 2, true); out.setUint16(34, 16, true); tag(36, 'data'); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i += 1) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return { blob: new Blob([out.buffer], { type: 'audio/wav' }), seconds: pcm.length / rate };
+}
+
 function openTemplate(t, opener) {
   const chosen = {};
   const st = { busy: false, price: t.credits, picking: null, job: null, sig: '' };

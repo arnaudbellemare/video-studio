@@ -8,3 +8,5 @@ export const RIGHTS_TEXT = [
 ].join("\n\n");
 export const RECAST_CONSENT_VERSION = "recast-2026-10-14-v1";
 export const RECAST_CONSENT_TEXT = "This video is mine or I have permission to use it, and everyone shown in it agreed to be replaced. Everyone in my new photos agreed to appear in it, and none of them is a public figure I do not have permission from.";
+export const AVATAR_CONSENT_VERSION = "avatar-2026-10-16-v1";
+export const AVATAR_CONSENT_TEXT = "This photo shows me, someone who agreed to be made into a talking video saying these words, or an invented character. It is not a public figure, and I will not present the video as something a real person actually said without their agreement.";
