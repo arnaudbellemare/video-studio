@@ -6,20 +6,21 @@
 import { authenticate, type Key, requireRights } from "./auth.ts";
 import { balance } from "./credits.ts";
 import { type Env, HttpError } from "./env.ts";
-import { listMedia } from "./media.ts";
+import { importMedia, listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, startScene } from "./reels.ts";
 import { avatarQuote } from "./avatar.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
 import { speak, VOICES } from "./speech.ts";
-import { listRefs } from "./refs.ts";
-import { listStarters } from "./starters.ts";
+import { addRef, listRefs } from "./refs.ts";
+import { addStarterRef, listStarters, starterMedia } from "./starters.ts";
 import { listTemplates, tryTemplate } from "./templates.ts";
 import type { SlopPlan } from "../../server/prompt.ts";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const ALLOWED_ORIGINS = ["https://slopacc.com", "https://www.slopacc.com"];
-const MAX_BODY = 256_000;
+/** Room for an inline file (12 MB, base64) in upload_media; everything else is small. */
+const MAX_BODY = 17_000_000;
 
 type Tool = {
   name: string;
@@ -67,6 +68,27 @@ const TOOLS: Tool[] = [
     name: "list_media", title: "Library", description: "The customer's uploaded pictures, songs and videos, with their refs (media:…) to use in plans and templates.",
     inputSchema: obj(), annotations: { readOnlyHint: true },
     run: async (env, key, _args, origin) => ({ media: await listMedia(env, key, origin) }),
+  },
+  {
+    name: "upload_media", title: "Upload a file",
+    description: "Adds a picture, song or video to the customer's library: either `url` (a public https link, up to 25 MB for pictures and songs, 200 MB for videos) or `data` (the file in base64, up to 12 MB). Its real type is checked. Returns its media ref (media:…) to use in templates, plans, recasts or references. Free; counts against their storage. Only files the customer has the rights to.",
+    inputSchema: obj({ name: str("A file name, e.g. product.png"), url: str("Optional: a public https link to the file"), data: str("Optional: the file's bytes in base64") }, ["name"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    run: async (env, key, args, origin) => { await requireRights(env, key); return { media: await importMedia(env, key, args, origin) }; },
+  },
+  {
+    name: "add_reference", title: "Add to Cast & references",
+    description: "Names one of the customer's pictures as a reference: role character, place, wardrobe, prop or style. Then write @NAME in plans.",
+    inputSchema: obj({ media: str("media ref of the picture"), name: str("The reference's name, e.g. MAYA or Red jacket"), role: { type: "string", enum: ["character", "place", "wardrobe", "prop", "style"] } }, ["media", "name", "role"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (env, key, args) => { await requireRights(env, key); return addRef(env, key, args); },
+  },
+  {
+    name: "use_starter", title: "Use a starter character",
+    description: "Copies one of the ready-made starter characters or clothes (ids from list_templates' starters) into the customer's pictures; with as_reference true, also adds it to their Cast & references under its name. Free.",
+    inputSchema: obj({ starter: str("Starter id, e.g. plank or silver-puffer"), as_reference: { type: "boolean" } }, ["starter"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: async (env, key, args, origin) => args.as_reference ? addStarterRef(env, key, args.starter, origin) : starterMedia(env, key, args.starter, origin),
   },
   {
     name: "list_references", title: "Cast & references", description: "The customer's named references (people, places, wardrobe, props, looks) with their roles and media refs.",

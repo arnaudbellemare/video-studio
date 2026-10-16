@@ -1,6 +1,7 @@
 // The Worker in Miniflare (Cloudflare's local runtime) with real D1 and R2, every migration applied, and a fake
 // for each outside service the test supplies (OpenRouter, Stripe, Turnstile, the mail relay). Tests talk to it
 // only through HTTP, as the browser and the cron would.
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -22,6 +23,15 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
     // Miniflare 4's runtime (2026-07-30) refuses later dates; nothing here depends on newer behaviour.
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },
+    // The site's static files (starter cast, posters), as the ASSETS binding serves them.
+    serviceBindings: {
+      ASSETS: async (request: Request) => {
+        const file = path.join(root, "web", decodeURIComponent(new URL(request.url).pathname));
+        if (!file.startsWith(path.join(root, "web")) || !fs.existsSync(file)) return new Response("Not found", { status: 404 });
+        const bytes = fs.readFileSync(file);
+        return new Response(bytes, { headers: { "content-type": file.endsWith(".webp") ? "image/webp" : "application/octet-stream", "content-length": String(bytes.length) } });
+      },
+    },
     r2Buckets: { MEDIA: "test-media" },
     bindings: { MAIL_RELAY_URL: "https://mail.test/send", TURNSTILE_SECRET: "turnstile-test-secret", TURNSTILE_HOSTNAMES: "localhost", SIGNING_SECRET: "test-secret", OPENROUTER_API_KEY: "sk-or-test", OPENROUTER_BASE: "https://openrouter.test", SIGNUPS_OPEN: "true", CREDITS_PER_SECOND: "20", PRICE_MULTIPLIER: "1.5", CENTS_PER_CREDIT: "1", OPERATOR_KEY: "op-test", STRIPE_BASE: "https://stripe.test", STRIPE_SECRET_KEY: "sk_test_fake", STRIPE_WEBHOOK_SECRET: "whsec_test", ...bindings },
     outboundService: async (request: Request) => {

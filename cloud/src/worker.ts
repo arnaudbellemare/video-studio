@@ -24,7 +24,7 @@ import { mcpRoute } from "./mcp.ts";
 import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote, restyleQuote } from "./recast.ts";
 import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION } from "../../server/statements.ts";
 import { listModels } from "./models.ts";
-import { listStarters } from "./starters.ts";
+import { addStarterRef, listStarters, starterMedia } from "./starters.ts";
 import { isOperatorAccount, listTemplates, setOwnPreview, setPreview, tryTemplate } from "./templates.ts";
 
 async function studio(env: Env, key: Key, origin: string) {
@@ -149,6 +149,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "POST" && url.pathname === "/v1/billing/checkout") return json(201, await startCheckout(env, key, await readJson(request), origin));
   if (method === "GET" && url.pathname === "/v1/styles") return json(200, { styles: STYLES });
   if (method === "GET" && url.pathname === "/v1/media") return json(200, { media: await listMedia(env, key, origin) });
+  // A starter as the person's own picture, or straight into their references: one request each.
+  if (method === "POST" && url.pathname === "/v1/media/starter") return json(200, await starterMedia(env, key, ((await readJson(request)) as { id?: unknown }).id, origin));
+  if (method === "POST" && url.pathname === "/v1/refs/starter") return json(201, await addStarterRef(env, key, ((await readJson(request)) as { id?: unknown }).id, origin));
   if (method === "POST" && url.pathname === "/v1/media/uploads") { await requireRights(env, key); return json(201, await startUpload(env, key, await readJson(request))); }
   if (parts[1] === "media" && parts[2] === "uploads" && parts.length >= 4) {
     if (method === "PUT" && parts[4] === "parts" && parts.length === 6) return json(200, await uploadPart(env, key, parts[3], Number(parts[5]), request));

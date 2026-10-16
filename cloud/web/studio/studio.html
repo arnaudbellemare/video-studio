@@ -1824,9 +1824,9 @@ function fillModelPick(sel) {
 let starters = [];
 const starterCopies = new Map();
 function starterMedia(s) {
+  // One request: the server copies the starter into the person's pictures (or hands back their earlier copy).
   if (!starterCopies.has(s.id)) {
-    const copy = fetch(s.url).then((r) => { if (!r.ok) throw new Error('Could not load ' + s.name); return r.blob(); })
-      .then((b) => window.cloud.upload(new File([b], s.id + '.webp', { type: 'image/webp' }), () => {}));
+    const copy = api('/v1/media/starter', { method: 'POST', body: { id: s.id } }).then((r) => r.media);
     copy.catch(() => starterCopies.delete(s.id));
     starterCopies.set(s.id, copy);
   }
@@ -2030,8 +2030,8 @@ function openAvatar(opener) {
       el('button', { class: 'tile', type: 'button', 'aria-label': 'Upload a photo', onclick: () => photoFile.click() }, '+'),
       ...mine.map((m) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Use ' + m.name, onclick: () => choosePhoto(m) }, setSrc(el('img', { alt: m.name, loading: 'lazy' }), m.url))),
       ...(cast.length ? [el('span', { class: 'picker-label' }, 'Starter cast'), ...cast.map((x) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Use ' + x.name, title: x.about,
-        onclick: async () => { try { choosePhoto(await starterMedia(x)); refresh(); } catch (e) { toast(e.message, 'err'); } } }, setSrc(el('img', { alt: x.name, loading: 'lazy' }), x.url)))] : [])) : '');
-    if (have && !st.consented) {
+        onclick: async () => { st.photo = { name: x.name, url: x.url, ref: null }; st.picking = false; render(); try { choosePhoto(await starterMedia(x)); } catch (e) { st.photo = null; render(); toast(e.message, 'err'); } } }, setSrc(el('img', { alt: x.name, loading: 'lazy' }), x.url)))] : [])) : '');
+    if (have && have.ref && !st.consented) {
       const tick = el('input', { type: 'checkbox', id: 'avatar-tick' });
       tick.addEventListener('change', async () => {
         if (!tick.checked) return;
@@ -2139,10 +2139,13 @@ function openTemplate(t, opener) {
     const list = starters.filter((s) => s.role === STARTER_ROLE[input.id]);
     if (!list.length) return [];
     return [el('span', { class: 'picker-label' }, 'Starter cast'), ...list.map((s) => el('button', { class: 'tile', type: 'button', title: s.name + ' · ' + s.about, 'aria-label': 'Use ' + s.name,
-      onclick: async () => {
+      onclick: () => {
+        // Shown as chosen at once; Make it waits for the copy if it is still on its way.
+        const pending = starterMedia(s);
+        chosen[input.id] = { name: s.name, url: s.url, pending };
         st.picking = null; renderSheet();
-        try { chosen[input.id] = await starterMedia(s); refresh(); } catch (e) { toast(e.message, 'err'); }
-        renderSheet();
+        pending.then((m) => { if (chosen[input.id] && chosen[input.id].pending === pending) { chosen[input.id] = m; renderSheet(); } })
+          .catch((e) => { if (chosen[input.id] && chosen[input.id].pending === pending) delete chosen[input.id]; toast(e.message, 'err'); renderSheet(); });
       } }, setSrc(el('img', { alt: s.name, loading: 'lazy' }), s.url)))];
   }
   function renderSheet() {
@@ -2169,6 +2172,7 @@ function openTemplate(t, opener) {
     st.busy = true; renderSheet();
     const promised = st.price;
     try {
+      for (const [k, m] of Object.entries(chosen)) if (m.pending) chosen[k] = await m.pending;
       const inputs = Object.fromEntries(Object.entries(chosen).map(([k, m]) => [k, m.ref]));
       // Pressed again with the same inputs: the quote made last time, while it still waits, is the one approved.
       const model = modelForRequest();
@@ -2415,7 +2419,7 @@ function renderRefs(fresh) {
     const left = starters.filter((s) => !have.has(s.name.toLowerCase()));
     addPanel = el('div', { class: 'addmenu col' }, el('span', { class: 'muted' }, left.length ? 'Ready-made characters and clothes. Tap one to add it.' : 'You have the whole starter cast already.'),
       el('div', { class: 'refpick' }, ...left.map((s) => el('button', { class: 'tile', type: 'button', 'aria-label': 'Add ' + s.name, title: s.name + ' · ' + s.about,
-        onclick: () => refsDo(async () => { const m = await starterMedia(s); await api('/v1/refs', { method: 'POST', body: { media: m.ref, name: s.name, role: s.role } }); }, 'Added ' + s.name + '.') },
+        onclick: () => refsDo(() => api('/v1/refs/starter', { method: 'POST', body: { id: s.id } }), 'Added ' + s.name + '.') },
         setSrc(el('img', { alt: s.name, loading: 'lazy' }), s.url)))),
       el('button', { class: 'btn', type: 'button', onclick: () => { refsAdd = null; renderRefs(true); } }, 'Done'));
   }
@@ -2831,7 +2835,13 @@ function renderAll() {
   renderTopbar(true);
   renderNotices();
   renderRights();
-  renderMaking(); renderCredits(); renderVideos(); renderFailed(); renderQuotes(); renderMedia(); renderRefs();
+  // Each panel draws on its own: one that fails is logged by name and says so, and never blanks the others.
+  for (const [name, draw] of [['making', renderMaking], ['credits', renderCredits], ['videos', renderVideos], ['failed', renderFailed], ['quotes', renderQuotes], ['media', renderMedia], ['refs', renderRefs]]) {
+    try { draw(); } catch (e) {
+      console.error('panel ' + name + ' failed to draw:', e);
+      if (ui.body[name] && !ui.body[name].dataset.broken) { ui.body[name].dataset.broken = '1'; ui.body[name].replaceChildren(emptyP('This panel could not be shown. Reload the page.')); }
+    }
+  }
   syncQuotes();
   updateSend();
   if (lbCur) lbCur.sync();

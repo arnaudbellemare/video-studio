@@ -209,3 +209,46 @@ export async function listMedia(env: Env, key: Key, origin: string, limit = 48) 
   const rows = await env.DB.prepare("SELECT * FROM media WHERE key_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT ?").bind(key.id, limit).all<MediaRow>();
   return Promise.all(rows.results.map((row) => mediaView(env, origin, row)));
 }
+
+/** The largest file an AI app may send inline (base64 in the MCP request); links take the usual limits. */
+export const INLINE_MAX_BYTES = 12 * 1024 * 1024;
+
+/**
+ * A file brought in by an AI app (the MCP server): either its bytes (base64) or a public https link fetched here,
+ * at most three redirects, each https. Checked like an upload: its real type from its bytes, the per-kind size
+ * limit and the person's storage room. Needs the rights statement.
+ */
+export async function importMedia(env: Env, key: Key, input: { name?: unknown; data?: unknown; url?: unknown }, origin: string) {
+  const name = (typeof input.name === "string" && input.name.trim() ? input.name.trim() : "upload").slice(0, 120);
+  let bytes: Uint8Array;
+  if (typeof input.data === "string" && input.data) {
+    const clean = input.data.replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    if (clean.length > Math.ceil(INLINE_MAX_BYTES / 3) * 4) throw new HttpError(413, "too_large", `inline files are at most ${INLINE_MAX_BYTES / 1024 / 1024} MB; send a link instead`);
+    try { bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0)); } catch { throw new HttpError(400, "invalid_request", "data must be base64"); }
+  } else if (typeof input.url === "string" && input.url) {
+    let target = input.url;
+    let response: Response | null = null;
+    for (let hop = 0; hop < 4; hop += 1) {
+      let parsed: URL;
+      try { parsed = new URL(target); } catch { throw new HttpError(400, "invalid_request", "url must be a valid https link"); }
+      if (parsed.protocol !== "https:") throw new HttpError(400, "invalid_request", "only https links");
+      response = await fetch(parsed, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+      const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+      if (!next) break;
+      target = new URL(next, parsed).href;
+      response = null;
+    }
+    if (!response || !response.ok || !response.body) throw new HttpError(400, "fetch_failed", "that link could not be downloaded");
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > MAX_BYTES.video) throw new HttpError(413, "too_large", "that file is too large");
+    bytes = new Uint8Array(await response.arrayBuffer());
+  } else {
+    throw new HttpError(400, "invalid_request", "send the file as data (base64) or a url");
+  }
+  const type = sniff(bytes.slice(0, 64));
+  if (!type) throw new HttpError(415, "unsupported_type", "that is not a picture, song or video slopacc can use (JPG, PNG, WebP, GIF, MP3, WAV, M4A, OGG, FLAC, MP4, MOV)");
+  if (bytes.byteLength > MAX_BYTES[type.kind]) throw new HttpError(413, "too_large", `${type.kind}s are at most ${MAX_BYTES[type.kind] / 1024 / 1024} MB`);
+  const id = await storeMedia(env, key.id, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, type.ext, type.kind, name, "upload", bytes.byteLength);
+  const row = await env.DB.prepare("SELECT * FROM media WHERE id = ?").bind(id).first<MediaRow>();
+  return mediaView(env, origin, row as MediaRow);
+}
