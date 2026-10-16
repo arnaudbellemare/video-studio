@@ -125,6 +125,11 @@ test("the operator sets a template's preview from a finished reel; customers can
   const video = (await w.upload(a.key, "reel.mp4", mp4(5000, "mp42"))).body.ref as string;
   assert.equal((await w.call("POST", `/v1/reels/${reel.id}/finish`, a.key, { video })).status, 200);
   assert.equal((await w.call("PUT", "/v1/admin/templates/tiny-world/preview", a.key, { reel: reel.id })).status, 401, "operator only");
+  // The route is the operator's only under /v1/admin: any other first segment is no way around the operator check.
+  for (const path of ["/v1/x/templates/tiny-world/preview", "/v1/studio/templates/tiny-world/preview"]) {
+    for (const k of [null, a.key]) assert.notEqual((await w.call("PUT", path, k, { reel: reel.id })).status, 200, `${path} ${k ? "with" : "without"} a customer key`);
+  }
+  assert.equal(((await w.call("GET", "/v1/templates", a.key)).body.templates as Card[]).find((t) => t.id === "tiny-world")?.preview ?? null, null, "still no preview");
   assert.equal((await w.operator("PUT", "/v1/admin/templates/tiny-world/preview", { reel: reel.id })).status, 200);
   const card = ((await w.call("GET", "/v1/templates", a.key)).body.templates as Card[]).find((t) => t.id === "tiny-world") as Card;
   assert.match(card.preview ?? "", /^\/v1\/files\/med_[0-9a-f]{16}\.mp4\?exp=/);
