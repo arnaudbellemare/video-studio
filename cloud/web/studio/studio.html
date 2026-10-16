@@ -349,6 +349,10 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .sheet-pv video, .sheet-pv img, .sheet-pv .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .sheet-side { padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sheet-side h3 { margin: 0; font-size: 20px; }
+.sheet-box.single { width: min(560px, 100%); grid-template-columns: minmax(0, 1fr); }
+.connect-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.connect-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; background: var(--surface-3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.connect-label { font-size: 12px; color: var(--muted); }
 .sheet-side .meta { color: var(--muted); font-size: 13px; }
 .slots { display: flex; gap: 10px; flex-wrap: wrap; }
 .slot { width: 96px; display: grid; gap: 4px; font-size: 11px; color: var(--muted); }
@@ -757,6 +761,7 @@ function renderTopbar(signedIn) {
   const pill = el('button', { class: 'glass pill-bal', type: 'button', title: 'Credits', onclick: goCredits }, el('b', null, fmt(c.balance)), ' credits');
   const right = el('div', { class: 'right' }, pill);
   if (a && a.email) right.append(el('span', { class: 'glass email', title: a.email }, a.email));
+  right.append(el('button', { class: 'glass', type: 'button', title: 'Use slop/acc from Claude, Cursor or another AI app', onclick: (e) => openConnect(e.currentTarget) }, 'Connect AI'));
   right.append(el('button', { class: 'glass', type: 'button', onclick: () => signOut() }, 'Sign out'));
   bar.replaceChildren(brand, right);
 }
@@ -1769,6 +1774,38 @@ function renderTemplates() {
     }
     return card;
   })));
+}
+/**
+ * "Connect AI": slop/acc's MCP server (POST /mcp) for Claude Code, Cursor and other MCP apps that take a header.
+ * The key it needs is this browser's own slopacc key, shown masked and copied only on a press.
+ */
+function openConnect(opener) {
+  const key = S.key || readKey();
+  if (!key) return;
+  const url = location.origin + '/mcp';
+  const masked = key.slice(0, 6) + '…' + key.slice(-4);
+  const cmd = (k) => 'claude mcp add --transport http slopacc ' + url + ' --header "Authorization: Bearer ' + k + '"';
+  const copy = async (text, what) => {
+    try { await navigator.clipboard.writeText(text); toast(what + ' copied.', 'ok'); }
+    catch (_) { toast('Copying is blocked here; select the text instead.', 'err'); }
+  };
+  const row = (label, shown, real, what) => el('div', null, el('div', { class: 'connect-label' }, label),
+    el('div', { class: 'connect-row' }, el('code', { title: shown }, shown), el('button', { class: 'btn', type: 'button', onclick: () => copy(real, what) }, 'Copy')));
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  const side = el('div', { class: 'sheet-side' },
+    el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'),
+    el('h3', null, 'Connect an AI app'),
+    el('span', { class: 'meta' }, 'Let Claude Code, Cursor or any MCP app browse your templates and pictures, get quotes, and make videos. Quotes are free; it spends credits only on a quote you said yes to.'),
+    row('Claude Code: paste this in a terminal', cmd(masked), cmd(key), 'The command'),
+    row('Other apps: server address (Streamable HTTP)', url, url, 'The address'),
+    row('…with the header Authorization: Bearer + your key', masked, key, 'Your key'),
+    el('span', { class: 'meta' }, 'Your key is your sign-in: paste it only into apps you trust. Signing out of this browser does not switch it off. Claude.ai and ChatGPT connectors need a sign-in flow slop/acc does not have yet.'));
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Connect an AI app', onclick: (e) => { if (e.target === sheet) close(); } },
+    el('div', { class: 'sheet-box single' }, side));
+  document.addEventListener('keydown', onKey);
+  document.body.append(sheet);
+  side.querySelector('.btn:not(.sheet-close)').focus();
 }
 function openTemplate(t, opener) {
   const chosen = {};

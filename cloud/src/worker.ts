@@ -16,6 +16,7 @@ import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
 import { addRef, connectArena, deleteRef, disconnectArena, editRef, importArena, listRefs } from "./refs.ts";
 import { editLyrics, getLyrics, putPiece, startLyrics, sweepLyrics, CHUNK_SECONDS } from "./lyrics.ts";
+import { mcpRoute } from "./mcp.ts";
 import { listModels } from "./models.ts";
 import { listStarters } from "./starters.ts";
 import { isOperatorAccount, listTemplates, setOwnPreview, setPreview, tryTemplate } from "./templates.ts";
@@ -83,6 +84,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   const parts = url.pathname.split("/").filter(Boolean);
   const method = request.method;
   const ip = request.headers.get("cf-connecting-ip") ?? "local";
+  // slopacc's MCP server (POST /mcp) signs in with the same keys, inside, so it can answer in JSON-RPC.
+  if (url.pathname === "/mcp") return mcpRoute(env, request, origin);
   // Only /v1 is the API; anything else reaching the Worker is a file the site does not have.
   if (parts[0] !== "v1") return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
 
