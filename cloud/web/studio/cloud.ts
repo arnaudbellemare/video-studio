@@ -4,6 +4,7 @@
 // the browser: it analyses songs, starts approved scenes with their slice of the song, follows them, and
 // cuts the finished video on the beat with Mediabunny before saving it to the reel.
 import { api as workerApi, ApiError, type Media, type Reel, type Studio, uploadFile } from "../api.ts";
+import { LOOKS } from "../looks-core.ts";
 import { decodeSong, wavSlice } from "../audio.ts";
 import { ANALYSIS_RATE, songProfile } from "../../../pipeline/beats-core.ts";
 import type { Project } from "../project.ts";
@@ -327,6 +328,29 @@ async function upload(file: File, onProgress: (share: number) => void) {
 declare global {
   interface Window { cloud: typeof cloud }
 }
-const cloud = { call, upload, watch: (fn: () => void) => { onChange = fn; } };
+/**
+ * Looks (web/looks.ts): a finishing effect on a finished video, made in this browser at no charge. `preview` shows
+ * one frame of a playing <video>; `apply` re-makes the whole video with the look and saves it as the person's file.
+ * The code loads only when someone opens the picker.
+ */
+/** The looks code, loaded on first use; after a deploy an open page may ask for a file that no longer exists. */
+const looksModule = () => import("../looks.ts").catch(() => { throw new ApiError(0, "updated", "slop/acc was just updated. Reload the page to use Looks."); });
+
+const looks = {
+  list: LOOKS,
+  async preview(look: string, video: HTMLVideoElement): Promise<OffscreenCanvas> {
+    const { previewLook } = await looksModule();
+    return previewLook(look as Parameters<typeof previewLook>[0], video);
+  },
+  async apply(url: string, look: string, title: string, onProgress: (share: number, stage: string) => void): Promise<Media> {
+    const { renderLook } = await looksModule();
+    const blob = await renderLook(url, look as Parameters<typeof renderLook>[1], (share) => onProgress(share * 0.85, "Applying the look"));
+    const item = await uploadFile(blob, `${title.replace(/[^\w .-]+/g, "").trim().slice(0, 60) || "video"} (${look}).mp4`, (share) => onProgress(0.85 + share * 0.15, "Saving the video"));
+    media.set(item.ref, item);
+    return item;
+  },
+};
+
+const cloud = { call, upload, looks, watch: (fn: () => void) => { onChange = fn; } };
 window.cloud = cloud;
 window.dispatchEvent(new Event("cloud-ready"));

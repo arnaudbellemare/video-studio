@@ -372,6 +372,14 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .connect-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .connect-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; background: var(--surface-3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .connect-label { font-size: 12px; color: var(--muted); }
+.sheet-pv canvas.looks-pv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.looks-list { display: grid; gap: 6px; }
+.looks-opt { display: grid; gap: 2px; text-align: left; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); }
+.looks-opt strong { font-family: 'Geist Pixel', ui-monospace, monospace; font-weight: 400; font-size: 15px; }
+.looks-opt span { font-size: 12px; color: var(--muted); }
+.looks-opt[aria-checked="true"] { border-color: var(--blue); background: rgba(76, 141, 255, .1); }
+.looks-opt:disabled { opacity: .6; }
+.looks-result { display: grid; gap: 8px; justify-items: start; }
 .sheet-box.wide { width: min(980px, 100%); grid-template-columns: minmax(0, 1fr); }
 .adm-back { align-self: flex-start; }
 .adm-totals { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2779,6 +2787,67 @@ async function editInTakeframe(job, button) {
   }
 }
 
+/**
+ * Looks: a free finishing effect on a finished video (window.cloud.looks, web/looks.ts). The preview is the frame
+ * the video is on; "Make it" re-makes the whole video in this browser with the look and the original sound, and
+ * saves it as a new file in Your media (the original stays as it is).
+ */
+function openLooks(job, video, opener) {
+  const list = window.cloud.looks.list;
+  const st = { look: list[0].id, busy: false, made: null, token: 0 };
+  const pv = el('canvas', { class: 'looks-pv', 'aria-label': 'Preview of the look on this frame' });
+  const status = el('span', { class: 'meta', role: 'status' });
+  const go = el('button', { class: 'btn primary', type: 'button' }, 'Make it');
+  const result = el('div', { class: 'looks-result' });
+  const choices = el('div', { class: 'looks-list', role: 'radiogroup', 'aria-label': 'Looks' });
+  const onKey = (e) => { if (e.key === 'Escape' && !st.busy) close(); };
+  const close = () => { if (st.busy) return; sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  async function preview() {
+    const token = ++st.token;
+    try {
+      if (video.readyState < 2) await new Promise((r) => video.addEventListener('loadeddata', r, { once: true }));
+      const frame = await window.cloud.looks.preview(st.look, video);
+      if (token !== st.token) return;
+      pv.width = frame.width; pv.height = frame.height;
+      pv.getContext('2d').drawImage(frame, 0, 0);
+    } catch (e) { status.textContent = 'The preview could not be drawn: ' + (e.message || e); }
+  }
+  function draw() {
+    choices.replaceChildren(...list.map((l) => el('button', { class: 'looks-opt', type: 'button', role: 'radio', 'aria-checked': String(l.id === st.look), disabled: st.busy, onclick: () => { st.look = l.id; st.made = null; draw(); preview(); } },
+      el('strong', null, l.name), el('span', null, l.note))));
+    go.disabled = st.busy;
+    go.textContent = st.busy ? 'Working…' : 'Make it';
+    result.replaceChildren(...(st.made ? [
+      el('span', { class: 'meta' }, 'Saved to Your media as a new video. The original is unchanged.'),
+      el('a', { class: 'btn', href: safeUrl(st.made.url), download: (job.title || 'video') + ' (' + st.look + ').mp4', target: '_blank', rel: 'noopener' }, icon('dl', 13), 'Download it'),
+    ] : []));
+  }
+  go.addEventListener('click', async () => {
+    if (st.busy) return;
+    st.busy = true; st.made = null; draw();
+    try {
+      st.made = await window.cloud.looks.apply(job.video, st.look, job.title || 'video', (share, stage) => { status.textContent = stage + ' · ' + Math.round(share * 100) + '%'; });
+      status.textContent = 'Done.';
+      toast('Your video with the ' + list.find((l) => l.id === st.look).name + ' look is in Your media.', 'ok');
+      refresh();
+    } catch (e) { status.textContent = ''; toast(e.message || 'The look could not be applied.', 'err'); }
+    finally { st.busy = false; draw(); }
+  });
+  const side = el('div', { class: 'sheet-side' },
+    el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'),
+    el('h3', null, 'Looks'),
+    el('span', { class: 'meta' }, 'A finishing effect on the whole video, made in your browser. Free, and the sound is kept. Pause on a frame to preview it.'),
+    choices, go, status, result);
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Looks', onclick: (e) => { if (e.target === sheet) close(); } },
+    el('div', { class: 'sheet-box' }, el('div', { class: 'sheet-pv' }, pv), side));
+  video.pause();
+  document.addEventListener('keydown', onKey);
+  document.body.append(sheet);
+  draw();
+  preview();
+  choices.querySelector('.looks-opt').focus();
+}
+
 /* ----------------------------------------------------------------- lightbox */
 const FOCUSABLE = 'a[href], button, input, textarea, select, video[controls], [tabindex="0"]';
 const focusables = (root) => Array.from(root.querySelectorAll(FOCUSABLE)).filter((n) => !n.disabled && (n.tabIndex >= 0 || n.matches('video[controls]')) && n.getClientRects().length > 0);
@@ -2805,10 +2874,11 @@ function openLightbox(job0, opener) {
       catch (err) { b.disabled = false; toast(err.message, 'err'); }
     } }, 'Use as template preview')
     : null;
+  const looksBtn = window.cloud && window.cloud.looks ? el('button', { class: 'btn', type: 'button', title: 'Free finishing effects: pixel sort, CRT, RGB split, deep-fried', onclick: (e) => openLooks(cur, video, e.currentTarget) }, 'Looks') : null;
   const ed = hasTakes(job) ? sceneEditor(job, () => { closeLb(); S.wantRights = true; renderAll(); }) : null;
   const box = el('div', { class: 'lb-box' + (ed ? ' ed' : '') },
     el('div', { class: 'lb-stage' }, video, flashEl),
-    el('div', { class: 'lb-foot' }, el('strong', null, job.title || 'Untitled video'), ...(edit ? [edit] : []), ...(asPreview ? [asPreview] : []), dl, close),
+    el('div', { class: 'lb-foot' }, el('strong', null, job.title || 'Untitled video'), ...(edit ? [edit] : []), ...(asPreview ? [asPreview] : []), ...(looksBtn ? [looksBtn] : []), dl, close),
     ...(ed ? [ed.root] : []));
   const lb = el('div', { class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': job.title || 'Video' }, box);
 
