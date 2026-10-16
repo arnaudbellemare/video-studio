@@ -159,6 +159,8 @@ export async function listTemplates(env: Env) {
       seconds: t.scenes.reduce((a, s) => a + s.seconds, 0),
       credits: await estimate(env, t),
       preview: preview ? await fileLink(env, "", preview) : null,
+      // A still made for the card (cloud/web/templates), shown until and behind the preview video.
+      poster: `/templates/${t.id}.webp`,
     };
   }));
 }

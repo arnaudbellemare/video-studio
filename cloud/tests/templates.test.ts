@@ -2,6 +2,7 @@
 // costs; trying one turns the person's own pictures (and song) into a normal quote, nothing spent; the operator sets
 // each template's preview from a finished reel.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { mp4, png, startWorker, wav } from "./harness.ts";
 
@@ -32,7 +33,7 @@ async function person() {
   return { key, face, thing };
 }
 type Scene = { prompt: string; with?: string[]; seconds: number; cut?: number; lipSync?: boolean; singer?: string; image?: string };
-type Card = { id: string; name: string; group: string; inputs: { id: string; required: boolean; label: string }[]; credits: number; preview: string | null; style: string | null };
+type Card = { id: string; name: string; group: string; inputs: { id: string; required: boolean; label: string }[]; credits: number; preview: string | null; poster: string; style: string | null };
 
 test("the catalogue lists slop and marketing templates with what they need and about what they cost", async () => {
   const a = await person();
@@ -44,6 +45,10 @@ test("the catalogue lists slop and marketing templates with what they need and a
   assert.equal(rave.style, "Neon night");
   assert.equal(rave.credits, 300, "three 5 s scenes at 20 credits a second");
   assert.ok(templates.every((t) => t.preview === null), "no previews until the operator sets them");
+  for (const t of templates) {
+    assert.equal(t.poster, `/templates/${t.id}.webp`, `${t.id} has a poster`);
+    assert.ok(existsSync(new URL(`../web${t.poster}`, import.meta.url)), `${t.poster} is in the repo`);
+  }
   assert.equal((await w.call("GET", "/v1/templates", null)).status, 401);
 });
 
