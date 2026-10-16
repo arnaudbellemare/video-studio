@@ -1,6 +1,7 @@
 // Accounts, API keys (stored hashed), sign-in by emailed code, and the rights statement, on D1.
 import { RIGHTS_TEXT, RIGHTS_VERSION } from "../../server/statements.ts";
 import { type Env, HttpError, newId, now, sha256Hex } from "./env.ts";
+import { grant } from "./credits.ts";
 import { sendMail } from "./mail.ts";
 import { checkTurnstile } from "./turnstile.ts";
 
@@ -90,6 +91,9 @@ export async function issueKey(env: Env, address: unknown): Promise<{ apiKey: st
     env.DB.prepare("INSERT INTO api_keys (id, account_id, hash, created_at) VALUES (?, (SELECT id FROM accounts WHERE email = ?), ?, ?)").bind(keyId, email, await sha256Hex(apiKey), at),
   ]);
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
+  // A new account's one-time credits to try the studio (SIGNUP_CREDITS, 0 by default); the ref makes it once only.
+  const welcome = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
+  if (!existing && account && welcome > 0 && welcome <= 1000) await grant(env, account.id, welcome, `signup:${account.id}`);
   return { apiKey, account: { id: account?.id as string, email }, created: !existing };
 }
 

@@ -16,11 +16,20 @@ export const PACKS = [
 
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
-export const packCredits = (env: Env, cents: number) => Math.floor(cents / Number(env.CENTS_PER_CREDIT));
+/** A pack's bonus in percent, from PACK_BONUSES ("creator:5,studio:10"); 0 when not set. */
+export function packBonus(env: Env, id: string): number {
+  for (const part of (env.PACK_BONUSES ?? "").split(",")) {
+    const [name, value] = part.split(":").map((x) => x.trim());
+    const n = Number(value);
+    if (name === id && Number.isFinite(n) && n > 0 && n <= 100) return n;
+  }
+  return 0;
+}
+export const packCredits = (env: Env, cents: number, id = "") => Math.floor((cents / Number(env.CENTS_PER_CREDIT)) * (1 + packBonus(env, id) / 100));
 export const billingReady = (env: Env) => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 
 export function packList(env: Env) {
-  return PACKS.map((pack) => ({ id: pack.id, name: pack.name, priceCents: pack.cents, currency: "usd", credits: packCredits(env, pack.cents) }));
+  return PACKS.map((pack) => ({ id: pack.id, name: pack.name, priceCents: pack.cents, currency: "usd", credits: packCredits(env, pack.cents, pack.id), bonusPercent: packBonus(env, pack.id) }));
 }
 
 async function stripe(env: Env, method: "GET" | "POST", path: string, form?: Record<string, string>, idempotencyKey?: string): Promise<Record<string, any>> {
@@ -48,7 +57,7 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
   if (!key.accountId) throw new HttpError(403, "no_account", "this key has no credit account");
   const pack = PACKS.find((p) => p.id === (input as { pack?: unknown })?.pack);
   if (!pack) throw new HttpError(400, "invalid_pack", `choose one of: ${PACKS.map((p) => p.id).join(", ")}`);
-  const credits = packCredits(env, pack.cents);
+  const credits = packCredits(env, pack.cents, pack.id);
   const session = await stripe(env, "POST", "/v1/checkout/sessions", {
     mode: "payment",
     success_url: `${origin}/?credits=success`,

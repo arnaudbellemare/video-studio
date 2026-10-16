@@ -43,6 +43,17 @@ export type Env = {
   DIRECTOR_MODEL?: string;
   /** The chat model that reads avatar scripts aloud (default openai/gpt-audio-mini). */
   SPEECH_MODEL?: string;
+  /** "adaptive" prices each model at its cost × PRICE_MARKUP (pricing.ts); anything else keeps the flat rate. */
+  PRICE_MODE?: string;
+  PRICE_MARKUP?: string;
+  MIN_CREDITS_PER_SECOND?: string;
+  /** Value-based rates in adaptive mode: video edits (recast, restyle) and talking avatars, credits a second. */
+  EDIT_CREDITS_PER_SECOND?: string;
+  AVATAR_CREDITS_PER_SECOND?: string;
+  /** Bonus credits per pack, as percents: "creator:5,studio:10,label:20" (none by default). */
+  PACK_BONUSES?: string;
+  /** Credits a new account gets once, to try the studio (0 by default). */
+  SIGNUP_CREDITS?: string;
   /** Director messages a key may send an hour (default 60). */
   DIRECTOR_PER_HOUR?: string;
   /** The most one director message can cost, in credits; it is held before the model is called (default 25). */
