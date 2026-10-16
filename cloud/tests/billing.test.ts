@@ -112,3 +112,34 @@ test("buying is closed until Stripe is set up", async () => {
     await closed.mf.dispose();
   }
 });
+
+test("a refund or dispute Stripe delivers before the payout is kept and applied when the payout lands", async () => {
+  const refunded = await checkout();
+  assert.equal((await deliver("charge.refunded", { payment_intent: "pi_early_refund", amount: 1000, amount_refunded: 1000 })).status, 200);
+  await deliver("checkout.session.completed", { id: refunded.session, payment_status: "paid", payment_intent: "pi_early_refund" });
+  assert.equal(await balance(refunded.key), 0, "paid out and taken straight back");
+  await deliver("checkout.session.completed", { id: refunded.session, payment_status: "paid", payment_intent: "pi_early_refund" });
+  assert.equal(await balance(refunded.key), 0, "a repeated payout changes nothing");
+
+  const half = await checkout();
+  await deliver("charge.refunded", { payment_intent: "pi_early_half", amount: 1000, amount_refunded: 500 });
+  await deliver("checkout.session.completed", { id: half.session, payment_status: "paid", payment_intent: "pi_early_half" });
+  assert.equal(await balance(half.key), 500, "a partial refund takes back its share only");
+
+  const disputed = await checkout();
+  await deliver("charge.dispute.created", { payment_intent: "pi_early_dispute" });
+  await deliver("checkout.session.completed", { id: disputed.session, payment_status: "paid", payment_intent: "pi_early_dispute" });
+  assert.equal(await balance(disputed.key), 0);
+});
+
+test("a paid checkout whose purchase row was never saved is credited from its own metadata, at the pack's price only", async () => {
+  const key = await w.signIn(`buyer${++buyers}@example.com`);
+  const account = (await w.call("GET", "/v1/studio", key)).body.account.id as string;
+  const lost = { id: "cs_lost_row", payment_status: "paid", payment_intent: "pi_lost_row", amount_total: 1000, currency: "usd", metadata: { pack: "starter", account } };
+  assert.equal((await deliver("checkout.session.completed", lost)).status, 200);
+  await deliver("checkout.session.completed", lost);
+  assert.equal(await balance(key), 1000, "credited once");
+  await deliver("checkout.session.completed", { ...lost, id: "cs_lost_cheap", payment_intent: "pi_lost_cheap", amount_total: 100 });
+  await deliver("checkout.session.completed", { ...lost, id: "cs_lost_other", payment_intent: "pi_lost_other", metadata: { pack: "starter", account: "acct_nobody" } });
+  assert.equal(await balance(key), 1000, "a price that is not the pack's, or an unknown account, credits nothing");
+});

@@ -133,9 +133,28 @@ export async function verifyStripeSignature(secret: string, header: string, body
   });
 }
 
+/**
+ * The purchase row for a paid session whose row was never written (the Worker stopped between opening Checkout
+ * and saving it): rebuilt from the session's own metadata, only when the amount paid is exactly that pack's price.
+ */
+async function recoverPurchase(env: Env, session: Record<string, any>): Promise<void> {
+  if (await env.DB.prepare("SELECT 1 FROM purchases WHERE session_id = ?").bind(session.id).first()) return;
+  const pack = PACKS.find((p) => p.id === session.metadata?.pack);
+  const accountId = typeof session.metadata?.account === "string" ? session.metadata.account : null;
+  if (!pack || !accountId) return; // Not one of this studio's checkouts.
+  if (session.amount_total !== pack.cents || session.currency !== "usd" || !(await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?").bind(accountId).first())) {
+    console.error(JSON.stringify({ message: "paid checkout does not match its pack; not credited", session: session.id, pack: pack.id, amount: session.amount_total, currency: session.currency }));
+    return;
+  }
+  console.error(JSON.stringify({ message: "paid checkout had no purchase row; rebuilt from its metadata", session: session.id }));
+  await env.DB.prepare("INSERT OR IGNORE INTO purchases (session_id, account_id, pack, credits, cents, currency, status, created_at) VALUES (?, ?, ?, ?, ?, 'usd', 'pending', ?)")
+    .bind(session.id, accountId, pack.id, packCredits(env, pack.cents, pack.id), pack.cents, now()).run();
+}
+
 /** Pays out a paid checkout once: the purchase turns paid and its credits land in one transaction. */
 async function payOut(env: Env, session: Record<string, any>): Promise<void> {
   if (session.payment_status !== "paid") return;
+  await recoverPurchase(env, session);
   await env.DB.batch([
     env.DB.prepare("UPDATE purchases SET status = 'paid', payment_intent = ?, paid_at = ? WHERE session_id = ? AND status = 'pending'").bind(typeof session.payment_intent === "string" ? session.payment_intent : null, now(), session.id),
     env.DB.prepare(
@@ -143,15 +162,26 @@ async function payOut(env: Env, session: Record<string, any>): Promise<void> {
        SELECT account_id, credits, 'purchase', 'stripe:' || session_id, ? FROM purchases WHERE session_id = ? AND status = 'paid'`,
     ).bind(now(), session.id),
   ]);
+  // A refund or dispute that arrived first is applied now (clawBack is idempotent, so a replay changes nothing).
+  if (typeof session.payment_intent === "string") {
+    const waiting = (await env.DB.prepare("SELECT why, share FROM pending_clawbacks WHERE payment_intent = ?").bind(session.payment_intent).all<{ why: "refund" | "dispute"; share: number }>()).results;
+    for (const early of waiting) await clawBack(env, session.payment_intent, early.share, early.why);
+  }
 }
 
 /**
  * Takes back the credits a refund or dispute covers: `refundedShare` (0 to 1) of the pack, minus what was
  * already taken back. The clawback is one event per new total, so a replayed event changes nothing.
  */
-async function clawBack(env: Env, paymentIntent: string, refundedShare: number, why: string): Promise<void> {
+async function clawBack(env: Env, paymentIntent: string, refundedShare: number, why: "refund" | "dispute"): Promise<void> {
   const purchase = await env.DB.prepare("SELECT session_id, account_id, credits FROM purchases WHERE payment_intent = ? AND status = 'paid'").bind(paymentIntent).first<{ session_id: string; account_id: string; credits: number }>();
-  if (!purchase) return;
+  if (!purchase) {
+    // Its payout has not arrived yet (or it is not ours): kept, at the largest share seen, for payOut to apply.
+    const share = Math.min(1, Math.max(0, refundedShare));
+    await env.DB.prepare("INSERT INTO pending_clawbacks (payment_intent, why, share, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (payment_intent, why) DO UPDATE SET share = MAX(share, excluded.share)")
+      .bind(paymentIntent, why, share, now()).run();
+    return;
+  }
   const target = Math.min(purchase.credits, Math.ceil(purchase.credits * Math.min(1, Math.max(0, refundedShare))));
   // What was already taken back is read from the ledger in the same statement, so events applied in any
   // order (or at once) never take back more than the largest share refunded.
