@@ -16,7 +16,7 @@ const expected = {
 };
 
 test("a JSON answer, an error and a redirect all carry the security headers", async () => {
-  for (const [path, status] of [["/v1/public", 200], ["/v1/studio", 401], ["/v1/auth/google/start", 302]] as const) {
+  for (const [path, status] of [["/v1/public", 200], ["/v1/studio", 401], ["/v1/auth/google/start?n=page-token-0123456789abcdef", 302]] as const) {
     const r = await w.mf.dispatchFetch(`http://localhost${path}`, { redirect: "manual" });
     assert.equal(r.status, status, path);
     for (const [name, value] of Object.entries(expected)) assert.equal(r.headers.get(name), value, `${path} ${name}`);
