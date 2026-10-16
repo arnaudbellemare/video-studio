@@ -36,7 +36,16 @@ test("every template has its own page, and the sitemap and llms.txt list exactly
   for (const t of TEMPLATES) assert.match(read(`templates/${t.id}/index.html`), /<h1>[^<]+<\/h1>/, t.id);
   assert.match(read("templates/index.html"), new RegExp(`${TEMPLATES.length} AI video templates`));
   const urls = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.equal(urls.length, TEMPLATES.length + 6);
+  const guides = readdirSync(join(out, "guides"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  assert.ok(guides.length >= 8, "the how-to guides are built");
+  assert.equal(urls.length, TEMPLATES.length + guides.length + 7);
+  assert.ok(guides.every((g) => urls.includes(`https://slopacc.com/guides/${g}/`)));
+  for (const g of guides) {
+    const html = read(`guides/${g}/index.html`);
+    assert.equal(JSON.parse([...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)][1]?.[1] ?? "null")["@type"], "HowTo", g);
+    assert.match(html, /href="\/\?template=[a-z0-9-]+"/, `${g} links into the studio`);
+  }
+  assert.match(read("robots.txt"), /^Content-Signal: search=yes, ai-input=yes, ai-train=yes$/m);
   assert.ok(TEMPLATES.every((t) => urls.includes(`https://slopacc.com/templates/${t.id}/`)));
   assert.match(read("robots.txt"), /^Sitemap: https:\/\/slopacc.com\/sitemap.xml$/m);
   assert.match(read("robots.txt"), /^Disallow: \/v1\/$/m);

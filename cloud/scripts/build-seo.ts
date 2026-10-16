@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { PACKS, packCredits } from "../src/billing.ts";
 import type { Env } from "../src/env.ts";
 import { TEMPLATES, type Template } from "../src/templates.ts";
+import { GUIDES } from "./guides.ts";
 
 const SITE = "https://slopacc.com";
 const OUT = process.argv[2] ?? ".build/public";
@@ -107,14 +108,14 @@ function studioPage(): void {
 </ol>
 <h3>Templates</h3>
 <ul class="about-tpl">${featured.map((t) => `<li><a href="/templates/${t.id}/">${esc(t.name)}</a>: ${esc(t.tagline)}</li>`).join("")}</ul>
-<p><a href="/templates/">All ${TEMPLATES.length} templates →</a></p>
+<p><a href="/templates/">All ${TEMPLATES.length} templates →</a> · <a href="/guides/">How-to guides</a></p>
 <h3>Pricing</h3>
 <p>Credits, 1 credit = 1 cent: ${packs.map((p) => `<strong>$${p.dollars}</strong> for ${fmt(p.credits)}`).join(" · ")}.${welcome ? ` ${welcome} free credits when you sign up.` : ""} No subscription.</p>
 <h3>Questions</h3>
 <dl>${FAQ.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join("")}</dl>
 </section>
 `;
-  html = html.replace('<footer class="legal">', `${about}<footer class="legal"><a href="/templates/">Templates</a>`);
+  html = html.replace('<footer class="legal">', `${about}<footer class="legal"><a href="/templates/">Templates</a><a href="/guides/">Guides</a>`);
   writeFileSync(path, html);
 }
 
@@ -145,7 +146,7 @@ ${extra}
 <main>
 <a class="home" href="/">← slop/acc</a>
 `;
-const pageFoot = `<footer><a href="/">Studio</a><a href="/templates/">Templates</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/contact">Contact</a></footer>
+const pageFoot = `<footer><a href="/">Studio</a><a href="/templates/">Templates</a><a href="/guides/">Guides</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/contact">Contact</a></footer>
 </main>
 </body>
 </html>
@@ -185,6 +186,7 @@ ${groups.map(([g, title]) => `<h2>${title}</h2><ul class="tpl-cards">${TEMPLATES
 <ol>${t.scenes.map((s) => `<li>${esc(sentence(s.prompt))} <span class="muted">(${s.seconds} s)</span></li>`).join("")}</ol>
 </div>
 </div>
+${GUIDES.some((g) => g.template === t.id) ? `<p>Step by step: <a href="/guides/${(GUIDES.find((g) => g.template === t.id) as { slug: string }).slug}/">${esc((GUIDES.find((g) => g.template === t.id) as { title: string }).title)}</a></p>` : ""}
 ${others.length ? `<h2>More like this</h2><ul class="tpl-cards small">${others.map(card).join("")}</ul>` : ""}
 ` + pageFoot;
     mkdirSync(join(OUT, "templates", t.id), { recursive: true });
@@ -192,15 +194,67 @@ ${others.length ? `<h2>More like this</h2><ul class="tpl-cards small">${others.m
   }
 }
 
+/** The how-to guides: an index and one page each, built on their template (scripts/guides.ts). */
+function guidePages(): void {
+  const byId = new Map(TEMPLATES.map((t) => [t.id, t]));
+  for (const g of GUIDES) if (!byId.has(g.template)) throw new Error(`build-seo: guide ${g.slug} names no template ${g.template}`);
+  const cost = (t: Template) => `about $${((seconds(t) * 10) / 100).toFixed(2)} to $${((seconds(t) * 45) / 100).toFixed(2)}`;
+  mkdirSync(join(OUT, "guides"), { recursive: true });
+  writeFileSync(join(OUT, "guides", "index.html"), pageHead("How to make AI meme and UGC videos · slop/acc", `Step-by-step guides to making AI videos: ${GUIDES.map((g) => g.title.replace(/^How to make an? /, "")).join(", ")}.`, `${SITE}/guides/`, null,
+    crumbs([["slop/acc", `${SITE}/`], ["Guides", `${SITE}/guides/`]])) +
+    `<h1>How to make AI videos</h1>
+<p class="sub">Step-by-step guides for the formats people ask about most, each with its ready-made template.</p>
+<ul class="tpl-cards">${GUIDES.map((g) => { const t = byId.get(g.template) as Template; return `<li><a href="/guides/${g.slug}/"><img src="/templates/${t.id}.webp" alt="${esc(t.name)}" width="576" height="1008" loading="lazy" decoding="async"><strong>${esc(g.title)}</strong><span>${esc(t.tagline)}</span></a></li>`; }).join("")}</ul>
+` + pageFoot);
+  for (const g of GUIDES) {
+    const t = byId.get(g.template) as Template;
+    const url = `${SITE}/guides/${g.slug}/`;
+    const steps = [
+      ["Open the template", `Go to the <a href="/templates/${t.id}/">${esc(t.name)}</a> template and press Try it (sign in with Google or an emailed code; new accounts get ${welcome} free credits).`],
+      ["Add your picture", esc(g.photo)],
+      ...(t.inputs.some((i) => i.id === "song") ? [["Add a song", t.inputs.find((i) => i.id === "song")?.required ? "Upload the track: the scenes are cut to its beat." : "Optional: upload a track and the scenes are cut to its beat."]] : []),
+      ["Check the price and approve", `You see the exact price in credits before anything is charged; a ${seconds(t)}-second video like this one usually costs ${cost(t)}, depending on the model. A scene that fails is refunded.`],
+      ["Download and post", `Each of the ${t.scenes.length} scenes is made by an AI video model and cut into one ${shape(t)} video in your browser, ready for TikTok, Reels or Shorts.`],
+    ];
+    const ld = jsonLd({ "@context": "https://schema.org", "@type": "HowTo", name: g.title, description: g.intro, totalTime: "PT10M",
+      estimatedCost: { "@type": "MonetaryAmount", currency: "USD", minValue: (seconds(t) * 10) / 100, maxValue: (seconds(t) * 45) / 100 },
+      step: steps.map(([name, text], i) => ({ "@type": "HowToStep", position: i + 1, name, text: text.replace(/<[^>]+>/g, "") })), image: `${SITE}/templates/${t.id}.webp` });
+    const page = pageHead(`${g.title} · slop/acc`, `${g.title}: ${g.intro.split(". ")[0]}. Step by step, with tips and ideas.`, url, `${SITE}/templates/${t.id}.webp`,
+      crumbs([["slop/acc", `${SITE}/`], ["Guides", `${SITE}/guides/`], [g.title, url]]) + ld) +
+      `<h1>${esc(g.title)}</h1>
+<p class="sub">${esc(g.intro)}</p>
+<div class="tpl-page">
+<img class="poster" src="/templates/${t.id}.webp" alt="${esc(`${t.name}: ${t.tagline}`)}" width="576" height="1008">
+<div>
+<p><a class="cta" href="/?template=${t.id}">Make one now</a></p>
+<h2>Step by step</h2>
+<ol>${steps.map(([name, text]) => `<li><strong>${name}.</strong> ${text}</li>`).join("")}</ol>
+<h2>What makes it work</h2>
+<ul>${g.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+<h2>Ideas to start from</h2>
+<ul>${g.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+</div>
+</div>
+<h2>More guides</h2>
+<ul>${GUIDES.filter((o) => o.slug !== g.slug).map((o) => `<li><a href="/guides/${o.slug}/">${esc(o.title)}</a></li>`).join("")}</ul>
+` + pageFoot;
+    mkdirSync(join(OUT, "guides", g.slug), { recursive: true });
+    writeFileSync(join(OUT, "guides", g.slug, "index.html"), page);
+  }
+}
+
 /** sitemap.xml, robots.txt and llms.txt. */
 function crawlFiles(): void {
-  const urls = [`${SITE}/`, `${SITE}/templates/`, ...TEMPLATES.map((t) => `${SITE}/templates/${t.id}/`), ...["terms", "privacy", "refunds", "contact"].map((p) => `${SITE}/${p}`)];
+  const urls = [`${SITE}/`, `${SITE}/templates/`, ...TEMPLATES.map((t) => `${SITE}/templates/${t.id}/`), `${SITE}/guides/`, ...GUIDES.map((g) => `${SITE}/guides/${g.slug}/`), ...["terms", "privacy", "refunds", "contact"].map((p) => `${SITE}/${p}`)];
   writeFileSync(join(OUT, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url><loc>${u}</loc><lastmod>${TODAY}</lastmod></url>`).join("\n")}
 </urlset>
 `);
+  // Content signals (contentsignals.org): search, AI answers that cite the site, and training all allowed (owner's
+// choice, 2026-10-16).
   writeFileSync(join(OUT, "robots.txt"), `User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 Disallow: /v1/
 Disallow: /mcp
@@ -232,6 +286,8 @@ slop/acc (${SITE}) makes short AI videos in the browser: meme and "slop" formats
 
 - [Studio](${SITE}/): sign in with Google or an emailed code
 - [Templates](${SITE}/templates/): every template with its scenes
+- [Guides](${SITE}/guides/): how to make each popular format, step by step
+${GUIDES.map((g) => `- [${g.title}](${SITE}/guides/${g.slug}/)`).join("\n")}
 ${TEMPLATES.map((t) => `- [${t.name}](${SITE}/templates/${t.id}/): ${t.tagline}`).join("\n")}
 - [Terms](${SITE}/terms), [Privacy](${SITE}/privacy), [Refunds](${SITE}/refunds), [Contact](${SITE}/contact)
 `);
@@ -239,5 +295,6 @@ ${TEMPLATES.map((t) => `- [${t.name}](${SITE}/templates/${t.id}/): ${t.tagline}`
 
 studioPage();
 templatePages();
+guidePages();
 crawlFiles();
-console.log(`build-seo: ${TEMPLATES.length} template pages, sitemap of ${TEMPLATES.length + 6} URLs`);
+console.log(`build-seo: ${TEMPLATES.length} template pages, ${GUIDES.length} guides, sitemap of ${TEMPLATES.length + GUIDES.length + 7} URLs`);
