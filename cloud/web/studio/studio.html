@@ -377,7 +377,10 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .refbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .refbar input { flex: 1 1 180px; width: auto; }
 .refbar select { width: auto; }
-.refpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; margin-top: 8px; }
+/* Fixed-size tiles in a wrapping row: in a grid of 1fr columns, Chrome sized the row from the panel's whole width
+   (aspect-ratio tiles), leaving a row hundreds of pixels tall under the pictures. */
+.refpick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.refpick .tile { width: 64px; height: 64px; flex: none; }
 .wordsbox { max-height: 60vh; overflow: auto; display: grid; gap: 6px; padding: 12px; }
 .wordsbox textarea { font: inherit; font-size: 13px; width: 100%; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
 .wordsbox .t { font-size: 11px; color: var(--muted); }
