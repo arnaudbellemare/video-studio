@@ -7,7 +7,7 @@
 <title>slop/acc</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f3f86'/%3E%3Cpath d='M6 4l6 4-6 4z' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Pixel&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600&family=Geist+Pixel&family=Inter:wght@400;500;600&display=swap">
 <style>
 :root {
   color-scheme: dark;
@@ -54,7 +54,13 @@ body.video-bg { background: transparent; }
 body.video-bg .hero { background: transparent; }
 body.video-bg .hero canvas, body.video-bg .hero::after { display: none; }
 .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(to bottom, rgba(22, 23, 26, 0), var(--bg)); pointer-events: none; }
-.hero h1 { position: absolute; left: 16px; right: 16px; bottom: 26px; z-index: 2; margin: 0; text-align: center; font-size: clamp(28px, 5.2vw, 46px); line-height: 1.1; font-weight: 600; letter-spacing: -.02em; color: #fff; text-shadow: 0 2px 14px rgba(0, 0, 24, .85), 0 0 3px rgba(0, 0, 24, .9); }
+/* The headline block: a small pixel label, the title in Geist set tight, one line of what it does. */
+.hero-copy { position: absolute; left: 16px; right: 16px; bottom: 40px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.hero h1 { margin: 0; font-family: 'Geist', var(--font); font-weight: 600; font-size: clamp(36px, 6.2vw, 72px); line-height: 1; letter-spacing: -.04em; color: #fff; text-shadow: 0 2px 30px rgba(2, 4, 16, .6); text-wrap: balance; }
+.hero-eyebrow { margin: 0; font-family: 'Geist Pixel', ui-monospace, monospace; font-size: 12px; letter-spacing: .08em; color: #d5e2ff; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; background: rgba(5, 9, 26, .55); }
+.hero-sub { margin: 0; max-width: 540px; font-size: clamp(14px, 1.5vw, 17px); line-height: 1.5; color: rgba(232, 236, 245, .86); text-shadow: 0 1px 14px rgba(2, 4, 16, .7); text-wrap: balance; }
+body.signed-in .hero-eyebrow, body.signed-in .hero-sub { display: none; }
+body:not(.signed-in) .hero { height: clamp(380px, 54vh, 540px); }
 .topbar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; }
 .topbar .right { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .glass { display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 18, 24, .62); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 10px; color: var(--text); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 12px; white-space: nowrap; }
@@ -333,7 +339,8 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 560px) {
   .email { display: none; }
   .hero { height: 280px; }
-  .hero h1 { bottom: 20px; }
+  body:not(.signed-in) .hero { height: 360px; }
+  .hero-copy { bottom: 26px; gap: 10px; }
   .bubble { max-width: 96%; }
   .big { font-size: 24px; }
 }
@@ -523,7 +530,11 @@ body:not(.signed-in) #view { min-height: 440px; }
 <div class="hero" id="hero">
   <canvas id="sky" aria-hidden="true"></canvas>
   <header class="topbar" id="topbar"></header>
-  <h1 id="heroTitle">What should we make?</h1>
+  <div class="hero-copy">
+    <p class="hero-eyebrow">ai video studio · memes, ugc, ads</p>
+    <h1 id="heroTitle">What should we make?</h1>
+    <p class="hero-sub">Pick a template, add your character or product, see the exact price before you pay. Every scene made by Hailuo, Kling, Veo and more.</p>
+  </div>
 </div>
 <main id="view"><noscript><p class="muted" style="text-align:center">slop/acc needs JavaScript.</p></noscript></main>
 <footer class="legal"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/contact">Contact</a></footer>
