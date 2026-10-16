@@ -81,7 +81,8 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
 }
 
 /**
- * Stripe Tax and invoices for a pack's Checkout, each switched on by the owner once it is set up in the Dashboard
+ * Stripe Tax and invoices for a pack's Checkout (not needed while Managed Payments is on: Stripe then is the merchant of
+ * record and handles tax, receipts and invoices itself), each switched on by the owner once set up in the Dashboard
  * (docs.stripe.com/tax/checkout/page.md, /receipts.md); both off by default, so checkout works before then.
  * - STRIPE_TAX=on: automatic tax on the address Checkout collects, at STRIPE_TAX_BEHAVIOR ("exclusive", tax added on
  *   top, by default; or "inclusive") and STRIPE_TAX_CODE (default txcd_10000000, electronically supplied services);
@@ -92,14 +93,17 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
  */
 export function checkoutExtras(env: Env, pack: string, accountId: string): Record<string, string> {
   const on = (v: string | undefined) => (v ?? "").trim().toLowerCase() === "on";
-  const extras: Record<string, string> = { locale: "auto" };
+  // Every pack carries a product tax code: Stripe Managed Payments (merchant of record, on by default for the live
+  // account) refuses a Checkout line without one, and Stripe Tax uses it too. txcd_10000000 (electronically
+  // supplied services) is on Managed Payments' eligible list (docs.stripe.com/payments/managed-payments/eligibility.md).
+  const taxCode = /^txcd_\d{8}$/.test(env.STRIPE_TAX_CODE?.trim() ?? "") ? (env.STRIPE_TAX_CODE as string).trim() : "txcd_10000000";
+  const extras: Record<string, string> = { locale: "auto", "line_items[0][price_data][product_data][tax_code]": taxCode };
   if (on(env.STRIPE_TAX)) {
     Object.assign(extras, {
       "automatic_tax[enabled]": "true",
       billing_address_collection: "auto",
       "tax_id_collection[enabled]": "true",
       "line_items[0][price_data][tax_behavior]": env.STRIPE_TAX_BEHAVIOR?.trim() === "inclusive" ? "inclusive" : "exclusive",
-      "line_items[0][price_data][product_data][tax_code]": /^txcd_\d{8}$/.test(env.STRIPE_TAX_CODE?.trim() ?? "") ? (env.STRIPE_TAX_CODE as string).trim() : "txcd_10000000",
     });
   }
   if (on(env.STRIPE_INVOICES)) {

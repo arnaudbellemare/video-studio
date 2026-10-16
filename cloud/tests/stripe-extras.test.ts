@@ -6,8 +6,8 @@ import { checkoutExtras } from "../src/billing.ts";
 import type { Env } from "../src/env.ts";
 import { startWorker } from "./harness.ts";
 
-test("off by default: only the locale; on: automatic tax with its behaviour and code, and paid invoices", () => {
-  assert.deepEqual(checkoutExtras({} as Env, "starter", "acct_1"), { locale: "auto" });
+test("by default: the locale and the product tax code; on: automatic tax with its behaviour, and paid invoices", () => {
+  assert.deepEqual(checkoutExtras({} as Env, "starter", "acct_1"), { locale: "auto", "line_items[0][price_data][product_data][tax_code]": "txcd_10000000" }, "a tax code always: Managed Payments refuses a line without one");
   const on = checkoutExtras({ STRIPE_TAX: "on", STRIPE_INVOICES: "on" } as Env, "studio", "acct_1");
   assert.equal(on["automatic_tax[enabled]"], "true");
   assert.equal(on.billing_address_collection, "auto");
@@ -47,4 +47,5 @@ test("a checkout carries the buyer's email, tax and invoice settings, and the pa
   assert.equal(form.get("invoice_creation[enabled]"), "true");
   assert.equal(form.get("line_items[0][price_data][unit_amount]"), "2500", "the price is unchanged; tax is added by Stripe");
   assert.equal(form.get("mode"), "payment");
+  assert.equal(form.get("line_items[0][price_data][product_data][tax_code]"), "txcd_10000000");
 });
