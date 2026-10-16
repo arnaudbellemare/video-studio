@@ -134,6 +134,141 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    id: "brainrot-hybrid", name: "Brainrot hybrid", tagline: "Your character fused with a snack, brainrot style", group: "slop", tags: ["meme", "brainrot"],
+    aspect: "9:16", pace: "hype", style: "cinematic", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as an absurd hybrid creature, half STAR and half flaky golden croissant, struts along a tropical beach in huge chunky sneakers; dramatic low angle.", seconds: 5 },
+      { prompt: "The STAR croissant creature spins and poses for the camera as seagulls stare; quick zoom, sun flare.", seconds: 5 },
+      { prompt: "The STAR croissant creature dives into the sea and pops back up, crumbs everywhere; slow-motion splash.", seconds: 5 },
+    ],
+  },
+  {
+    id: "cat-soap", name: "Cat soap opera", tagline: "Your character in a dramatic all-cat soap opera", group: "slop", tags: ["meme", "cats"],
+    aspect: "9:16", pace: "calm", style: "cinematic", inputs: [character],
+    scenes: [
+      { prompt: "STAR as a photo-real cat sobs at a kitchen table while a stern father cat in a tie points at the door; melodramatic push-in.", seconds: 5 },
+      { prompt: "STAR as a cat stares out of a rainy window, one tear rolling down; slow close-up.", seconds: 5 },
+      { prompt: "STAR as a cat returns in sunglasses and a leather jacket as the whole cat family gasps; dramatic low angle.", seconds: 5 },
+    ],
+  },
+  {
+    id: "baby-podcast", name: "Baby podcast", tagline: "Your character as a toddler with a very serious podcast", group: "slop", tags: ["meme", "podcast"],
+    aspect: "9:16", pace: "music", style: "neon-night", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as a chubby toddler in an oversized hoodie rants into a podcast microphone in a neon studio; static podcast camera.", seconds: 5 },
+      { prompt: "A second toddler co-host nods skeptically as STAR as a toddler slams the desk; side angle.", seconds: 5 },
+      { prompt: "STAR as a toddler leans into the mic and drops the final take, then sips a juice box; slow push-in.", seconds: 5 },
+    ],
+  },
+  {
+    id: "extreme-granny", name: "Extreme granny", tagline: "Your character as a grandparent doing insane stunts", group: "slop", tags: ["meme", "sport"],
+    aspect: "9:16", pace: "hype", style: "phone-lofi", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as a grandparent in a pastel cardigan and pearls kickflips a skateboard over a parked car; fisheye action camera.", seconds: 5 },
+      { prompt: "STAR as a grandparent drops into a huge skate ramp while neighbours scream; helmet-cam POV.", seconds: 5 },
+      { prompt: "STAR as a grandparent lands the trick and calmly sips tea; slow-motion, fisheye.", seconds: 5 },
+    ],
+  },
+  {
+    id: "glass-asmr", name: "Glass ASMR", tagline: "Your thing, made of glass, sliced in satisfying ASMR", group: "slop", tags: ["asmr", "satisfying"],
+    aspect: "9:16", pace: "calm", style: "cinematic", inputs: [{ ...product, label: "Your thing", hint: "The object, on a plain background." }],
+    scenes: [
+      { prompt: "A sharp knife slices slowly through PRODUCT made entirely of translucent glass on a wooden board, shards sparkling; macro close-up.", seconds: 5 },
+      { prompt: "Glass slices of PRODUCT fall apart and glitter in studio light; slow-motion macro.", seconds: 5 },
+      { prompt: "A hand taps the glass PRODUCT pieces with the knife, crisp reflections; static top-down macro.", seconds: 5 },
+    ],
+  },
+  {
+    id: "dog-ceo", name: "Dog CEO", tagline: "Your character as a dog running a company", group: "slop", tags: ["meme", "office"],
+    aspect: "9:16", pace: "music", style: "cinematic", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as a golden retriever in a tailored suit leads a boardroom meeting, paw on a chart, executives confused; slow push-in.", seconds: 5 },
+      { prompt: "STAR as a dog in a suit signs a huge contract with a paw print as the room applauds; side angle.", seconds: 5 },
+      { prompt: "STAR as a dog CEO spins in a leather office chair overlooking the city; slow orbit.", seconds: 5 },
+    ],
+  },
+  {
+    id: "bigfoot-vlog", name: "Bigfoot vlog", tagline: "Your character vlogs in the woods, Bigfoot photobombs", group: "slop", tags: ["meme", "vlog"],
+    aspect: "9:16", pace: "music", style: "phone-lofi", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR vlogs to a selfie stick in a misty pine forest as Bigfoot waves behind them; front phone camera.", seconds: 5 },
+      { prompt: "STAR spins around and Bigfoot freezes behind a tree pretending to be a bush; handheld phone camera.", seconds: 5 },
+      { prompt: "STAR and Bigfoot take a selfie together, both grinning; front phone camera, wide angle.", seconds: 5 },
+    ],
+  },
+  {
+    id: "night-cam", name: "Caught on night cam", tagline: "Your character caught doing something absurd on a backyard night camera", group: "slop", tags: ["meme", "cctv"],
+    aspect: "9:16", pace: "calm", style: "vhs-90s", inputs: [character],
+    scenes: [
+      { prompt: "Black-and-white infrared security-camera shot of a backyard at night: STAR bounces on a trampoline with a dozen wild rabbits; static fisheye, grainy.", seconds: 5 },
+      { prompt: "Infrared security-camera shot: STAR tiptoes across the lawn carrying a stolen garden gnome; static fisheye, grainy.", seconds: 5 },
+      { prompt: "Infrared security-camera shot: STAR notices the camera, stares straight into it, and slowly backs away; static fisheye, grainy.", seconds: 5 },
+    ],
+  },
+  {
+    id: "gym-beast", name: "Gym beast", tagline: "Your character as a ridiculously buff animal at the gym", group: "slop", tags: ["meme", "gym"],
+    aspect: "9:16", pace: "hype", style: "neon-night", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR as an absurdly muscular capybara benches a huge barbell in a neon gym, totally calm; low angle.", seconds: 5 },
+      { prompt: "STAR as a buff capybara curls dumbbells in the mirror as other buff animals cheer; side tracking shot.", seconds: 5 },
+      { prompt: "STAR as a buff capybara flexes on a podium as confetti falls; slow orbit.", seconds: 5 },
+    ],
+  },
+  {
+    id: "street-interview", name: "Street interview", tagline: "Your character gives an unhinged answer on a street interview", group: "slop", tags: ["meme", "interview"],
+    aspect: "9:16", pace: "music", style: "phone-lofi", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR is stopped on a busy city sidewalk as a big fuzzy microphone is pushed toward their face; handheld news camera.", seconds: 5 },
+      { prompt: "STAR answers with wild hand gestures as passers-by stop and stare; handheld close-up.", seconds: 5 },
+      { prompt: "STAR walks off mid-question, then comes back to add one more thing; handheld, quick zoom.", seconds: 5 },
+    ],
+  },
+  {
+    id: "fifties-trailer", name: "1950s monster trailer", tagline: "Your character as a giant monster in a Technicolor trailer", group: "slop", tags: ["retro", "movie"],
+    aspect: "9:16", pace: "calm", style: "cinematic", inputs: [character],
+    scenes: [
+      { prompt: "STAR as a gigantic monster towers over a pastel 1950s suburban street as tiny people run screaming; Technicolor, film grain, low angle.", seconds: 5 },
+      { prompt: "Tiny 1950s townsfolk point up in terror at STAR as a giant; dramatic close-up, film grain.", seconds: 5 },
+      { prompt: "STAR as a giant monster picks up a pastel car and examines it curiously; Technicolor, slow push-in.", seconds: 5 },
+    ],
+  },
+  {
+    id: "tiny-workers", name: "Tiny workers", tagline: "Tiny workers maintain your giant product", group: "slop", tags: ["satisfying", "miniature"],
+    aspect: "9:16", pace: "calm", style: "cinematic", inputs: [{ ...product, label: "Your thing", hint: "The object, on a plain background." }],
+    scenes: [
+      { prompt: "Tilt-shift shot: tiny workers in hard hats on ladders and scaffolding scrub and polish a giant PRODUCT; slow pan.", seconds: 5 },
+      { prompt: "Tiny workers lower a crane hook onto the giant PRODUCT while a foreman waves a flag; tilt-shift, side angle.", seconds: 5 },
+      { prompt: "Tiny workers cheer around the shining giant PRODUCT at sunset; tilt-shift, slow pull-back.", seconds: 5 },
+    ],
+  },
+  {
+    id: "pet-chef", name: "Pet chef", tagline: "Your character hosts a chaotic cooking show", group: "slop", tags: ["meme", "cooking"],
+    aspect: "9:16", pace: "music", style: "cinematic", inputs: [character, song(false)],
+    scenes: [
+      { prompt: "STAR in a chef's hat and apron hosts a cooking show at a bright TV-kitchen counter, flour everywhere; studio camera, slow push-in.", seconds: 5 },
+      { prompt: "STAR cracks an egg dramatically and it explodes into a cloud of flour; slow-motion close-up.", seconds: 5 },
+      { prompt: "STAR presents a perfect cake to the camera as the studio audience cheers; studio camera, low angle.", seconds: 5 },
+    ],
+  },
+  {
+    id: "medieval-pov", name: "Medieval POV", tagline: "Your character vlogs their medieval morning routine", group: "slop", tags: ["meme", "history"],
+    aspect: "9:16", pace: "calm", style: "phone-lofi", inputs: [character],
+    scenes: [
+      { prompt: "STAR as a filthy, grinning medieval peasant vlogs at dawn in a muddy village, pigs behind; front phone camera, wide angle.", seconds: 5 },
+      { prompt: "STAR as a medieval peasant shows off breakfast, a single grey turnip, very proudly; front phone camera.", seconds: 5 },
+      { prompt: "STAR as a medieval peasant gets chased by a goose across the village; handheld phone camera.", seconds: 5 },
+    ],
+  },
+  {
+    id: "doorbell-cam", name: "Doorbell cam", tagline: "Your character caught on a doorbell camera", group: "slop", tags: ["meme", "cctv"],
+    aspect: "9:16", pace: "calm", style: "phone-lofi", inputs: [character],
+    scenes: [
+      { prompt: "Fisheye doorbell-camera shot: STAR walks up the porch at night carrying a cardboard package and stares straight into the lens; static, washed-out colours.", seconds: 5 },
+      { prompt: "Fisheye doorbell-camera shot: STAR does a little dance on the porch before ringing the bell; static.", seconds: 5 },
+      { prompt: "Fisheye doorbell-camera shot: STAR sprints away as the porch light snaps on; static, motion blur.", seconds: 5 },
+    ],
+  },
+  {
     id: "product-360", name: "Product 360°", tagline: "A clean studio spin of your product", group: "marketing", tags: ["product", "ad"],
     aspect: "9:16", pace: "calm", style: "cinematic", inputs: [product],
     scenes: [
