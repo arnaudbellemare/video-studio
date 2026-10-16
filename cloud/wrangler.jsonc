@@ -51,7 +51,9 @@
     "SIGNUP_CREDITS": "100",
     // "Continue with Google": the public Web client id (Google Cloud project slopacc). Its secret is a Worker secret
     // (GOOGLE_CLIENT_SECRET); both redirect URIs (slopacc.com and www) are registered on the client.
-    "GOOGLE_CLIENT_ID": "367963354706-84ot20rc4j85vtcisaiu94s4l20ldc34.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "367963354706-84ot20rc4j85vtcisaiu94s4l20ldc34.apps.googleusercontent.com",
+    // Who sees the Admin page (accounts, credits given with a reason) and sets template previews, by signed-in email.
+    "OPERATOR_EMAILS": "info@gestionvelora.com"
   },
   "observability": { "enabled": true }
 }

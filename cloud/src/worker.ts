@@ -22,6 +22,7 @@ import { SCRIPT_MAX_CHARS, speak, TIERS, VOICES } from "./speech.ts";
 import { AVATAR_CONSENT_TEXT, AVATAR_CONSENT_VERSION } from "../../server/statements.ts";
 import { googleCallback, googleReady, googleStart } from "./google.ts";
 import { mcpRoute } from "./mcp.ts";
+import { accountDetail, giveCredits, listAccounts } from "./operator.ts";
 import { getRecastConsent, giveRecastConsent, RECAST_MAX_SECONDS, recastQuote, restyleQuote } from "./recast.ts";
 import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION } from "../../server/statements.ts";
 import { listModels } from "./models.ts";
@@ -150,6 +151,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/rights") return json(200, await rightsStatement(env, key));
   if (method === "POST" && url.pathname === "/v1/rights") return json(200, await acceptRights(env, key, ((await readJson(request)) as { version?: unknown }).version));
   if (method === "GET" && url.pathname === "/v1/billing") return json(200, await purchases(env, key));
+  // The admin page (operators signed in on the site): accounts, their history, and credits given with a reason.
+  if (parts[1] === "operator" && parts[2] === "accounts") {
+    if (method === "GET" && parts.length === 3) return json(200, await listAccounts(env, key, url));
+    if (method === "GET" && parts.length === 4) return json(200, await accountDetail(env, key, parts[3]));
+    if (method === "POST" && parts.length === 5 && parts[4] === "grant") return json(200, await giveCredits(env, key, parts[3], await readJson(request)));
+  }
   if (method === "POST" && url.pathname === "/v1/billing/checkout") return json(201, await startCheckout(env, key, await readJson(request), origin));
   if (method === "GET" && url.pathname === "/v1/styles") return json(200, { styles: STYLES });
   if (method === "GET" && url.pathname === "/v1/media") return json(200, { media: await listMedia(env, key, origin) });

@@ -356,7 +356,23 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .connect-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .connect-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; background: var(--surface-3); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .connect-label { font-size: 12px; color: var(--muted); }
-.sheet-side textarea, .sheet-side input:not([type]), .sheet-side select { font: inherit; font-size: 13px; width: 100%; min-width: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.sheet-box.wide { width: min(980px, 100%); grid-template-columns: minmax(0, 1fr); }
+.adm-back { align-self: flex-start; }
+.adm-totals { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-totals span { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+.adm-totals b { color: var(--text); font-size: 14px; margin-right: 4px; }
+.adm-list { display: grid; gap: 4px; }
+.adm-row { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(0, 1fr)); gap: 8px; align-items: center; text-align: left; width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 12px; }
+.adm-row:hover, .adm-row:focus-visible { border-color: var(--line-2); }
+.adm-row.head { background: none; border: 0; color: var(--muted); padding-top: 0; padding-bottom: 0; }
+.adm-row .em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.adm-row .via { display: inline-block; font-size: 10px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; margin-left: 6px; color: var(--muted); font-weight: 400; }
+.adm-give { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.adm-hist { display: grid; gap: 2px; font-size: 12px; max-height: 260px; overflow: auto; }
+.adm-hist div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.adm-hist .plus { color: var(--ok, #4ade80); } .adm-hist .minus { color: var(--muted); }
+@media (max-width: 640px) { .adm-row { grid-template-columns: minmax(0, 1fr) auto; } .adm-row > :nth-child(n+3) { display: none; } .adm-give { grid-template-columns: 1fr; } }
+.sheet-side textarea, .sheet-side input:not([type]), .sheet-side input[type=number], .sheet-side input[type=search], .sheet-side select { font: inherit; font-size: 13px; width: 100%; min-width: 0; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .sheet-side textarea { resize: vertical; }
 .sheet-side audio { width: 100%; }
 .sheet-side .meta { color: var(--muted); font-size: 13px; }
@@ -767,6 +783,7 @@ function renderTopbar(signedIn) {
   const pill = el('button', { class: 'glass pill-bal', type: 'button', title: 'Credits', onclick: goCredits }, el('b', null, fmt(c.balance)), ' credits');
   const right = el('div', { class: 'right' }, pill);
   if (a && a.email) right.append(el('span', { class: 'glass email', title: a.email }, a.email));
+  if (a && a.operator) right.append(el('button', { class: 'glass', type: 'button', title: 'Accounts and credits (operators only)', onclick: (e) => openAdmin(e.currentTarget) }, 'Admin'));
   right.append(el('button', { class: 'glass', type: 'button', title: 'Use slop/acc from Claude, Cursor or another AI app', onclick: (e) => openConnect(e.currentTarget) }, 'Connect AI'));
   right.append(el('button', { class: 'glass', type: 'button', onclick: () => signOut() }, 'Sign out'));
   bar.replaceChildren(brand, right);
@@ -1914,6 +1931,115 @@ function openConnect(opener) {
   document.addEventListener('keydown', onKey);
   document.body.append(sheet);
   side.querySelector('.btn:not(.sheet-close)').focus();
+}
+/**
+ * "Admin" (the studio's operators only; the server checks it on every call): who has an account, how and when they
+ * signed in, what they bought and hold, and credits given to someone with a reason. Each grant carries its own
+ * nonce, so a double-click or a retry adds the credits once.
+ */
+function openAdmin(opener) {
+  const st = { q: '', next: null, accounts: [], totals: null, max: 5000, open: null, busy: false };
+  const body = el('div', { class: 'sheet-side' });
+  const onKey = (e) => { if (e.key === 'Escape') { if (st.open) { st.open = null; draw(); } else close(); } };
+  const close = () => { sheet.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.focus) opener.focus(); };
+  const money = (cents) => '$' + (Number(cents || 0) / 100).toFixed(2);
+  const day = (iso) => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  const search = el('input', { type: 'search', placeholder: 'Search by email', 'aria-label': 'Search accounts by email' });
+  let timer = 0;
+  search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.q = search.value.trim(); load(false); }, 250); });
+  async function load(more) {
+    try {
+      const qs = new URLSearchParams();
+      if (st.q) qs.set('q', st.q);
+      if (more && st.next) qs.set('before', st.next);
+      const r = await api('/v1/operator/accounts' + (qs.toString() ? '?' + qs : ''));
+      st.accounts = more ? st.accounts.concat(r.accounts) : r.accounts;
+      st.next = r.next; st.totals = r.totals; st.max = r.maxGrant || st.max;
+      draw();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+  async function openAccount(id) {
+    try { st.open = await api('/v1/operator/accounts/' + encodeURIComponent(id)); draw(); }
+    catch (e) { toast(e.message, 'err'); }
+  }
+  function listView() {
+    const t = st.totals;
+    const totals = t ? el('div', { class: 'adm-totals' },
+      el('span', null, el('b', null, fmt(t.accounts)), 'accounts'),
+      el('span', null, el('b', null, fmt(t.today)), 'new today'),
+      el('span', null, el('b', null, fmt(t.week)), 'this week'),
+      el('span', null, el('b', null, fmt(t.paying)), 'paying'),
+      el('span', null, el('b', null, money(t.paidCents)), 'sold')) : null;
+    const head = el('div', { class: 'adm-row head', 'aria-hidden': 'true' }, el('span', null, 'Email'), el('span', null, 'Balance'), el('span', null, 'Joined'), el('span', null, 'Last sign-in'), el('span', null, 'Paid'));
+    const rows = st.accounts.map((a) => el('button', { class: 'adm-row', type: 'button', onclick: () => openAccount(a.id) },
+      el('span', { class: 'em', title: a.email }, a.email, el('span', { class: 'via' }, a.via === 'google' ? 'Google' : 'email code')),
+      el('span', null, fmt(a.balance)),
+      el('span', null, day(a.joined)),
+      el('span', null, a.lastSignIn ? ago(a.lastSignIn) : '—'),
+      el('span', null, a.paidCents ? money(a.paidCents) : '—')));
+    return [
+      el('h3', null, 'Accounts'), totals, search,
+      el('div', { class: 'adm-list' }, head, rows.length ? rows : el('p', { class: 'muted' }, st.q ? 'No account matches that.' : 'No accounts yet.')),
+      st.next ? el('button', { class: 'btn', type: 'button', onclick: () => load(true) }, 'Show more') : null,
+    ];
+  }
+  function detailView() {
+    const { account: a, events, purchases, grants } = st.open;
+    const amount = el('input', { type: 'number', min: '1', max: String(st.max), step: '1', value: '100', 'aria-label': 'Credits to give' });
+    const note = el('input', { placeholder: 'Why (they see the credits, not this note)', maxlength: '200', 'aria-label': 'Reason' });
+    const give = el('button', { class: 'btn primary', type: 'button' }, 'Give credits');
+    // One nonce per filled-in grant: pressing again before it answers, or retrying after a lost answer, adds once.
+    let nonce = crypto.randomUUID();
+    const reset = () => { nonce = crypto.randomUUID(); };
+    amount.addEventListener('input', reset); note.addEventListener('input', reset);
+    give.addEventListener('click', async () => {
+      const credits = Number(amount.value);
+      if (!Number.isInteger(credits) || credits < 1 || credits > st.max) return toast('Give a whole number from 1 to ' + fmt(st.max) + '.', 'err');
+      if (!note.value.trim()) { note.focus(); return toast('Say why you are giving them credits.', 'err'); }
+      if (!confirm('Give ' + fmt(credits) + ' credits to ' + a.email + '?')) return;
+      give.disabled = true;
+      try {
+        const r = await api('/v1/operator/accounts/' + encodeURIComponent(a.id) + '/grant', { method: 'POST', body: { credits, note: note.value.trim(), nonce } });
+        toast(r.added ? fmt(credits) + ' credits given to ' + a.email + '. New balance ' + fmt(r.balance) + '.' : 'Already given; nothing added twice.', 'ok');
+        reset();
+        await openAccount(a.id);
+        const row = st.accounts.find((x) => x.id === a.id);
+        if (row) row.balance = r.balance;
+      } catch (e) { toast(e.message, 'err'); give.disabled = false; }
+    });
+    const line = (left, right, cls) => el('div', null, el('span', null, left), el('span', { class: cls || '' }, right));
+    const reasonName = { purchase: 'Bought', grant: 'Given', spend: 'Spent', refund: 'Refunded', clawback: 'Taken back' };
+    return [
+      el('button', { class: 'btn adm-back', type: 'button', onclick: () => { st.open = null; draw(); } }, '← All accounts'),
+      el('h3', null, a.email),
+      el('span', { class: 'meta' }, (a.via === 'google' ? 'Google' : 'Email code') + ' · joined ' + day(a.joined) + ' · last sign-in ' + (a.lastSignIn ? ago(a.lastSignIn) : '—') + ' · last active ' + (a.lastActive ? ago(a.lastActive) : '—')),
+      el('div', { class: 'adm-totals' },
+        el('span', null, el('b', null, fmt(a.balance)), 'credits'),
+        el('span', null, el('b', null, money(a.paidCents)), 'paid'),
+        el('span', null, el('b', null, fmt(a.purchases)), 'purchases'),
+        el('span', null, el('b', null, fmt(a.videos)), 'finished videos')),
+      el('div', { class: 'connect-label' }, 'Give credits (up to ' + fmt(st.max) + ' at a time)'),
+      el('div', { class: 'adm-give' }, amount, note, give),
+      grants.length ? el('div', { class: 'connect-label' }, 'Given by operators') : null,
+      grants.length ? el('div', { class: 'adm-hist' }, grants.map((g) => line(day(g.at) + ' · ' + g.note + ' · ' + g.byEmail, '+' + fmt(g.credits), 'plus'))) : null,
+      purchases.length ? el('div', { class: 'connect-label' }, 'Purchases') : null,
+      purchases.length ? el('div', { class: 'adm-hist' }, purchases.map((p) => line(day(p.at) + ' · ' + p.pack + ' · ' + p.status + (p.clawed ? ' · ' + fmt(p.clawed) + ' taken back' : ''), money(p.cents)))) : null,
+      el('div', { class: 'connect-label' }, 'Credit history (latest 50)'),
+      el('div', { class: 'adm-hist' }, events.length ? events.map((e) => line(day(e.at) + ' · ' + (e.reason === 'grant' && String(e.ref).startsWith('signup:') ? 'Welcome credits' : reasonName[e.reason] || e.reason), (e.delta > 0 ? '+' : MINUS) + fmt(Math.abs(e.delta)), e.delta > 0 ? 'plus' : 'minus')) : el('span', { class: 'muted' }, 'Nothing yet.')),
+    ];
+  }
+  function draw() {
+    const keep = document.activeElement === search;
+    body.replaceChildren(el('button', { class: 'btn sheet-close', type: 'button', onclick: () => close() }, 'Close'), ...(st.open ? detailView() : listView()).filter(Boolean));
+    if (keep) search.focus();
+  }
+  const sheet = el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Accounts', onclick: (e) => { if (e.target === sheet) close(); } },
+    el('div', { class: 'sheet-box wide' }, body));
+  document.addEventListener('keydown', onKey);
+  document.body.append(sheet);
+  draw();
+  search.focus();
+  load(false);
 }
 /**
  * "Talking avatar" (UGC): a photo and a voice become a lip-synced talking video (HeyGen Avatar IV). The script is
