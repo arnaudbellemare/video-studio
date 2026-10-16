@@ -1134,7 +1134,7 @@ function updateSoundChip() {
   ui.modeBtn.hidden = !video || !rc || !rc.available;
   ui.modeBtn.replaceChildren(recast ? 'Recast: same video, new people' : 'Re-create its style');
   ui.modeBtn.title = recast ? 'Keeps the motion, camera and sound; swaps the people for the ones in your photos (left to right)' : 'Makes a new video like it with your pictures';
-  ui.resBtn.hidden = !recast || (rc && rc.pictures === false);   // one resolution when the edit model sets it
+  ui.resBtn.hidden = !recast || (rc && (rc.pictures === false || rc.oneResolution));   // one resolution when the edit model sets it
   ui.lipBtn.hidden = !recast || (rc && rc.lipFix === false);
   // A recast keeps the source's shape and length window; pace, length and aspect do not apply.
   ui.paceBtn.hidden = ui.lengthBtn.hidden = ui.aspectBtn.hidden = recast;
@@ -1416,7 +1416,7 @@ async function planDirect() {
   const source = (ready.find((c) => c.kind === 'video') || {}).ref || null;
   const recasting = Boolean(source) && recastMode();
   if (!pictures.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
-  if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + ((S.data.recast && S.data.recast.maxPeople) || 4) + ' people.');
+  if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + plural((S.data.recast && S.data.recast.maxPeople) || 4, 'new person', 'new people') + '.');
   if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
   if (recasting && S.data.recast.pictures === false && raw.length < 10) { ui.input.focus(); return toast('Describe the new character in the message box: this server’s recast model cannot see photos.'); }
   const m = { role: 'user', shown: raw, text: raw || 'Plan a video from what I attached.', attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };

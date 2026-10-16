@@ -248,6 +248,7 @@ async function call(path: string, method: string, body: any): Promise<any> {
     if (body?.song) await analyse(body.song);
     return workerApi("POST", "/v1/slop/plan", body);
   }
+  if (method === "POST" && p === "/v1/slop/quotes" && typeof body?.plan?.recastReelId === "string") return { job: toJob((await workerApi<{ reel: WorkerReel }>("GET", `/v1/reels/${encodeURIComponent(body.plan.recastReelId)}`)).reel) };
   if (method === "POST" && p === "/v1/slop/quotes") return { job: toJob((await workerApi<{ reel: WorkerReel }>("POST", "/v1/reels/quote", body)).reel) };
   // "Try template": the recipe quoted from the person's inputs, shown like any other quote (a song is read first).
   const tryTpl = /^\/v1\/templates\/([a-z0-9-]+)\/try$/.exec(p);
@@ -289,7 +290,12 @@ async function call(path: string, method: string, body: any): Promise<any> {
   }
   if (method === "POST" && p === "/v1/takeframe/open") return { opened: `${location.origin}/edit/?reel=${encodeURIComponent(body?.video ?? "")}` };
   if (/^\/v1\/slop\/[^/]+\/scenes\/\d+\/(redo|select)$/.test(p)) throw unsupported("Redoing a scene");
-  if (p === "/v1/slop/plan-recast" || p === "/v1/recast/consent") throw unsupported("Recasting a video");
+  // A recast is quoted by the Worker in one go (it reads the video's length and describes the photo); the page's
+  // "plan, then quote" steps get that quote back, keyed by its reel, so nothing is quoted twice.
+  if (method === "POST" && p === "/v1/slop/plan-recast") {
+    const reel = (await workerApi<{ reel: WorkerReel }>("POST", "/v1/recast/quote", { video: body?.video, photo: body?.people?.[0] ?? null, description: body?.details ?? null })).reel;
+    return { plan: { recastReelId: reel.id, recast: { people: (body?.people ?? []).slice(0, 1), resolution: "720p", sound: "source", lipFix: false } }, window: { start: 0, seconds: reel.scenes[0]?.seconds ?? 0 } };
+  }
   if (p === "/v1/slop/plan-from-video") throw unsupported("Starting from your own video");
   return workerApi(method, path, body);
 }

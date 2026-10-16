@@ -24,7 +24,8 @@ const PICKS: { id: string; name: string; note: string }[] = [
 const SHAPES = ["9:16", "16:9", "1:1"];
 const RES_ORDER = ["1080p", "768p", "720p", "480p"];
 const LISTING_MS = 6 * 3600_000;
-let cache: { at: number; models: VideoModel[] } | null = null;
+let cache: { at: number; models: VideoModel[]; recast: number | null } | null = null;
+const RECAST_ID = "black-forest-labs/flux-video-edit";
 
 /** A pick from its listing at its best resolution up to 1080p, or null when it is not listed or has no usable price. */
 export function pickFromListing(pick: (typeof PICKS)[number], entry: ListedVideoModel | undefined): VideoModel | null {
@@ -39,15 +40,22 @@ export function pickFromListing(pick: (typeof PICKS)[number], entry: ListedVideo
 }
 
 async function offered(env: Env): Promise<VideoModel[]> {
-  if (cache && Date.now() - cache.at < LISTING_MS) return cache.models;
+  return (await listing(env)).models;
+}
+
+async function listing(env: Env): Promise<{ models: VideoModel[]; recast: number | null }> {
+  if (cache && Date.now() - cache.at < LISTING_MS) return cache;
   let listed: ListedVideoModel[] = [];
   try {
     const response = await fetch(`${env.OPENROUTER_BASE}/api/v1/videos/models`, { signal: AbortSignal.timeout(10_000) });
     if (response.ok) listed = ((await response.json()) as { data?: ListedVideoModel[] }).data ?? [];
   } catch { /* the listing being down leaves only the default */ }
   const models = PICKS.map((p) => pickFromListing(p, listed.find((m) => m.id === p.id))).filter((m): m is VideoModel => m !== null);
-  if (listed.length) cache = { at: Date.now(), models };
-  return models;
+  // FLUX Video Edit (recasting) is not a pick, but the spend guard needs its listed price too.
+  const recast = clipPricePerSecond(listed.find((m) => m.id === RECAST_ID), "720p");
+  const fresh = { at: Date.now(), models, recast };
+  if (listed.length) cache = fresh;
+  return fresh;
 }
 
 const asDefault = (m: VideoModel): VideoModel => ({ ...m, references: true, name: m.name ?? "Hailuo (default)", note: m.note ?? "Uses your cast and references" });
@@ -76,7 +84,9 @@ export async function resolveModel(env: Env, id: string | null | undefined): Pro
 export async function pricesOf(env: Env, id: string) {
   const fallback = await videoModel(env).catch(() => null);
   if (fallback && fallback.id === id) return fallback.prices;
-  return (await offered(env).catch(() => [])).find((m) => m.id === id)?.prices ?? null;
+  const listed = await listing(env).catch(() => null);
+  if (id === RECAST_ID) return listed?.recast ? { clip: listed.recast } : null;
+  return listed?.models.find((m) => m.id === id)?.prices ?? null;
 }
 
 /** Test seam: forget the cached listing. */

@@ -8,6 +8,7 @@ import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { deleteMedia, fileLink, type MediaRow, ownMedia, storeMedia } from "./media.ts";
 import { resolveModel } from "./models.ts";
+import { RECAST_MODEL, recastConsented, recastRequest } from "./recast.ts";
 import { checkVideo, downloadVideo, submitVideo, type VideoModel, videoModel } from "./openrouter.ts";
 import { sceneCredits } from "./pricing.ts";
 import { classifyDecline, type DeclineKind, isDecline, type LadderAttempt, nextStep, recordAttempt } from "../../pipeline/moderation.ts";
@@ -84,13 +85,18 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
   const model = await resolveModel(env, modelId);
   if (model.references === false) fitToModel(plan, model, fail);
   const prices = plan.scenes.map((scene) => sceneCredits(env, scene, model));
+  return storeQuote(env, key, plan, { id: model.id, resolution: model.resolution, ...(model.references === false ? { references: false } : {}) }, prices, origin);
+}
+
+/** Stores a priced plan as a quote (30 minutes), within the day's quote limit. Charges nothing. */
+export async function storeQuote(env: Env, key: Key, plan: SlopPlan, model: Record<string, unknown>, prices: number[], origin: string) {
   const id = newId("slp", 20);
   const at = new Date();
   const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM reels WHERE key_id = ? AND created_at > ?").bind(key.id, new Date(at.getTime() - 86_400_000).toISOString()).first<{ n: number }>();
   if ((today?.n ?? 0) >= QUOTES_PER_DAY) throw new HttpError(429, "too_many_quotes", `at most ${QUOTES_PER_DAY} quotes a day`);
   // The quote keeps the model it was priced with: an approved reel always runs on what was approved.
   await env.DB.prepare("INSERT INTO reels (id, key_id, account_id, title, plan_json, model_json, credits, scene_credits_json, status, quote_expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'quoted', ?, ?)")
-    .bind(id, key.id, key.accountId, plan.title, JSON.stringify(plan), JSON.stringify({ id: model.id, resolution: model.resolution, ...(model.references === false ? { references: false } : {}) }), prices.reduce((a, b) => a + b, 0), JSON.stringify(prices), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString()).run();
+    .bind(id, key.id, key.accountId, plan.title, JSON.stringify(plan), JSON.stringify(model), prices.reduce((a, b) => a + b, 0), JSON.stringify(prices), new Date(at.getTime() + QUOTE_MINUTES * 60_000).toISOString(), at.toISOString()).run();
   return reelView(env, key, id, origin);
 }
 
@@ -123,8 +129,9 @@ export async function approve(env: Env, key: Key, id: string, credits: unknown, 
 }
 
 const startSchema = z.object({
-  /** "Image 1"… in order: the scene's cast pictures in `with` order (prepared by the browser), then its own picture. */
-  images: z.array(ref).min(1).max(SCENE_REFERENCES),
+  /** "Image 1"… in order: the scene's cast pictures in `with` order (prepared by the browser), then its own picture.
+   *  None for a recast; how many each scene takes is checked against its plan. */
+  images: z.array(ref).max(SCENE_REFERENCES),
   /** The scene's slice of the song (WAV): sung when the scene sings, else with the voice filtered out. */
   audio: ref.nullable().optional(),
   change: z.string().trim().max(400).optional(),
@@ -158,7 +165,12 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   const parsed = startSchema.safeParse(input);
   if (!parsed.success) throw new HttpError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const cast = scene.with ?? [];
-  const expected = cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
+  if (plan.recast) {
+    const video = /^media:(med_[0-9a-f]{16})$/.exec(plan.recast.video)?.[1] ?? "";
+    if (!(await recastConsented(env, key, video))) throw new HttpError(428, "recast_consent_required", "the recast consent for this video is missing");
+    if (parsed.data.images.length || parsed.data.audio) throw new HttpError(400, "invalid_request", "a recast takes no pictures or sound: its video is the source");
+  }
+  const expected = plan.recast ? 0 : cast.length ? cast.length + (scene.image ? 1 : 0) : 1;
   if (parsed.data.images.length !== expected) throw new HttpError(400, "invalid_request", `scene ${sceneIndex + 1} takes ${expected} picture(s): ${cast.length ? "its cast in order, then its own picture" : "its picture"}`);
   const images: MediaRow[] = [];
   for (const image of parsed.data.images) images.push(await ownMedia(env, key, image, "image"));
@@ -178,7 +190,7 @@ export async function startScene(env: Env, key: Key, id: string, sceneIndex: num
   // The paid call goes in the spend ledger before it is made.
   let call: string;
   try {
-    call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex] });
+    call = await recordCall(env, { accountId: row.account_id, reelId: id, scene: sceneIndex, take: 1, model: model.id, sceneSpec: scene, credits: shares[sceneIndex], recast: Boolean(plan.recast) });
   } catch (error) {
     // The price rose since the quote: the scene is not made, and its credits come back with the failed take.
     if (!(error instanceof PriceRoseError)) throw error;
@@ -208,6 +220,7 @@ type StoredStart = z.infer<typeof startSchema> & { origin: string };
 
 /** The video model's request for a scene; `text` (a reword) stands in for the scene's own prompt. */
 async function sceneRequest(env: Env, origin: string, plan: SlopPlan, sceneIndex: number, images: MediaRow[], audio: MediaRow | null, change: string | null, model: Pick<VideoModel, "id" | "resolution" | "references">, text: string | null): Promise<{ prompt: string; body: Record<string, unknown> }> {
+  if (plan.recast) return recastRequest(env, origin, text ? { ...plan, scenes: [{ ...plan.scenes[0], prompt: text }] } : plan, change);
   const scene = text ? { ...plan.scenes[sceneIndex], prompt: text } : plan.scenes[sceneIndex];
   const cast = scene.with ?? [];
   const look = styleById(plan.style)?.look ?? null;
@@ -273,6 +286,7 @@ async function advanceTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "acco
       else {
         await settleStatement(env, { reelId: reel.id, scene: take.scene, take: take.take }, "succeeded", typeof job.usage?.cost === "number" ? job.usage.cost : null).run();
         if (take.take > 1) await logReword(env, reel.id, take, "succeeded");
+        if (take.model === RECAST_MODEL) await env.DB.prepare("UPDATE reels SET status = 'succeeded', video_media = ?, finished_at = ? WHERE id = ? AND status = 'approved'").bind(media, now(), reel.id).run();
       }
       return;
     }
@@ -339,7 +353,7 @@ async function rewordTake(env: Env, reel: Pick<ReelRow, "id" | "key_id" | "accou
     const model = row.model_json ? (JSON.parse(row.model_json) as Pick<VideoModel, "id" | "resolution" | "references">) : await videoModel(env);
     const { prompt, body } = await sceneRequest(env, start.origin, plan, take.scene, images, audio, start.change ?? null, model, text);
     await env.DB.prepare("UPDATE takes SET prompt = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(prompt, reel.id, take.scene).run();
-    const call = await recordCall(env, { accountId: reel.account_id, reelId: reel.id, scene: take.scene, take: 2, model: model.id, sceneSpec: { ...scene, prompt: text }, credits: take.credits });
+    const call = await recordCall(env, { accountId: reel.account_id, reelId: reel.id, scene: take.scene, take: 2, model: model.id, sceneSpec: { ...scene, prompt: text }, credits: take.credits, recast: Boolean(plan.recast) });
     const job = await submitVideo(env, body);
     await env.DB.prepare("UPDATE takes SET job_id = ?, poll_url = ? WHERE reel_id = ? AND scene = ? AND take = 2").bind(job.id, job.polling_url ?? null, reel.id, take.scene).run();
     await noteJob(env, call, job.id);

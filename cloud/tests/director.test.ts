@@ -166,7 +166,7 @@ test("a chat turn that plans and quotes returns the quote, and the message is ch
   const calls = chatCalls.slice(before);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((c) => c.authorization === "Bearer sk-or-test" && c.body.model === "anthropic/claude-sonnet-5.5"));
-  assert.deepEqual(calls[0].body.tools.map((t) => t.function.name).sort(), ["list_library", "list_reels", "list_styles", "plan_reel", "quote_reel", "view_pictures"]);
+  assert.deepEqual(calls[0].body.tools.map((t) => t.function.name).sort(), ["list_library", "list_reels", "list_styles", "plan_reel", "quote_reel", "recast_video", "view_pictures"]);
   const firstUser = calls[0].body.messages.find((m) => m.role === "user") as { content: { type: string; image_url?: { url: string } }[] };
   assert.equal(firstUser.content.filter((p) => p.type === "image_url").length, 1, "the attached picture is shown, the song only named");
   assert.match(firstUser.content.find((p) => p.type === "image_url")?.image_url?.url ?? "", /^http:\/\/localhost\/v1\/files\/med_[0-9a-f]{16}\.png\?exp=/);
@@ -258,7 +258,7 @@ test("the studio shows the account, credit activity, the director and what this 
   assert.deepEqual(studio.credits.events.map((e: { reason: string; delta: number }) => [e.reason, e.delta]), [["refund", 22], ["spend", -25], ["grant", 200]]);
   assert.deepEqual(studio.chat, { available: true, reason: null, model: "anthropic/claude-sonnet-5.5" });
   assert.deepEqual([studio.generation.available, studio.generation.provider, studio.generation.model, studio.generation.reason], [true, "openrouter", "minimax/hailuo-3", null]);
-  assert.deepEqual([studio.takeframe.available, studio.recast.available, typeof studio.recast.reason], [true, false, "string"]);
+  assert.deepEqual([studio.takeframe.available, studio.recast.available, studio.recast.maxSeconds, typeof studio.recast.consent.text], [true, true, 15, "string"], "recasting is on when the model key is set");
   assert.ok(Array.isArray(studio.reels) && Array.isArray(studio.media) && studio.rights && studio.billing, "the existing fields stay");
 });
 

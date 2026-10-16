@@ -14,10 +14,10 @@ export class PriceRoseError extends Error {}
  * whose price rose above its approved credits' worth is refused first (unless SPEND_GUARD is "warn"): nothing is
  * recorded or paid, and the caller fails and refunds the take.
  */
-export async function recordCall(env: Env, call: { accountId: string | null; reelId: string; scene: number; take: number; model: string; sceneSpec: SlopScene; credits: number }): Promise<string> {
+export async function recordCall(env: Env, call: { accountId: string | null; reelId: string; scene: number; take: number; model: string; sceneSpec: SlopScene; credits: number; recast?: boolean }): Promise<string> {
   // The listed prices of the model the call runs on (the default or a picked one), when they are known.
   const prices = await pricesOf(env, call.model).catch(() => null);
-  const kind: SpendKind = spendKind(call.sceneSpec, Boolean(call.sceneSpec.lipSync), false);
+  const kind: SpendKind = spendKind(call.sceneSpec, Boolean(call.sceneSpec.lipSync), Boolean(call.recast));
   const estUsd = sceneCostUsd(call.sceneSpec, Boolean(call.sceneSpec.lipSync), prices);
   const drift = drifted(estUsd, call.credits, Number(env.CENTS_PER_CREDIT));
   if (drift) console.warn(JSON.stringify({ message: "a paid call costs more than its approved credits are worth", reel: call.reelId, scene: call.scene + 1, estUsd, credits: call.credits }));

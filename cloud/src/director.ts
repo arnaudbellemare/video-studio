@@ -17,6 +17,7 @@ import { balance, creditsForUsd, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
 import { fileLink, type MediaRow } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
+import { recastQuote } from "./recast.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
 import { plainPerSecond, quote, type reelView } from "./reels.ts";
 import { STYLES } from "./styles.ts";
@@ -109,6 +110,21 @@ const TOOLS = [
     },
   },
   {
+    name: "recast_video",
+    description: "Free; makes a quote card. The customer's own video (up to 15 s) redone with someone else in it: same motion, camera, timing and sound. Give the new person as a photo (media ref) or a description. Needs the customer's recast consent for that video, which only they can give with the tick box under the video on the page; if it is missing, tell them to tick it and ask again.",
+    parameters: {
+      type: "object",
+      properties: {
+        video: { type: "string", description: "media ref of the customer's video." },
+        photo: { type: ["string", "null"], description: "media ref of a photo of the new person, or null." },
+        description: { type: ["string", "null"], description: "The new person in words (looks, hair, clothes), or null to read it from the photo." },
+        title: { type: ["string", "null"], description: "Short title, or null." },
+      },
+      additionalProperties: false,
+      required: ["video", "photo", "description", "title"],
+    },
+  },
+  {
     name: "quote_reel",
     description: "Price a reel plan. This charges nothing: it shows the customer a quote card with an Approve button, and only their click spends credit. Call it once the customer has agreed on the scenes, or when they ask you to just go.",
     parameters: {
@@ -185,7 +201,8 @@ How to work:
 - Styles: a reel can be made in one look (${STYLES.map((s) => `${s.id}: ${s.name}, ${s.tagline.toLowerCase()}`).join("; ")}). When the customer names or picks one, pass its id as plan_reel's style; the look is added to every scene, so do not repeat it in prompts. Keep the plan's style when you quote it.
 - Write prompts the video model can act on: the subject from the picture, one clear action, a camera move, a style. Do not ask for text, logos or captions on screen.
 - Use only media refs the customer gave you or that list_library returns. Never invent refs.
-- Starting from one of their own videos, or recasting a video with new people, is not available here yet; say it is coming soon.
+- Recast: when the customer wants their own video redone with someone else in it (same moves, same sound), call recast_video with their video and a photo or description of the new person. Videos up to 15 s. Never recast a video of, or put in the face of, a public figure, celebrity or politician, or anyone the customer does not say agreed; refuse instead. The customer must tick the recast consent under the video on the page themselves; you cannot.
+- Starting a new reel from one of their own videos (other than a recast) is not available here yet; say it is coming soon.
 - You never spend credit and never start a render. After quote_reel, tell them to check the quote card and press Approve if it looks right.
 - Refuse plans that put a real, identifiable person in a sexual, humiliating or deceptive scene, that depict minors in any sexual or harmful way, or that impersonate a public figure as if real. Pictures of the customer and friends having fun are fine.`;
 }
@@ -392,6 +409,10 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         quoted = await quote(env, key, JSON.parse(JSON.stringify(plan)), origin, parsed.data.model ?? null);
         const seconds = quoted.scenes.reduce((total, s) => total + s.seconds, 0);
         return { text: `Quote ${quoted.id}: ${seconds} s of video, ${quoted.credits} credits. The customer now sees the quote card with an Approve button; the quote expires in 30 minutes.` };
+      }
+      if (name === "recast_video") {
+        quoted = await recastQuote(env, key, withoutNulls(input as Record<string, unknown>, []), origin);
+        return { text: `Quote ${quoted.id}: a ${quoted.scenes[0].seconds} s recast, ${quoted.credits} credits. The customer now sees the quote card with an Approve button; the quote expires in 30 minutes.` };
       }
       throw new HttpError(400, "unknown_tool", `no tool ${name}`);
     };

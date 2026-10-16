@@ -9,6 +9,7 @@ import { type Env, HttpError } from "./env.ts";
 import { listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, startScene } from "./reels.ts";
+import { recastQuote } from "./recast.ts";
 import { listRefs } from "./refs.ts";
 import { listStarters } from "./starters.ts";
 import { listTemplates, tryTemplate } from "./templates.ts";
@@ -83,6 +84,13 @@ const TOOLS: Tool[] = [
     inputSchema: obj({ plan: { type: "object", description: "The reel plan" }, model: str("Optional video model id from list_models") }, ["plan"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (env, key, args, origin) => ({ reel: await quote(env, key, args.plan, origin, typeof args.model === "string" ? args.model : null) }),
+  },
+  {
+    name: "recast_video", title: "Quote a recast",
+    description: "Free quote: the customer's own video (up to 15 s, from list_media) redone with someone else in it, same motion, camera, timing and sound. Give the new person as a photo ref or a description. Needs the customer's own recast consent for that video, ticked on slopacc.com (you cannot give it). Never public figures, celebrities or politicians, or anyone who did not agree.",
+    inputSchema: obj({ video: str("media ref of the video"), photo: str("Optional media ref of a photo of the new person"), description: str("Optional: the new person in words"), title: str("Optional title") }, ["video"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (env, key, args, origin) => ({ reel: await recastQuote(env, key, args, origin) }),
   },
   {
     name: "get_reel", title: "Reel", description: "A reel's status, price, scenes and, once made, each scene's clip link.",
