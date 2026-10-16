@@ -331,8 +331,8 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
 }
-.legal { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 28px 16px 22px; font-size: 11px; }
-.legal a { color: var(--muted); text-decoration: none; opacity: .7; }
+.legal { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; padding: 28px 16px 22px; font-size: 12px; }
+.legal a { color: var(--muted); text-decoration: none; }
 .legal a:hover { color: var(--text); opacity: 1; }
 /* templates (Melius-style "Try template") */
 .tpl-pane { padding: 4px 2px; }
@@ -463,6 +463,17 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .mchip { display: inline-flex; gap: 5px; align-items: center; padding: 2px 4px 2px 2px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface-2); }
 .mchip img { width: 18px; height: 18px; border-radius: 9px; object-fit: cover; }
 .mchip button { background: none; border: 0; color: var(--muted); padding: 0 2px; }
+/* "About": plain HTML for visitors and crawlers (build-seo.ts), hidden once someone is signed in. */
+.about { max-width: 680px; margin: 48px auto 0; padding: 0 16px; color: #d6d7db; font-size: 14px; line-height: 1.65; }
+.about h2 { font-size: 20px; margin: 0 0 8px; color: var(--text); }
+.about h3 { font-size: 15px; margin: 24px 0 6px; color: var(--text); }
+.about a { color: var(--blue); }
+.about ol, .about ul { padding-left: 20px; }
+.about dt { font-weight: 600; color: var(--text); margin-top: 12px; }
+.about dd { margin: 2px 0 0; }
+body.signed-in .about { display: none; }
+/* The sign-in box draws after the script loads: its room is held so the About text below does not jump. */
+body:not(.signed-in) #view { min-height: 440px; }
 </style>
 <script type="module" src="/studio-cloud.js"></script>
 </head>
@@ -797,6 +808,7 @@ function goCredits() {
 
 /* ----------------------------------------------------------------- sign in */
 function showSignIn(msg) {
+  document.body.classList.remove('signed-in');
   ui = null;
   $('#heroTitle').textContent = 'Make slop video that slaps.';
   renderTopbar(false);
@@ -921,6 +933,7 @@ function signOut(msg, silent) {
 
 /* ---------------------------------------------------------------- app shell */
 function enterApp(preloaded) {
+  document.body.classList.add('signed-in');
   S.thread = []; S.chips = []; S.loaded = false;
   buildApp();
   if (preloaded) { applyData(preloaded); schedule(); } else refresh();
@@ -1878,7 +1891,13 @@ async function loadTemplates() {
   try { const r = await api('/v1/templates'); tpl.list = r.templates; if (r.starters) starters = r.starters; tpl.error = null; }
   catch (e) { tpl.error = e.message; }
   renderTemplates();
+  // Arrived from a template's page (/?template=<id>, kept through signing in): open that template once.
+  let wanted = null;
+  try { wanted = sessionStorage.getItem(WANTED_TEMPLATE); sessionStorage.removeItem(WANTED_TEMPLATE); } catch (_) { /* storage blocked */ }
+  const t = wanted && (tpl.list || []).find((x) => x.id === wanted);
+  if (t) openTemplate(t, null);
 }
+const WANTED_TEMPLATE = 'slopacc.template';
 function previewNode(t) {
   const poster = t.poster && safeUrl(t.poster);
   if (t.preview && safeUrl(t.preview)) {
@@ -3011,6 +3030,8 @@ function applyData(d) {
   }
   S.data = d; S.loaded = true;
   renderAll();
+  // Came from a template's page: once the studio has loaded, its Templates tab opens and loadTemplates opens it.
+  if (first) { let wanted = null; try { wanted = sessionStorage.getItem(WANTED_TEMPLATE); } catch (_) { /* storage blocked */ } if (wanted) setTab('templates'); }
 }
 function schedule() {
   clearTimeout(S.timer);
@@ -3052,6 +3073,11 @@ function boot() {
   }
   if (signinError) history.replaceState(null, '', location.pathname);
   S.key = readKey();
+  const wantedTemplate = new URLSearchParams(location.search).get('template');
+  if (wantedTemplate && /^[a-z0-9-]{1,60}$/.test(wantedTemplate)) {
+    try { sessionStorage.setItem(WANTED_TEMPLATE, wantedTemplate); } catch (_) { /* storage blocked */ }
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
   const q = new URLSearchParams(location.search).get('credits');
   if (q) {
     history.replaceState(null, '', location.pathname);

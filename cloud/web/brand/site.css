@@ -1,0 +1,17 @@
+/* The crawlable pages (template gallery and template pages), on top of legal.css. */
+main { max-width: 960px; }
+.muted { color: var(--muted); }
+.cta { display: inline-block; margin: 8px 0; padding: 10px 16px; border-radius: 8px; background: #2f6fe0; color: #fff; text-decoration: none; font-weight: 600; }
+.cta:hover { background: #3a7bf0; }
+.poster { display: block; width: min(320px, 100%); height: auto; border-radius: 14px; border: 1px solid var(--line); margin: 8px 0 12px; }
+.tpl-cards { list-style: none; padding: 0; margin: 12px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.tpl-cards.small { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.tpl-cards a { display: grid; gap: 4px; color: var(--text); text-decoration: none; }
+.tpl-cards img { width: 100%; height: auto; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); background: #222327; }
+.tpl-cards strong { font-size: 14px; }
+.tpl-cards span { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.tpl-cards a:hover strong { color: var(--accent); }
+.tpl-page { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; align-items: start; }
+.tpl-page .poster { width: 100%; margin: 0; position: sticky; top: 16px; }
+.tpl-page h2:first-of-type { margin-top: 16px; }
+@media (max-width: 640px) { .tpl-page { grid-template-columns: 1fr; } .tpl-page .poster { position: static; width: min(260px, 100%); } }

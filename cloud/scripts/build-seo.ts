@@ -1,0 +1,243 @@
+// What search engines and AI assistants read about slopacc.com, built from the app's own data so it never drifts:
+// the studio page's <head> (description, canonical, share cards, structured data) and a plain-HTML "About" that
+// needs no JavaScript; a crawlable template gallery with one page per template; sitemap.xml, robots.txt and
+// llms.txt. Run by `npm run build:web` (bundled by esbuild first) on .build/public before it is synced to public/.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+// The Worker first, in its own module order (its modules import each other in a cycle that only resolves from there).
+import "../src/worker.ts";
+import { join } from "node:path";
+import { PACKS, packCredits } from "../src/billing.ts";
+import type { Env } from "../src/env.ts";
+import { TEMPLATES, type Template } from "../src/templates.ts";
+
+const SITE = "https://slopacc.com";
+const OUT = process.argv[2] ?? ".build/public";
+const TODAY = new Date().toISOString().slice(0, 10);
+
+/** wrangler.jsonc's vars (comments stripped outside strings), for the live pack credits and welcome credits. */
+function vars(): Record<string, string> {
+  const text = readFileSync("wrangler.jsonc", "utf8");
+  let out = "", inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) { out += c; if (c === "\\") { out += text[++i]; } else if (c === '"') inString = false; continue; }
+    if (c === '"') { inString = true; out += c; continue; }
+    if (c === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i += 1; out += "\n"; continue; }
+    out += c;
+  }
+  return (JSON.parse(out.replace(/,(\s*[}\]])/g, "$1")) as { vars: Record<string, string> }).vars;
+}
+const env = vars() as unknown as Env;
+const welcome = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
+const packs = PACKS.map((p) => ({ ...p, dollars: p.cents / 100, credits: packCredits(env, p.cents, p.id) }));
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const fmt = (n: number) => n.toLocaleString("en-US");
+const seconds = (t: Template) => t.scenes.reduce((a, s) => a + s.seconds, 0);
+const needs = (t: Template) => t.inputs.map((i) => `${i.label.toLowerCase()}${i.required ? "" : " (optional)"}`).join(", ");
+const shape = (t: Template) => ({ "9:16": "vertical 9:16", "16:9": "wide 16:9", "1:1": "square 1:1" })[t.aspect];
+/** A scene's prompt for people: the cast names read as "your character" and so on, the first letter capitalised. */
+const sentence = (prompt: string) => {
+  const said = prompt.replace(/\b(STAR|PRODUCT|OUTFIT)\b/g, (m) => ({ STAR: "your character", PRODUCT: "your product", OUTFIT: "the outfit" })[m] as string);
+  return said.charAt(0).toUpperCase() + said.slice(1);
+};
+const jsonLd = (data: unknown) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+
+const DESCRIPTION = "slop/acc is an AI video studio for memes, UGC and short marketing videos: pick a template or describe an idea, add your character, product or song, see the exact price, and get a finished vertical video.";
+
+const FAQ: [string, string][] = [
+  ["What is slop/acc?", "An AI video studio in the browser for meme videos, UGC-style ads and short marketing clips. You start from one of its templates or describe an idea to its director, add a photo of your character or product (and a song if you want it cut to the beat), and it makes every scene with an AI video model and cuts them into one video."],
+  ["How much does a video cost?", `You pay with credits: 1 credit is 1 cent. Packs are ${packs.map((p) => `$${p.dollars} for ${fmt(p.credits)} credits`).join(", ")}. Most videos cost between about 10 and 45 credits a second depending on the model, and you always see the exact price of a video before you approve it; nothing is charged for a quote.${welcome ? ` New accounts get ${welcome} free credits to try it.` : ""}`],
+  ["Which AI video models does it use?", "It picks a model for each scene automatically, or you choose one: Hailuo, Kling, Veo, Runway, Wan and Grok Imagine, through OpenRouter."],
+  ["Can I put my own face or product in a video?", "Yes: your character, product or outfit goes in as a reference picture. Talking videos and face swaps of a real person need that person's consent, ticked for that photo, and public figures are refused."],
+  ["What happens if a scene fails?", "A scene that fails or that the model refuses is refunded automatically, so you only pay for scenes that were made."],
+  ["Can I use it from Claude, Cursor or another AI app?", "Yes. slop/acc has an MCP server at https://slopacc.com/mcp: connect it with your own key and an AI app can browse templates, get free quotes, and make videos you approved."],
+  ["Do I need to know how to edit video?", "No. Templates come with the scenes, camera moves, pacing and style already written; you add your pictures and approve the price."],
+];
+
+/** The studio page: a full <head> and an About section that reads without JavaScript. */
+function studioPage(): void {
+  const path = join(OUT, "index.html");
+  let html = readFileSync(path, "utf8");
+  const head = [
+    `<title>slop/acc · AI meme, UGC and marketing video studio</title>`,
+    `<meta name="description" content="${esc(DESCRIPTION)}">`,
+    `<link rel="canonical" href="${SITE}/">`,
+    `<link rel="icon" href="/favicon.ico" sizes="48x48">`,
+    `<link rel="icon" href="/icon.svg" type="image/svg+xml">`,
+    `<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
+    `<link rel="manifest" href="/site.webmanifest">`,
+    `<meta name="theme-color" content="#16171a">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="slop/acc">`,
+    `<meta property="og:title" content="slop/acc · AI meme, UGC and marketing video studio">`,
+    `<meta property="og:description" content="${esc(DESCRIPTION)}">`,
+    `<meta property="og:url" content="${SITE}/">`,
+    `<meta property="og:image" content="${SITE}/og.jpg">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image:alt" content="slop/acc: AI video templates">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    jsonLd({
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "Organization", "@id": `${SITE}/#org`, name: "slop/acc", url: `${SITE}/`, logo: `${SITE}/apple-touch-icon.png` },
+        { "@type": "WebSite", "@id": `${SITE}/#site`, name: "slop/acc", url: `${SITE}/`, publisher: { "@id": `${SITE}/#org` } },
+        {
+          "@type": "WebApplication", name: "slop/acc", url: `${SITE}/`, applicationCategory: "MultimediaApplication", operatingSystem: "Web browser",
+          description: DESCRIPTION, publisher: { "@id": `${SITE}/#org` },
+          offers: { "@type": "AggregateOffer", priceCurrency: "USD", lowPrice: Math.min(...packs.map((p) => p.dollars)), highPrice: Math.max(...packs.map((p) => p.dollars)), offerCount: packs.length },
+        },
+        { "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
+      ],
+    }),
+  ].join("\n");
+  html = html.replace(/<title>slop\/acc<\/title>\n<link rel="icon"[^\n]*\n/, `${head}\n`);
+  if (!html.includes('rel="canonical"')) throw new Error("build-seo: the studio page's <title> and icon lines changed; update studioPage()");
+  const featured = TEMPLATES.slice(0, 12);
+  const about = `<section class="about" id="about" aria-labelledby="about-h">
+<h2 id="about-h">AI videos for memes, UGC and marketing</h2>
+<p>${esc(DESCRIPTION)}</p>
+<h3>How it works</h3>
+<ol>
+<li><strong>Pick a template or describe it.</strong> ${TEMPLATES.length} ready-made formats, from <a href="/templates/rave-celebration/">rave celebrations</a> to <a href="/templates/product-in-hand/">product-in-hand ads</a>, or tell the director what you want.</li>
+<li><strong>Add your pictures.</strong> Your character, product or outfit (or one of the starter cast), and a song if it should be cut on the beat.</li>
+<li><strong>See the price, then approve.</strong> Every scene is priced before anything is paid; a scene that fails is refunded.</li>
+<li><strong>Get one finished video.</strong> Each scene is made with an AI video model (Hailuo, Kling, Veo, Runway, Wan or Grok Imagine) and cut together in your browser.</li>
+</ol>
+<h3>Templates</h3>
+<ul class="about-tpl">${featured.map((t) => `<li><a href="/templates/${t.id}/">${esc(t.name)}</a>: ${esc(t.tagline)}</li>`).join("")}</ul>
+<p><a href="/templates/">All ${TEMPLATES.length} templates →</a></p>
+<h3>Pricing</h3>
+<p>Credits, 1 credit = 1 cent: ${packs.map((p) => `<strong>$${p.dollars}</strong> for ${fmt(p.credits)}`).join(" · ")}.${welcome ? ` ${welcome} free credits when you sign up.` : ""} No subscription.</p>
+<h3>Questions</h3>
+<dl>${FAQ.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join("")}</dl>
+</section>
+`;
+  html = html.replace('<footer class="legal">', `${about}<footer class="legal"><a href="/templates/">Templates</a>`);
+  writeFileSync(path, html);
+}
+
+const pageHead = (title: string, description: string, url: string, image: string | null, extra = "") => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${url}">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#16171a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="slop/acc">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${url}">
+<meta property="og:image" content="${image ?? `${SITE}/og.jpg`}">
+<meta name="twitter:card" content="${image ? "summary" : "summary_large_image"}">
+<link rel="stylesheet" href="/legal.css">
+<link rel="stylesheet" href="/site.css">
+${extra}
+</head>
+<body>
+<main>
+<a class="home" href="/">← slop/acc</a>
+`;
+const pageFoot = `<footer><a href="/">Studio</a><a href="/templates/">Templates</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refunds">Refunds</a><a href="/contact">Contact</a></footer>
+</main>
+</body>
+</html>
+`;
+const crumbs = (items: [string, string][]) => jsonLd({ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: items.map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item })) });
+
+/** The gallery and one page per template. */
+function templatePages(): void {
+  const groups: [Template["group"], string][] = [["slop", "Meme and slop formats"], ["marketing", "Marketing and UGC"]];
+  const card = (t: Template) => `<li><a href="/templates/${t.id}/"><img src="/templates/${t.id}.webp" alt="${esc(`${t.name}: ${t.tagline}`)}" width="576" height="1008" loading="lazy" decoding="async"><strong>${esc(t.name)}</strong><span>${esc(t.tagline)}</span></a></li>`;
+  const gallery = pageHead(`AI video templates · slop/acc`, `${TEMPLATES.length} AI video templates for memes, UGC and marketing: add your character, product or song and get a finished vertical video.`, `${SITE}/templates/`, null,
+    crumbs([["slop/acc", `${SITE}/`], ["Templates", `${SITE}/templates/`]]) +
+    jsonLd({ "@context": "https://schema.org", "@type": "ItemList", itemListElement: TEMPLATES.map((t, i) => ({ "@type": "ListItem", position: i + 1, url: `${SITE}/templates/${t.id}/`, name: t.name })) })) +
+    `<h1>AI video templates</h1>
+<p class="sub">${TEMPLATES.length} ready-made formats. Add your pictures (and a song if you like), see the exact price, approve, and get the video.</p>
+${groups.map(([g, title]) => `<h2>${title}</h2><ul class="tpl-cards">${TEMPLATES.filter((t) => t.group === g).map(card).join("")}</ul>`).join("\n")}
+<p><a class="cta" href="/">Open the studio</a></p>
+` + pageFoot;
+  mkdirSync(join(OUT, "templates"), { recursive: true });
+  writeFileSync(join(OUT, "templates", "index.html"), gallery);
+  for (const t of TEMPLATES) {
+    const description = `${t.tagline}. An AI video template on slop/acc: add ${needs(t)}, and get a ${seconds(t)}-second ${shape(t)} video in ${t.scenes.length} scenes.`;
+    const others = TEMPLATES.filter((o) => o.id !== t.id && o.group === t.group).slice(0, 6);
+    const page = pageHead(`${t.name} AI video template · slop/acc`, description, `${SITE}/templates/${t.id}/`, `${SITE}/templates/${t.id}.webp`,
+      crumbs([["slop/acc", `${SITE}/`], ["Templates", `${SITE}/templates/`], [t.name, `${SITE}/templates/${t.id}/`]])) +
+      `<h1>${esc(t.name)}</h1>
+<p class="sub">${esc(t.tagline)}.</p>
+<div class="tpl-page">
+<img class="poster" src="/templates/${t.id}.webp" alt="${esc(`${t.name}: ${t.tagline}`)}" width="576" height="1008">
+<div>
+<p><a class="cta" href="/?template=${t.id}">Try ${esc(t.name)}</a></p>
+<h2>What you add</h2>
+<ul>${t.inputs.map((i) => `<li><strong>${esc(i.label)}</strong>${i.required ? "" : " (optional)"}: ${esc(i.hint)}</li>`).join("")}</ul>
+<h2>What you get</h2>
+<p>A ${seconds(t)}-second ${shape(t)} video in ${t.scenes.length} scenes${t.pace === "music" ? ", cut to your song" : t.pace === "hype" ? ", fast and loud" : ""}. Each scene is made by an AI video model with your pictures as references; you see the exact price in credits before anything is charged, and a scene that fails is refunded.</p>
+<h2>The scenes</h2>
+<ol>${t.scenes.map((s) => `<li>${esc(sentence(s.prompt))} <span class="muted">(${s.seconds} s)</span></li>`).join("")}</ol>
+</div>
+</div>
+${others.length ? `<h2>More like this</h2><ul class="tpl-cards small">${others.map(card).join("")}</ul>` : ""}
+` + pageFoot;
+    mkdirSync(join(OUT, "templates", t.id), { recursive: true });
+    writeFileSync(join(OUT, "templates", t.id, "index.html"), page);
+  }
+}
+
+/** sitemap.xml, robots.txt and llms.txt. */
+function crawlFiles(): void {
+  const urls = [`${SITE}/`, `${SITE}/templates/`, ...TEMPLATES.map((t) => `${SITE}/templates/${t.id}/`), ...["terms", "privacy", "refunds", "contact"].map((p) => `${SITE}/${p}`)];
+  writeFileSync(join(OUT, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `  <url><loc>${u}</loc><lastmod>${TODAY}</lastmod></url>`).join("\n")}
+</urlset>
+`);
+  writeFileSync(join(OUT, "robots.txt"), `User-agent: *
+Allow: /
+Disallow: /v1/
+Disallow: /mcp
+Disallow: /edit/
+
+Sitemap: ${SITE}/sitemap.xml
+`);
+  writeFileSync(join(OUT, "llms.txt"), `# slop/acc
+
+> ${DESCRIPTION}
+
+slop/acc (${SITE}) makes short AI videos in the browser: meme and "slop" formats, UGC-style ads, product videos and music videos. Each scene is generated by an AI video model (Hailuo, Kling, Veo, Runway, Wan or Grok Imagine, through OpenRouter) with the person's own pictures as references, then the scenes are cut into one video.
+
+## Pricing
+
+- Credits, 1 credit = 1 US cent, no subscription: ${packs.map((p) => `$${p.dollars} = ${fmt(p.credits)} credits`).join("; ")}.
+- Most videos cost about 10 to 45 credits a second depending on the model; the exact price is shown before anything is charged, and failed scenes are refunded.${welcome ? `\n- New accounts get ${welcome} free credits.` : ""}
+
+## Features
+
+- ${TEMPLATES.length} templates: ${TEMPLATES.map((t) => t.name).join(", ")}.
+- A director that plans a video from a description.
+- Talking avatars and face swaps (recast) with the pictured person's consent; public figures are refused.
+- Restyle a video in another look, or continue a clip.
+- Free in-browser voices, and paid studio voices.
+- An MCP server for AI apps (Claude Code, Cursor and others): ${SITE}/mcp, authenticated with the customer's own key.
+
+## Pages
+
+- [Studio](${SITE}/): sign in with Google or an emailed code
+- [Templates](${SITE}/templates/): every template with its scenes
+${TEMPLATES.map((t) => `- [${t.name}](${SITE}/templates/${t.id}/): ${t.tagline}`).join("\n")}
+- [Terms](${SITE}/terms), [Privacy](${SITE}/privacy), [Refunds](${SITE}/refunds), [Contact](${SITE}/contact)
+`);
+}
+
+studioPage();
+templatePages();
+crawlFiles();
+console.log(`build-seo: ${TEMPLATES.length} template pages, sitemap of ${TEMPLATES.length + 6} URLs`);
