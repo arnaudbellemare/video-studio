@@ -6,9 +6,9 @@
 // (TIERS: our cost x the multiplier, capped); the free voices are Kokoro, made in the person's browser.
 import { z } from "zod";
 import { type Key, requireRights } from "./auth.ts";
-import { type Env, HttpError } from "./env.ts";
-import { balance, creditsForUsd, spendStatement } from "./credits.ts";
-import { deleteMedia, fileLink, storeMedia } from "./media.ts";
+import { type Env, HttpError, now } from "./env.ts";
+import { balance, creditsForUsd } from "./credits.ts";
+import { fileLink, storeMedia } from "./media.ts";
 
 /** The voices OpenRouter's audio guide names; others are added after a live call shows them. */
 export const VOICES = [
@@ -95,36 +95,52 @@ export async function speak(env: Env, key: Key, body: unknown) {
   if (!parsed.success) throw new HttpError(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "voice"}: ${i.message}`).join("; "));
   if (!key.accountId) throw new HttpError(403, "no_account", "this key has no credit account");
   const tier = TIERS[parsed.data.quality ?? "standard"];
-  const have = await balance(env, key.accountId);
-  if (have < tier.cap) throw new HttpError(402, "insufficient_credits", `a ${tier.name.toLowerCase()} voice can cost up to ${tier.cap} credits and the balance is ${have}; the free voice costs nothing`, { balance: have, needed: tier.cap });
-  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE key_id = ? AND name LIKE 'voice-%' AND created_at > ?")
-    .bind(key.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number }>();
-  if ((today?.n ?? 0) >= VOICES_PER_DAY) throw new HttpError(429, "too_many_voices", `at most ${VOICES_PER_DAY} voices a day`);
-  const response = await fetch(new URL(`${env.OPENROUTER_BASE}/api/v1/chat/completions`), {
-    method: "POST",
-    redirect: "manual",
-    headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "X-Title": "slopacc" },
-    body: JSON.stringify({
-      model: tier.model(env), stream: true, usage: { include: true },
-      modalities: ["text", "audio"], audio: { voice: parsed.data.voice, format: "pcm16" },
-      messages: [{ role: "system", content: SYSTEM }, { role: "user", content: parsed.data.text }],
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!response.ok) throw new HttpError(502, "provider_error", `the voice could not be made (${response.status})`);
-  const sse = await response.text();
-  const pcm = audioFromStream(sse);
-  if (pcm.length < RATE) throw new HttpError(502, "provider_error", "the voice came back empty; try again (nothing was charged)");
-  const wav = pcmToWav(pcm);
-  const id = await storeMedia(env, key.id, wav.buffer as ArrayBuffer, "wav", "audio", `voice-${parsed.data.voice}.wav`, "take", wav.length);
-  // Charged once the voice exists: the reported cost x the multiplier, at least 1, at most the cap (the cap when
-  // the cost is not reported). If the balance dropped meanwhile, the voice is dropped and nothing is charged.
+  // The hold: the most this voice can cost, spent before the model is called (only if the balance covers it and
+  // the day's voices are not used up, in one statement), so parallel requests can never get calls for free.
+  const hold = `voice:${crypto.randomUUID()}`;
+  const accountId = key.accountId;
+  const held = await env.DB.prepare(
+    `INSERT INTO credit_events (account_id, delta, reason, ref, created_at)
+     SELECT ?1, ?2, 'spend', ?3, ?4
+     WHERE (SELECT COALESCE(SUM(delta), 0) FROM credit_events WHERE account_id = ?1) >= ?5
+       AND (SELECT COUNT(*) FROM credit_events WHERE account_id = ?1 AND reason = 'spend' AND ref LIKE 'voice:%' AND created_at > ?6) < ?7`,
+  ).bind(accountId, -tier.cap, hold, now(), tier.cap, new Date(Date.now() - 86_400_000).toISOString(), VOICES_PER_DAY).run();
+  if (held.meta.changes !== 1) {
+    const have = await balance(env, accountId);
+    if (have < tier.cap) throw new HttpError(402, "insufficient_credits", `a ${tier.name.toLowerCase()} voice can cost up to ${tier.cap} credits and the balance is ${have}; the free voice costs nothing`, { balance: have, needed: tier.cap });
+    throw new HttpError(429, "too_many_voices", `at most ${VOICES_PER_DAY} voices a day`);
+  }
+  // What comes back of the hold, once: the whole of it when no voice is made, the rest over its price when one is.
+  const giveBack = (credits: number) => env.DB.prepare("INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at) SELECT ?, ?, 'refund', ?, ? WHERE ? > 0")
+    .bind(accountId, credits, hold, now(), credits).run();
+  let made: { sse: string; pcm: Uint8Array; id: string };
+  try {
+    const response = await fetch(new URL(`${env.OPENROUTER_BASE}/api/v1/chat/completions`), {
+      method: "POST",
+      redirect: "manual",
+      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, "content-type": "application/json", "X-Title": "slopacc" },
+      body: JSON.stringify({
+        model: tier.model(env), stream: true, usage: { include: true },
+        modalities: ["text", "audio"], audio: { voice: parsed.data.voice, format: "pcm16" },
+        messages: [{ role: "system", content: SYSTEM }, { role: "user", content: parsed.data.text }],
+      }),
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!response.ok) throw new HttpError(502, "provider_error", `the voice could not be made (${response.status}); nothing was charged`);
+    const sse = await response.text();
+    const pcm = audioFromStream(sse);
+    if (pcm.length < RATE) throw new HttpError(502, "provider_error", "the voice came back empty; try again (nothing was charged)");
+    const wav = pcmToWav(pcm);
+    made = { sse, pcm, id: await storeMedia(env, key.id, wav.buffer as ArrayBuffer, "wav", "audio", `voice-${parsed.data.voice}.wav`, "take", wav.length) };
+  } catch (error) {
+    await giveBack(tier.cap);
+    throw error;
+  }
+  // Charged what it cost: the reported cost x the multiplier, at least 1, at most the hold (the whole hold when
+  // the cost is not reported); the rest of the hold comes back.
+  const { sse, pcm, id } = made;
   const cost = costFromStream(sse);
   const credits = cost === null ? tier.cap : Math.min(tier.cap, Math.max(1, creditsForUsd(env, cost)));
-  const paid = await spendStatement(env, key.accountId, credits, `voice:${id}`).run();
-  if (paid.meta.changes !== 1) {
-    await deleteMedia(env, id);
-    throw new HttpError(402, "insufficient_credits", `this voice costs ${credits} credits; the free voice costs nothing`, { needed: credits });
-  }
+  await giveBack(tier.cap - credits);
   return { voice: `media:${id}`, url: await fileLink(env, "", { id, ext: "wav" }), seconds: Math.round((pcm.length / (RATE * 2)) * 100) / 100, name: parsed.data.voice, quality: parsed.data.quality ?? "standard", credits, costReported: cost !== null };
 }

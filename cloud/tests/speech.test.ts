@@ -58,3 +58,13 @@ test("not enough credit means no call at all, and an empty voice costs nothing",
   assert.equal(await balance(key), 50, "nothing charged");
   mode = "cost";
 });
+
+test("parallel requests on a balance that covers one voice make one call; the rest are refused before the model", async () => {
+  const key = await person(30);
+  mode = "cost";
+  const before = asked.length;
+  const answers = await Promise.all(Array.from({ length: 6 }, () => w.call("POST", "/v1/avatar/speak", key, { text: "Parallel voice.", voice: "nova", quality: "studio" })));
+  assert.deepEqual(answers.map((a) => a.status).sort(), [201, 402, 402, 402, 402, 402]);
+  assert.equal(asked.length - before, 1, "the model was asked once");
+  assert.equal(await balance(key), 15, "the one voice's price, the rest of its hold back");
+});
