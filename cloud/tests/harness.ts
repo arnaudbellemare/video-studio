@@ -89,7 +89,7 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
   const signIn = async (email: string, ip = `10.9.${Math.floor(++addresses / 250)}.${addresses % 250}`) => {
     const sent = await call("POST", "/v1/auth/code", null, { email, turnstile: "turnstile-ok" }, undefined, { "cf-connecting-ip": ip });
     assert.equal(sent.status, 202, JSON.stringify(sent.body));
-    const verified = await call("POST", "/v1/auth/verify", null, { email, code: codeFor(email) });
+    const verified = await call("POST", "/v1/auth/verify", null, { email, code: codeFor(email) }, undefined, { "cf-connecting-ip": ip });
     assert.equal(verified.status, 201, JSON.stringify(verified.body));
     return verified.body.apiKey as string;
   };

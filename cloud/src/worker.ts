@@ -114,12 +114,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   // "Continue with Google": off to Google, and back with the person signed in (the key in the URL fragment).
   if (method === "GET" && url.pathname === "/v1/auth/google/start") return googleStart(env, origin);
-  if (method === "GET" && url.pathname === "/v1/auth/google/callback") return googleCallback(env, request, origin);
+  if (method === "GET" && url.pathname === "/v1/auth/google/callback") return googleCallback(env, request, origin, ip);
   if (method === "POST" && (url.pathname === "/v1/auth/code" || url.pathname === "/v1/auth/verify")) {
     if (env.SIGNUPS_OPEN !== "true") throw new HttpError(503, "signups_closed", "slopacc is not open yet");
     const body = (await readJson(request)) as Record<string, unknown>;
     if (url.pathname === "/v1/auth/code") return json(202, await requestCode(env, body, ip));
-    return json(201, await verifyCode(env, body));
+    return json(201, await verifyCode(env, body, ip));
   }
   // Stripe calls this with a signed event; the signature is the authentication.
   if (method === "POST" && url.pathname === "/v1/billing/webhook") return json(200, await stripeWebhook(env, request));

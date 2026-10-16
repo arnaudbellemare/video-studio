@@ -71,7 +71,7 @@ export function idClaims(idToken: string): Claims {
 }
 
 /** GET /v1/auth/google/callback: Google's answer checked, the person signed in, the key handed to the page. */
-export async function googleCallback(env: Env, request: Request, origin: string): Promise<Response> {
+export async function googleCallback(env: Env, request: Request, origin: string, ip = "unknown"): Promise<Response> {
   const url = new URL(request.url);
   if (url.searchParams.get("error")) return back(origin, "signin_error=google_cancelled");
   const flow = await openFlow(env, request.headers.get("cookie"));
@@ -91,7 +91,7 @@ export async function googleCallback(env: Env, request: Request, origin: string)
   if (!verified || !claims.email) return back(origin, "signin_error=google_unverified_email");
   // Known by `sub` first (their email at Google may have changed since); else the account with this verified email.
   const linked = await env.DB.prepare("SELECT a.email FROM identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider = 'google' AND i.subject = ?").bind(claims.sub).first<{ email: string }>();
-  const issued = await issueKey(env, linked?.email ?? claims.email);
+  const issued = await issueKey(env, linked?.email ?? claims.email, ip);
   await env.DB.prepare("INSERT INTO identities (provider, subject, account_id, email, created_at, last_seen_at) VALUES ('google', ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET email = excluded.email, last_seen_at = excluded.last_seen_at")
     .bind(claims.sub, issued.account.id, claims.email.toLowerCase(), now(), now()).run();
   return back(origin, `signin=${issued.apiKey}`);

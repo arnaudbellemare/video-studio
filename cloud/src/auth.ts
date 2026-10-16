@@ -69,7 +69,7 @@ export async function requestCode(env: Env, input: { email?: unknown; turnstile?
  * Trades a correct code for a new key (shown once). The first correct code for an email creates its account,
  * so an account always belongs to whoever reads that inbox. A code works once and allows a few guesses.
  */
-export async function verifyCode(env: Env, input: { email?: unknown; code?: unknown }): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
+export async function verifyCode(env: Env, input: { email?: unknown; code?: unknown }, ip = "unknown"): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
   const email = normalEmail(input?.email);
   const code = typeof input?.code === "string" ? input.code.trim() : "";
   const wrong = new HttpError(400, "invalid_code", "that code is wrong or expired; ask for a new one");
@@ -84,11 +84,40 @@ export async function verifyCode(env: Env, input: { email?: unknown; code?: unkn
   // Spend the code: only one caller deletes it, and only that caller gets a key.
   const spent = await env.DB.prepare("DELETE FROM login_codes WHERE email = ? AND code_hash = ?").bind(email, given).run();
   if (spent.meta.changes !== 1) throw wrong;
-  return issueKey(env, email);
+  return issueKey(env, email, ip);
+}
+
+/** Welcome credits from one network address in a day, at most. */
+export const WELCOME_PER_IP_PER_DAY = 3;
+
+/**
+ * The inbox an address delivers to, for the welcome credits: the +tag dropped (most mail providers deliver
+ * name+anything to name), and for Gmail the dots too and googlemail.com as gmail.com.
+ */
+export function inboxOf(email: string): string {
+  const at = email.lastIndexOf("@");
+  let local = email.slice(0, at).split("+")[0];
+  let domain = email.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
+/**
+ * A new account's one-time credits: claimed by its inbox (once ever) and its address (a few a day) in one
+ * statement, so neither aliases nor parallel sign-ups get more; the grant's ref keeps it once per account too.
+ */
+async function welcome(env: Env, accountId: string, email: string, ip: string, credits: number): Promise<void> {
+  const since = new Date(Date.now() - 86400_000).toISOString();
+  const claimed = await env.DB.prepare(
+    `INSERT OR IGNORE INTO welcome_grants (inbox, account_id, ip, created_at)
+     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM welcome_grants WHERE ip = ?3 AND created_at > ?5) < ?6`,
+  ).bind(inboxOf(email), accountId, ip, now(), since, WELCOME_PER_IP_PER_DAY).run();
+  if (claimed.meta.changes === 1) await grant(env, accountId, credits, `signup:${accountId}`);
 }
 
 /** A new key (shown once) for an email whose owner is proven, creating its account the first time. */
-export async function issueKey(env: Env, address: unknown): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
+export async function issueKey(env: Env, address: unknown, ip = "unknown"): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
   const email = normalEmail(address);
   const existing = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
   const accountId = existing?.id ?? newId("acct");
@@ -101,8 +130,8 @@ export async function issueKey(env: Env, address: unknown): Promise<{ apiKey: st
   ]);
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
   // A new account's one-time credits to try the studio (SIGNUP_CREDITS, 0 by default); the ref makes it once only.
-  const welcome = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
-  if (!existing && account && welcome > 0 && welcome <= 1000) await grant(env, account.id, welcome, `signup:${account.id}`);
+  const credits = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
+  if (!existing && account && credits > 0 && credits <= 1000) await welcome(env, account.id, email, ip, credits);
   return { apiKey, account: { id: account?.id as string, email }, created: !existing };
 }
 
