@@ -37,7 +37,18 @@
     "PRICE_MULTIPLIER": "1.5",
     "CENTS_PER_CREDIT": "1",
     "OPENROUTER_BASE": "https://openrouter.ai",
-    "STRIPE_BASE": "https://api.stripe.com"
+    "STRIPE_BASE": "https://api.stripe.com",
+    // Adaptive pricing, approved by the owner on 2026-10-16 (claudedocs/2026-10-16-slopacc-pricing.md): each model at
+    // its live cost x 1.8 in clean steps, never under 8 credits a second; edits and talking avatars at value rates;
+    // bonus credits on bigger packs; 100 credits once for a new account. CREDITS_PER_SECOND above then only matters
+    // if PRICE_MODE is switched back to flat.
+    "PRICE_MODE": "adaptive",
+    "PRICE_MARKUP": "1.8",
+    "MIN_CREDITS_PER_SECOND": "8",
+    "EDIT_CREDITS_PER_SECOND": "12",
+    "AVATAR_CREDITS_PER_SECOND": "10",
+    "PACK_BONUSES": "creator:5,studio:10,label:15",
+    "SIGNUP_CREDITS": "100"
   },
   "observability": { "enabled": true }
 }

@@ -1934,7 +1934,7 @@ function openAvatar(opener) {
   const estimate = (s) => {
     if (av.engine !== 'hailuo') return Math.max(1, Math.round(s)) * av.perSecond;
     const shots = Math.max(1, Math.ceil(s / av.shotSeconds)), share = s / shots;
-    return shots * Math.min(av.shotSeconds, Math.max(5, Math.ceil(share))) * av.perSecond;
+    return shots * (Math.min(av.shotSeconds, Math.max(5, Math.ceil(share))) * av.perSecond + (av.perShot || 0));
   };
   const setVoice = (v, label) => {
     st.voice = v; st.price = estimate(v.seconds);

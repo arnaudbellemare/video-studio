@@ -11,6 +11,7 @@ import { videoModel } from "./openrouter.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
 import { latestQa } from "./qa.ts";
 import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
+import { sceneCredits } from "./pricing.ts";
 import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
 import { reconcile, reelSpend } from "./spend.ts";
@@ -66,7 +67,9 @@ async function studio(env: Env, key: Key, origin: string) {
     videoModes: env.OPENROUTER_API_KEY ? ["recast", "restyle", "continue"] : ["continue"],
     // Talking avatars (UGC): a photo and a voice, up to a minute, at the flat credits per second.
     avatar: env.OPENROUTER_API_KEY ? { available: true, engine: avatarEngine(env), shotSeconds: 10, voices: VOICES, tiers: Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, { name: t.name, cap: t.cap }])), maxChars: SCRIPT_MAX_CHARS, maxSeconds: AVATAR_MAX_SECONDS,
-      perSecond: avatarEngine(env) === "hailuo" ? plainPerSecond(env, await videoModel(env)) : plainPerSecond(env, { id: "heygen/avatar-iv", resolution: "720p", prices: { clip: 0.05 } }), consent: { version: AVATAR_CONSENT_VERSION, text: AVATAR_CONSENT_TEXT } } : { available: false },
+      perSecond: avatarEngine(env) === "hailuo" ? plainPerSecond(env, await videoModel(env)) : plainPerSecond(env, { id: "heygen/avatar-iv", resolution: "720p", prices: { clip: 0.05 } }),
+      // On Hailuo each shot also carries its one cast picture (adaptive prices charge it); the quote has the exact sum.
+      perShot: avatarEngine(env) === "hailuo" ? sceneCredits(env, { prompt: "x", seconds: 5, with: ["SPEAKER"] }, await videoModel(env)) - 5 * plainPerSecond(env, await videoModel(env)) : 0, consent: { version: AVATAR_CONSENT_VERSION, text: AVATAR_CONSENT_TEXT } } : { available: false },
     rights: await rightsStatement(env, key),
     styles: STYLES.map(({ id, name, tagline, pace }) => ({ id, name, tagline, pace })),
     reels: await listReels(env, key, origin),
