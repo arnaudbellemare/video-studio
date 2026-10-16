@@ -183,21 +183,24 @@ ${groups.map(([g, title]) => `<h2>${title}</h2><ul class="tpl-cards">${TEMPLATES
     const others = TEMPLATES.filter((o) => o.id !== t.id && o.group === t.group).slice(0, 6);
     const page = pageHead(`${t.name} AI video template · slop/acc`, description, `${SITE}/templates/${t.id}/`, `${SITE}/templates/${t.id}.webp`,
       crumbs([["slop/acc", `${SITE}/`], ["Templates", `${SITE}/templates/`], [t.name, `${SITE}/templates/${t.id}/`]])) +
-      `<h1>${esc(t.name)}</h1>
-<p class="sub">${esc(t.tagline)}.</p>
-<div class="tpl-page">
+      `<div class="top">
 <img class="poster" src="/templates/${t.id}.webp" alt="${esc(`${t.name}: ${t.tagline}`)}" width="576" height="1008">
 <div>
+<p class="eyebrow">Template · ${t.group === "marketing" ? "marketing and UGC" : "meme and slop"}</p>
+<h1>${esc(t.name)}</h1>
+<p class="sub">${esc(t.tagline)}.</p>
+<ul class="facts"><li><b>${seconds(t)} s</b>${shape(t)}</li><li><b>${t.scenes.length}</b>scenes</li><li><b>${t.inputs.filter((i) => i.required).length}</b>${t.inputs.filter((i) => i.required).length === 1 ? "picture needed" : "inputs needed"}</li></ul>
 <p><a class="cta" href="/?template=${t.id}">Try ${esc(t.name)}</a></p>
+</div>
+</div>
+<section class="read">
 <h2>What you add</h2>
 <ul>${t.inputs.map((i) => `<li><strong>${esc(i.label)}</strong>${i.required ? "" : " (optional)"}: ${esc(i.hint)}</li>`).join("")}</ul>
-<h2>What you get</h2>
-<p>A ${seconds(t)}-second ${shape(t)} video in ${t.scenes.length} scenes${t.pace === "music" ? ", cut to your song" : t.pace === "hype" ? ", fast and loud" : ""}. Each scene is made by an AI video model with your pictures as references; you see the exact price in credits before anything is charged, and a scene that fails is refunded.</p>
 <h2>The scenes</h2>
 <ol>${t.scenes.map((s) => `<li>${esc(sentence(s.prompt))} <span class="muted">(${s.seconds} s)</span></li>`).join("")}</ol>
-</div>
-</div>
+<p class="muted">Each scene is made by an AI video model with your pictures as references. You see the exact price in credits before anything is charged, and a scene that fails is refunded.</p>
 ${GUIDES.some((g) => g.template === t.id) ? `<p>Step by step: <a href="/guides/${(GUIDES.find((g) => g.template === t.id) as { slug: string }).slug}/">${esc((GUIDES.find((g) => g.template === t.id) as { title: string }).title)}</a></p>` : ""}
+</section>
 ${others.length ? `<h2>More like this</h2><ul class="tpl-cards small">${others.map(card).join("")}</ul>` : ""}
 ` + pageFoot;
     mkdirSync(join(OUT, "templates", t.id), { recursive: true });
@@ -232,22 +235,29 @@ function guidePages(): void {
       step: steps.map(([name, text], i) => ({ "@type": "HowToStep", position: i + 1, name, text: text.replace(/<[^>]+>/g, "") })), image: `${SITE}/templates/${t.id}.webp` });
     const page = pageHead(`${g.title} · slop/acc`, `${g.title}: ${g.intro.split(". ")[0]}. Step by step, with tips and ideas.`, url, `${SITE}/templates/${t.id}.webp`,
       crumbs([["slop/acc", `${SITE}/`], ["Guides", `${SITE}/guides/`], [g.title, url]]) + ld) +
-      `<h1>${esc(g.title)}</h1>
-<p class="sub">${esc(g.intro)}</p>
-<div class="tpl-page">
+      `<div class="top">
 <img class="poster" src="/templates/${t.id}.webp" alt="${esc(`${t.name}: ${t.tagline}`)}" width="576" height="1008">
 <div>
+<p class="eyebrow">Guide · ${esc(t.name)} template</p>
+<h1>${esc(g.title)}</h1>
+<p class="sub">${esc(g.intro)}</p>
+<ul class="facts"><li><b>${seconds(t)} s</b>${shape(t)}</li><li><b>${t.scenes.length}</b>scenes</li><li><b>${cost(t).replace("about ", "")}</b>usual price</li></ul>
 <p><a class="cta" href="/?template=${t.id}">Make one now</a></p>
+</div>
+</div>
+<section class="read">
 <h2>Step by step</h2>
-<ol>${steps.map(([name, text]) => `<li><strong>${name}.</strong> ${text}</li>`).join("")}</ol>
-<h2>What makes it work</h2>
+<ol class="steps">${steps.map(([name, text]) => `<li><strong>${name}</strong><span>${text}</span></li>`).join("")}</ol>
+<h2>Get the best result</h2>
 <ul>${g.tips.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-<h2>Ideas to start from</h2>
-<ul>${g.ideas.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-</div>
-</div>
+<h2>When you post it</h2>
+<ul>${g.post.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+<h2>Make your own version</h2>
+<p>The template's scenes are fixed. For your own story in this format, open the studio and give the director a line like one of these, with your picture:</p>
+<ul class="prompts">${g.ideas.map((x) => `<li><a href="/">"${esc(x)}"</a></li>`).join("")}</ul>
 <h2>More guides</h2>
-<ul>${GUIDES.filter((o) => o.slug !== g.slug).map((o) => `<li><a href="/guides/${o.slug}/">${esc(o.title)}</a></li>`).join("")}</ul>
+<ul class="more">${GUIDES.filter((o) => o.slug !== g.slug).map((o) => `<li><a href="/guides/${o.slug}/">${esc(o.title)}</a></li>`).join("")}</ul>
+</section>
 ` + pageFoot;
     mkdirSync(join(OUT, "guides", g.slug), { recursive: true });
     writeFileSync(join(OUT, "guides", g.slug, "index.html"), page);
