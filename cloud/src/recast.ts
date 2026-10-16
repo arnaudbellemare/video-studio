@@ -11,7 +11,7 @@ import { RECAST_CONSENT_TEXT, RECAST_CONSENT_VERSION } from "../../server/statem
 import { type Key, requireRights } from "./auth.ts";
 import { directorConfig } from "./director.ts";
 import { type Env, HttpError, now, sha256Hex } from "./env.ts";
-import { fileLink, type MediaRow, ownMedia } from "./media.ts";
+import { fileLink, type MediaRow, ownMedia, rangeReader } from "./media.ts";
 import { mp4Seconds } from "./mp4.ts";
 import { sceneCredits } from "./pricing.ts";
 import { storeQuote } from "./reels.ts";
@@ -68,11 +68,8 @@ export async function giveRecastConsent(env: Env, key: Key, input: unknown, ip: 
 }
 
 /** The video's length in seconds, read from its file in R2; null when it has no readable movie header. */
-export async function videoSeconds(env: Env, media: Pick<MediaRow, "id" | "bytes">): Promise<number | null> {
-  return mp4Seconds(async (offset, length) => {
-    const object = await env.MEDIA.get(`media/${media.id}`, { range: { offset, length } });
-    return object ? new Uint8Array(await object.arrayBuffer()) : null;
-  }, Number(media.bytes));
+export async function videoSeconds(env: Env, media: Pick<MediaRow, "id" | "key_id" | "bytes">): Promise<number | null> {
+  return mp4Seconds(rangeReader(env, media), Number(media.bytes));
 }
 
 /**

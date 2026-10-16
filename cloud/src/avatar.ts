@@ -9,7 +9,7 @@ import type { SlopPlan } from "../../server/prompt.ts";
 import { AVATAR_CONSENT_TEXT, AVATAR_CONSENT_VERSION } from "../../server/statements.ts";
 import { type Key, requireRights } from "./auth.ts";
 import { type Env, HttpError, now, sha256Hex } from "./env.ts";
-import { fileLink, type MediaRow, ownMedia } from "./media.ts";
+import { fileLink, type MediaRow, ownMedia, rangeReader } from "./media.ts";
 import { wavSeconds } from "./mp4.ts";
 import { sceneCredits } from "./pricing.ts";
 import { describePhoto } from "./recast.ts";
@@ -58,12 +58,9 @@ export async function giveAvatarConsent(env: Env, key: Key, input: unknown, ip: 
 }
 
 /** A WAV's length in seconds, read from its header in R2; null when it is not a readable WAV. */
-export async function audioSeconds(env: Env, media: Pick<MediaRow, "id" | "bytes" | "ext">): Promise<number | null> {
+export async function audioSeconds(env: Env, media: Pick<MediaRow, "id" | "key_id" | "bytes" | "ext">): Promise<number | null> {
   if (media.ext !== "wav") return null;
-  return wavSeconds(async (offset, length) => {
-    const object = await env.MEDIA.get(`media/${media.id}`, { range: { offset, length } });
-    return object ? new Uint8Array(await object.arrayBuffer()) : null;
-  }, Number(media.bytes));
+  return wavSeconds(rangeReader(env, media), Number(media.bytes));
 }
 
 /** A talking video quoted: free, with the person's consent for the photo, and never a public figure. */

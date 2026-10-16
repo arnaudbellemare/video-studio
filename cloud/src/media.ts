@@ -63,12 +63,13 @@ export async function serveFile(env: Env, request: Request, name: string): Promi
   const sig = url.searchParams.get("sig") ?? "";
   if (!(exp > Date.now() / 1000) || sig !== (await hmac(env.SIGNING_SECRET, `${name}|${exp}`))) throw new HttpError(403, "bad_signature", "link expired or invalid");
   const match = /^(med_[0-9a-f]{16})\.([a-z0-9]{2,4})$/.exec(name);
-  const row = match ? await env.DB.prepare("SELECT ext, status FROM media WHERE id = ?").bind(match[1]).first<{ ext: string; status: string }>() : null;
+  const row = match ? await env.DB.prepare("SELECT ext, status, key_id, EXISTS (SELECT 1 FROM template_previews p WHERE p.media_id = media.id) AS preview FROM media WHERE id = ?").bind(match[1]).first<{ ext: string; status: string; key_id: string; preview: number }>() : null;
   if (!match || !row || row.status !== "ready" || row.ext !== match[2]) throw new HttpError(404, "not_found", "no such file");
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
   const [from, to] = range ? [Number(range[1]), range[2] ? Number(range[2]) : null] : [0, null];
   if (range && to !== null && to < from) return new Response(null, { status: 416 });
-  await reserveOps(env, "B");
+  // Counted against the file's owner, except a template's preview, which every visitor plays.
+  await reserveOps(env, "B", 1, row.preview ? null : row.key_id);
   const object = await env.MEDIA.get(objectKey(match[1]), range ? { range: to !== null ? { offset: from, length: to - from + 1 } : { offset: from } } : undefined).catch((error: unknown) => {
     // R2 refuses a range that starts past the end of the object.
     if (range) return "unsatisfiable" as const;
@@ -103,7 +104,7 @@ export async function startUpload(env: Env, key: Key, body: unknown) {
     .bind(id, key.id, name, bytes, now()).run();
   if (reserved.meta.changes !== 1) throw await storageRefusal(env, key.id, bytes);
   try {
-    await reserveOps(env, "A");
+    await reserveOps(env, "A", 1, key.id);
     const upload = await env.MEDIA.createMultipartUpload(objectKey(id));
     await env.DB.prepare("UPDATE media SET upload_id = ? WHERE id = ?").bind(upload.uploadId, id).run();
   } catch (error) {
@@ -127,10 +128,13 @@ export async function uploadPart(env: Env, key: Key, id: string, partNumber: num
   // Refuse a wrong size before reading the body into memory.
   const declared = Number(request.headers.get("content-length") ?? expected);
   if (declared !== expected) throw new HttpError(400, "invalid_part", `part ${partNumber} must be ${expected} bytes, got ${declared}`);
-  await reserveOps(env, "A");
+  // Each part is written once: sending it again would only spend operations (a failed send is not recorded).
+  if (await env.DB.prepare("SELECT 1 FROM upload_parts WHERE media_id = ? AND part = ?").bind(id, partNumber).first()) throw new HttpError(409, "part_received", `part ${partNumber} is already uploaded`);
+  await reserveOps(env, "A", 1, key.id);
   const data = await request.arrayBuffer();
   if (data.byteLength !== expected) throw new HttpError(400, "invalid_part", `part ${partNumber} must be ${expected} bytes, got ${data.byteLength}`);
   const part = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).uploadPart(partNumber, data);
+  await env.DB.prepare("INSERT OR IGNORE INTO upload_parts (media_id, part) VALUES (?, ?)").bind(id, partNumber).run();
   return { partNumber: part.partNumber, etag: part.etag };
 }
 
@@ -139,9 +143,10 @@ export async function completeUpload(env: Env, key: Key, id: string, body: unkno
   const row = await uploading(env, key, id);
   const parts = (body as { parts?: { partNumber: number; etag: string }[] })?.parts;
   if (!Array.isArray(parts) || parts.length !== Math.ceil(row.bytes / PART_BYTES)) throw new HttpError(400, "invalid_parts", "send every part's { partNumber, etag }");
-  await reserveOps(env, "A");
+  await reserveOps(env, "A", 1, key.id);
   const object = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).complete(parts);
-  await reserveOps(env, "B");
+  await env.DB.prepare("DELETE FROM upload_parts WHERE media_id = ?").bind(id).run();
+  await reserveOps(env, "B", 1, key.id);
   const head = await env.MEDIA.get(objectKey(id), { range: { offset: 0, length: 16 } });
   const what = head ? sniff(new Uint8Array(await head.arrayBuffer())) : null;
   if (!what || row.bytes > MAX_BYTES[what.kind] || object.size !== row.bytes) {
@@ -165,7 +170,7 @@ export async function storeMedia(env: Env, keyId: string, body: ReadableStream |
     .bind(id, keyId, kind, ext, name, reserve, source, now()).run();
   if (reserved.meta.changes !== 1) throw await storageRefusal(env, keyId, reserve);
   try {
-    await reserveOps(env, "A");
+    await reserveOps(env, "A", 1, keyId);
     const object = await env.MEDIA.put(objectKey(id), body, { httpMetadata: { contentType: TYPES[ext] } });
     await env.DB.prepare("UPDATE media SET bytes = ?, status = 'ready' WHERE id = ?").bind(object.size, id).run();
   } catch (error) {
@@ -178,7 +183,50 @@ export async function storeMedia(env: Env, keyId: string, body: ReadableStream |
 /** Removes a file and its row (R2 deletes are free). */
 export async function deleteMedia(env: Env, id: string): Promise<void> {
   await env.MEDIA.delete(objectKey(id));
-  await env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id).run();
+  await env.DB.batch([env.DB.prepare("DELETE FROM upload_parts WHERE media_id = ?").bind(id), env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id)]);
+}
+
+/** Window of bytes fetched at once when a file's header is read piece by piece (see rangeReader). */
+const READ_WINDOW = 65_536;
+
+/**
+ * Reads a stored file a few bytes at a time for a header parser (mp4.ts), fetching 64 KB windows from R2 and
+ * answering the small reads from them, each fetch counted as one Class B operation against the file's owner.
+ */
+export function rangeReader(env: Env, media: Pick<MediaRow, "id" | "key_id" | "bytes">): (offset: number, length: number) => Promise<Uint8Array | null> {
+  const windows = new Map<number, Uint8Array>();
+  let fetches = 0;
+  const window = async (start: number) => {
+    const cached = windows.get(start);
+    if (cached) return cached;
+    if (++fetches > 64) throw new HttpError(400, "invalid_media", "this file's header is too scattered to read");
+    await reserveOps(env, "B", 1, media.key_id);
+    const object = await env.MEDIA.get(objectKey(media.id), { range: { offset: start, length: Math.min(READ_WINDOW, Number(media.bytes) - start) } });
+    const bytes = object ? new Uint8Array(await object.arrayBuffer()) : new Uint8Array(0);
+    windows.set(start, bytes);
+    return bytes;
+  };
+  return async (offset, length) => {
+    if (offset >= Number(media.bytes) || length <= 0) return new Uint8Array(0);
+    const end = Math.min(offset + length, Number(media.bytes));
+    // A long read (a sample table) is fetched as it is; short ones come from their window.
+    if (end - offset > READ_WINDOW) {
+      if (++fetches > 64) throw new HttpError(400, "invalid_media", "this file's header is too scattered to read");
+      await reserveOps(env, "B", 1, media.key_id);
+      const object = await env.MEDIA.get(objectKey(media.id), { range: { offset, length: end - offset } });
+      return object ? new Uint8Array(await object.arrayBuffer()) : null;
+    }
+    const out = new Uint8Array(end - offset);
+    for (let at = offset; at < end;) {
+      const start = Math.floor(at / READ_WINDOW) * READ_WINDOW;
+      const bytes = await window(start);
+      const take = Math.min(end, start + bytes.length) - at;
+      if (take <= 0) return out.slice(0, at - offset);
+      out.set(bytes.subarray(at - start, at - start + take), at - offset);
+      at += take;
+    }
+    return out;
+  };
 }
 
 /** Aborts uploads left open past STALE_UPLOAD_HOURS (aborting is free) so their parts stop taking room. */

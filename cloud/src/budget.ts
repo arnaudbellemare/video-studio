@@ -6,17 +6,30 @@ import { type Env, HttpError } from "./env.ts";
 
 /** Storage limit for every file together: 90% of 10 GB, counted in the smaller (decimal) gigabyte. */
 export const STORAGE_CAP_BYTES = 9_000_000_000;
-/** Each key's own share of storage. */
+/** Each key's own share of storage once its account has bought credits, and before. */
 export const KEY_STORAGE_BYTES = 2_000_000_000;
+export const FREE_KEY_STORAGE_BYTES = 500_000_000;
 /** Operations a month: Class A writes (put, multipart create/part/complete), Class B reads (get, head). */
 export const OPS_CAP = { A: 900_000, B: 9_000_000 } as const;
+/** Each key's share of those operations a month: far above one person's real use, far below the store's. */
+export const KEY_OPS_CAP = { A: 20_000, B: 300_000 } as const;
 
 export type OpClass = keyof typeof OPS_CAP;
 
 const month = () => new Date().toISOString().slice(0, 7);
 
-/** Reserves `n` R2 operations of a class for this month, or refuses when that would pass the cap. */
-export async function reserveOps(env: Env, opClass: OpClass, n = 1): Promise<void> {
+/**
+ * Reserves `n` R2 operations of a class for this month, or refuses when that would pass the cap: the key's own
+ * (when `keyId` is given) and the whole store's.
+ */
+export async function reserveOps(env: Env, opClass: OpClass, n = 1, keyId: string | null = null): Promise<void> {
+  if (keyId) {
+    const own = await env.DB.prepare(
+      `INSERT INTO r2_key_usage (month, key_id, class, ops) SELECT ?1, ?2, ?3, ?4 WHERE ?4 <= ?5
+       ON CONFLICT (month, key_id, class) DO UPDATE SET ops = ops + excluded.ops WHERE ops + excluded.ops <= ?5`,
+    ).bind(month(), keyId, opClass, n, KEY_OPS_CAP[opClass]).run();
+    if (own.meta.changes !== 1) throw new HttpError(429, "file_limit", "your account has reached this month's file limit; it resets on the 1st");
+  }
   const result = await env.DB.prepare(
     `INSERT INTO r2_usage (month, class, ops) SELECT ?1, ?2, ?3 WHERE ?3 <= ?4
      ON CONFLICT (month, class) DO UPDATE SET ops = ops + excluded.ops WHERE ops + excluded.ops <= ?4`,
@@ -31,12 +44,17 @@ export async function reserveOps(env: Env, opClass: OpClass, n = 1): Promise<voi
  */
 export const fits = (bytes: number, key: number) =>
   `(SELECT COALESCE(SUM(bytes), 0) FROM media) + ?${bytes} <= ${STORAGE_CAP_BYTES}
-   AND (SELECT COALESCE(SUM(bytes), 0) FROM media WHERE key_id = ?${key}) + ?${bytes} <= ${KEY_STORAGE_BYTES}`;
+   AND (SELECT COALESCE(SUM(bytes), 0) FROM media WHERE key_id = ?${key}) + ?${bytes} <= ${keyCap(key)}`;
+
+/** A key's storage share, in SQL: the larger one once its account has a paid purchase. */
+const keyCap = (key: number) =>
+  `(CASE WHEN EXISTS (SELECT 1 FROM purchases p JOIN api_keys k ON k.account_id = p.account_id WHERE k.id = ?${key} AND p.status = 'paid') THEN ${KEY_STORAGE_BYTES} ELSE ${FREE_KEY_STORAGE_BYTES} END)`;
 
 /** Why a reservation of `bytes` for `keyId` did not fit, as the error to return. */
 export async function storageRefusal(env: Env, keyId: string, bytes: number): Promise<HttpError> {
-  const row = await env.DB.prepare("SELECT COALESCE(SUM(bytes), 0) AS all_bytes, COALESCE(SUM(CASE WHEN key_id = ? THEN bytes END), 0) AS key_bytes FROM media").bind(keyId).first<{ all_bytes: number; key_bytes: number }>();
-  if ((row?.key_bytes ?? 0) + bytes > KEY_STORAGE_BYTES) return new HttpError(413, "storage_full", `your files are limited to ${KEY_STORAGE_BYTES / 1e9} GB`);
+  const row = await env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) AS all_bytes, COALESCE(SUM(CASE WHEN key_id = ?1 THEN bytes END), 0) AS key_bytes, ${keyCap(1)} AS cap FROM media`).bind(keyId).first<{ all_bytes: number; key_bytes: number; cap: number }>();
+  const cap = Number(row?.cap ?? FREE_KEY_STORAGE_BYTES);
+  if ((row?.key_bytes ?? 0) + bytes > cap) return new HttpError(413, "storage_full", `your files are limited to ${cap / 1e9} GB${cap < KEY_STORAGE_BYTES ? ` (${KEY_STORAGE_BYTES / 1e9} GB once you have bought credits)` : ""}`);
   return new HttpError(503, "monthly_limit", "slopacc's file storage is full right now; try again later");
 }
 

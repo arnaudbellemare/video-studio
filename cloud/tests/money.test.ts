@@ -198,6 +198,52 @@ test("storage is capped for each key and for the whole store", async () => {
   await w.db.prepare("DELETE FROM media WHERE id = 'med_00000000000000aa'").run();
 });
 
+test("an account stores 0.5 GB until it has bought credits, then 2 GB", async () => {
+  const { key } = await ready();
+  const keyId = (await w.db.prepare("SELECT key_id FROM media ORDER BY created_at DESC LIMIT 1").first<{ key_id: string }>())?.key_id as string;
+  await w.db.prepare("INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) VALUES ('med_00000000000000ab', ?, 'video', 'mp4', 'big', 499999000, 'upload', 'ready', ?)").bind(keyId, new Date().toISOString()).run();
+  const free = await w.call("POST", "/v1/media/uploads", key, { name: "x.png", bytes: 5000 });
+  assert.deepEqual([free.status, free.body.error.code], [413, "storage_full"]);
+  assert.match(free.body.error.message, /0\.5 GB \(2 GB once you have bought credits\)/);
+  await w.db.prepare("INSERT INTO purchases (session_id, account_id, pack, credits, cents, currency, status, created_at) SELECT 'cs_storage_test', account_id, 'starter', 1000, 1000, 'usd', 'paid', ? FROM api_keys WHERE id = ?").bind(new Date().toISOString(), keyId).run();
+  assert.equal((await w.call("POST", "/v1/media/uploads", key, { name: "x.png", bytes: 5000 })).status, 201, "a paying account has room");
+  await w.db.prepare("DELETE FROM media WHERE id = 'med_00000000000000ab'").run();
+});
+
+test("one account's monthly file operations are capped, without holding back anyone else", async () => {
+  const a = await ready();
+  const b = await ready();
+  const aKey = (await w.db.prepare("SELECT key_id FROM media WHERE id = ?").bind(a.image.replace("media:", "")).first<{ key_id: string }>())?.key_id as string;
+  await w.db.prepare("INSERT INTO r2_key_usage (month, key_id, class, ops) SELECT ?, id, 'A', 20000 FROM api_keys WHERE id = ? ON CONFLICT (month, key_id, class) DO UPDATE SET ops = 20000").bind(new Date().toISOString().slice(0, 7), aKey).run();
+  const capped = await w.call("POST", "/v1/media/uploads", a.key, { name: "x.png", bytes: 5000 });
+  assert.deepEqual([capped.status, capped.body.error.code], [429, "file_limit"]);
+  assert.equal((await w.db.prepare("SELECT COUNT(*) AS n FROM media WHERE key_id = ? AND status = 'uploading'").bind(aKey).first<{ n: number }>())?.n, 0, "the refused upload holds no room");
+  assert.equal((await w.call("POST", "/v1/media/uploads", b.key, { name: "x.png", bytes: 5000 })).status, 201, "another account is not held back");
+});
+
+test("an upload's part is written once; sending it again is refused before R2", async () => {
+  const { key } = await ready();
+  const started = await w.call("POST", "/v1/media/uploads", key, { name: "x.png", bytes: 600 });
+  const bytes = new Uint8Array(600);
+  bytes.set(png().slice(0, 16));
+  assert.equal((await w.call("PUT", `/v1/media/uploads/${started.body.id}/parts/1`, key, undefined, bytes)).status, 200);
+  const again = await w.call("PUT", `/v1/media/uploads/${started.body.id}/parts/1`, key, undefined, bytes);
+  assert.deepEqual([again.status, again.body.error.code], [409, "part_received"]);
+});
+
+test("file reads count against the file's owner, except a template's preview, which everyone plays", async () => {
+  const { key, image } = await ready();
+  const id = image.replace("media:", "");
+  const keyId = (await w.db.prepare("SELECT key_id FROM media WHERE id = ?").bind(id).first<{ key_id: string }>())?.key_id as string;
+  const link = ((await w.call("GET", "/v1/media", key)).body.media as { ref: string; url: string }[]).find((m) => m.ref === image)?.url as string;
+  await w.db.prepare("INSERT INTO r2_key_usage (month, key_id, class, ops) VALUES (?, ?, 'B', 300000) ON CONFLICT (month, key_id, class) DO UPDATE SET ops = 300000").bind(new Date().toISOString().slice(0, 7), keyId).run();
+  const fetchLink = async () => { const r = await w.mf.dispatchFetch(new URL(link, "http://localhost").href); await r.arrayBuffer(); return r.status; };
+  assert.equal(await fetchLink(), 429, "the owner's reads are used up");
+  await w.db.prepare("INSERT INTO template_previews (template_id, media_id, reel_id, set_at) VALUES ('tiny-world-test', ?, 'slp_test', ?)").bind(id, new Date().toISOString()).run();
+  assert.equal(await fetchLink(), 200, "a preview still plays for everyone");
+  await w.db.prepare("DELETE FROM template_previews WHERE template_id = 'tiny-world-test'").run();
+});
+
 test("only real video containers are accepted, and bodies and ranges are checked", async () => {
   const { key, image } = await ready();
   const disguised = await w.upload(key, "page.mp4", mp4(800, "zzzz"));
