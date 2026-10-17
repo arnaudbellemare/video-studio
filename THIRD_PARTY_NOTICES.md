@@ -57,3 +57,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## jSquash (Apache-2.0)
+
+The Worker decodes and encodes pictures for the MCP tool apply_look with jSquash's WebAssembly codecs
+(https://github.com/jamsinclair/jsquash): `@jsquash/jpeg` 1.6.0, `@jsquash/png` 3.1.1 and `@jsquash/webp` 1.5.0,
+npm dependencies, with their four `.wasm` files copied to `cloud/src/wasm/` (see its README). Licensed under the
+Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); copyright Google Inc. and the jSquash
+contributors. The codecs themselves wrap MozJPEG, libwebp and the Rust png crate, under their own licenses as
+distributed in those packages.

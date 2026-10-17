@@ -9,6 +9,7 @@ import { type Env, HttpError } from "./env.ts";
 import { importMedia, listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, sceneImages, startScene } from "./reels.ts";
+import { applyLookToImage } from "./image-looks.ts";
 import { avatarQuote } from "./avatar.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
 import { speak, VOICES } from "./speech.ts";
@@ -84,6 +85,13 @@ const TOOLS: Tool[] = [
     inputSchema: obj({ starter: str("Starter id, e.g. plank or silver-puffer"), as_reference: { type: "boolean" } }, ["starter"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: async (env, key, args, origin) => args.as_reference ? addStarterRef(env, key, args.starter, origin) : starterMedia(env, key, args.starter, origin),
+  },
+  {
+    name: "apply_look", title: "Apply a look to a picture",
+    description: "Makes a new picture from one of the customer's pictures with a finishing look: pixel-sort (bright areas melt into sorted streaks), crt (curved old-TV screen, scanlines), rgb-split (red and blue pulled apart), or deep-fried (crushed, oversaturated meme). Saved as a new JPEG in their library (the original stays); returns its media ref to use like any picture. Free (no AI model); PNG, JPEG or WebP up to 12 megapixels, 50 a day.",
+    inputSchema: obj({ media: str("The picture's media ref (media:…)"), look: { type: "string", enum: ["pixel-sort", "crt", "rgb-split", "deep-fried"], description: "Which look" } }, ["media", "look"]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: async (env, key, args, origin) => { await requireRights(env, key); return applyLookToImage(env, key, args, origin); },
   },
   {
     name: "list_references", title: "Cast & references", description: "The customer's named references (people, places, wardrobe, props, looks) with their roles and media refs.",

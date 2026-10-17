@@ -20,6 +20,8 @@ export async function startWorker(outbound: Outbound, bindings: Record<string, s
   const mf = new Miniflare({
     modules: true,
     scriptPath: path.join(root, "dist/worker.js"),
+    // The image codecs (src/wasm, copied to dist/wasm by the build) load as compiled modules, as wrangler bundles them.
+    modulesRules: [{ type: "CompiledWasm", include: ["**/*.wasm"] }],
     // Miniflare 4's runtime (2026-07-30) refuses later dates; nothing here depends on newer behaviour.
     compatibilityDate: "2026-07-01",
     d1Databases: { DB: "test-db" },

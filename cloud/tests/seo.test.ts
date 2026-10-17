@@ -13,7 +13,7 @@ let out = "";
 before(() => {
   out = mkdtempSync(join(tmpdir(), "slopacc-seo-"));
   copyFileSync("web/studio/studio.html", join(out, "index.html"));
-  execFileSync("npx", ["esbuild", "scripts/build-seo.ts", "--bundle", "--platform=node", "--format=esm", "--log-level=warning", `--outfile=${join(out, "build-seo.mjs")}`]);
+  execFileSync("npx", ["esbuild", "scripts/build-seo.ts", "--bundle", "--platform=node", "--format=esm", "--log-level=warning", "--loader:.wasm=empty", `--outfile=${join(out, "build-seo.mjs")}`]);
   execFileSync("node", [join(out, "build-seo.mjs"), out]);
 });
 after(() => rmSync(out, { recursive: true, force: true }));

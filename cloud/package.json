@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --main-fields=module,main --outfile=dist/worker.js",
-    "build:web": "rm -rf .build && mkdir -p .build/public/edit && cp web/studio/studio.html .build/public/index.html && cp web/edit.html .build/public/edit/index.html && esbuild web/main.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --outfile=.build/public/edit/app.js && esbuild web/studio/cloud.ts --bundle --minify --splitting --format=esm --target=es2022 --outdir=.build/public --entry-names=studio-cloud --chunk-names=assets/[name]-[hash] && cp web/legal/legal.css .build/public/legal.css && mkdir -p .build/public/templates && cp web/templates/*.webp .build/public/templates/ && mkdir -p .build/public/cast && cp web/cast/*.webp .build/public/cast/ && for f in terms privacy refunds contact; do cp web/legal/$f.html .build/public/$f.html; done && cp web/_headers .build/public/_headers && cp web/brand/* .build/public/ && esbuild scripts/build-seo.ts --bundle --platform=node --format=esm --log-level=warning --outfile=.build/build-seo.mjs && node .build/build-seo.mjs .build/public && mkdir -p public && rsync -a --delete .build/public/ public/",
+    "build": "esbuild src/worker.ts --bundle --format=esm --platform=neutral --main-fields=module,main '--external:*.wasm' --outfile=dist/worker.js && mkdir -p dist/wasm && cp src/wasm/*.wasm dist/wasm/",
+    "build:web": "rm -rf .build && mkdir -p .build/public/edit && cp web/studio/studio.html .build/public/index.html && cp web/edit.html .build/public/edit/index.html && esbuild web/main.tsx --bundle --minify --format=esm --target=es2022 --jsx=automatic --outfile=.build/public/edit/app.js && esbuild web/studio/cloud.ts --bundle --minify --splitting --format=esm --target=es2022 --outdir=.build/public --entry-names=studio-cloud --chunk-names=assets/[name]-[hash] && cp web/legal/legal.css .build/public/legal.css && mkdir -p .build/public/templates && cp web/templates/*.webp .build/public/templates/ && mkdir -p .build/public/cast && cp web/cast/*.webp .build/public/cast/ && for f in terms privacy refunds contact; do cp web/legal/$f.html .build/public/$f.html; done && cp web/_headers .build/public/_headers && cp web/brand/* .build/public/ && esbuild scripts/build-seo.ts --bundle --platform=node --format=esm --log-level=warning --loader:.wasm=empty --outfile=.build/build-seo.mjs && node .build/build-seo.mjs .build/public && mkdir -p public && rsync -a --delete .build/public/ public/",
     "dev": "npm run build:web && wrangler dev",
     "deploy": "wrangler d1 migrations apply slopacc --remote && npm run build:web && wrangler deploy",
     "test": "npm run build && node --test tests/*.test.ts",
@@ -20,6 +20,9 @@
     "wrangler": "4.151.0"
   },
   "dependencies": {
+    "@jsquash/jpeg": "1.6.0",
+    "@jsquash/png": "3.1.1",
+    "@jsquash/webp": "1.5.0",
     "mediabunny": "1.61.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
