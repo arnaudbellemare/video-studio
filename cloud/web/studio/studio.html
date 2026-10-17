@@ -114,7 +114,7 @@ main { padding: 0 16px 96px; }
 .tag { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 5px; padding: 0 5px; }
 .scenes { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x proximity; }
 .scene { flex: 0 0 128px; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
-.scene img, .scene .ph { display: block; width: 100%; height: 72px; object-fit: cover; background: var(--surface-3); }
+.scene img, .scene video, .scene .ph { display: block; width: 100%; height: 72px; object-fit: cover; background: var(--surface-3); }
 .scene p { margin: 0; padding: 4px 6px 0; font-size: 11px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .scene span { display: block; padding: 2px 6px 5px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .q-total { font-size: 12px; color: var(--muted); }
@@ -1248,6 +1248,7 @@ function removeChip(c) {
 }
 function thumbNode(kind, url, name) {
   if (kind === 'image' && safeUrl(url)) return setSrc(el('img', { class: 'thumb', alt: name || '', loading: 'lazy' }), url);
+  if (kind === 'scene' && safeUrl(url)) return setSrc(el('video', { class: 'thumb', muted: true, playsinline: true, preload: 'metadata', 'aria-label': name || 'Scene' }), url);
   return el('div', { class: 'thumb', 'aria-label': name || kind }, kind === 'video' ? '▶' : '♪');
 }
 function renderChips() {
@@ -1270,6 +1271,22 @@ function toggleMedia(m) {
   if (m.kind === 'audio' || m.kind === 'video') for (const c of S.chips.filter((c) => c.kind === m.kind)) removeChip(c);
   S.chips.push({ id: ++chipSeq, name: m.name, kind: m.kind, status: 'ready', pct: 1, ref: m.ref, url: m.url });
   renderChips(); refreshMedia(); setTab('chat');
+}
+
+/* A finished scene goes in the next video as it is (free, no model call): a chip like a picture's. */
+function useScene(job, i) {
+  const s = (job.scenes || [])[i] || {}, take = (s.takes || []).find((t) => t.selected && t.status === 'succeeded');
+  if (!take) return toast('This scene is not finished yet.');
+  const reuse = { reel: job.id, scene: i + 1 };
+  if (S.chips.some((c) => c.reuse && c.reuse.reel === reuse.reel && c.reuse.scene === reuse.scene)) { setTab('chat'); return toast('That scene is already in your next video.'); }
+  S.chips.push({ id: ++chipSeq, name: 'Scene ' + reuse.scene + ' · ' + (job.title || 'video'), kind: 'scene', status: 'ready', pct: 1, ref: null, url: take.url, reuse, aspect: job.aspect, seconds: s.seconds });
+  renderChips(); setTab('chat');
+  toast('Scene added for free. Add pictures or say what happens around it, then send.', 'ok');
+  if (ui && ui.input) ui.input.focus();
+}
+/** The reuse note the director reads for each picked scene. */
+function reuseNotes(chips) {
+  return chips.filter((c) => c.reuse).map((c) => ' [reuse: scene ' + c.reuse.scene + ' of reel ' + c.reuse.reel + ', “' + c.name.replace(/^Scene \d+ · /, '') + '”, ' + c.aspect + ']').join('');
 }
 
 /*
@@ -1531,7 +1548,7 @@ async function send() {
   if (!raw && !ready.length) return;
   const m = {
     role: 'user', shown: raw,
-    text: (raw || 'Please look at what I attached.') + (S.aspectTouched ? ' (aspect ' + S.aspect + ')' : '') + (S.style ? ' (style ' + S.style + ')' : ''),
+    text: (raw || (ready.some((c) => c.reuse) ? 'Make a new video with this scene.' : 'Please look at what I attached.')) + (S.aspectTouched ? ' (aspect ' + S.aspect + ')' : '') + (S.style ? ' (style ' + S.style + ')' : '') + reuseNotes(ready),
     attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url }))
   };
   const savedChips = S.chips.slice();
@@ -1551,7 +1568,7 @@ async function send() {
   try {
     const r = await api('/v1/chat', {
       method: 'POST', signal: ctl.signal,
-      body: { messages: S.thread.map((x) => ({ role: x.role, text: x.text, attachments: (x.attachments || []).map((a) => a.ref) })), model: modelForRequest() }
+      body: { messages: S.thread.map((x) => ({ role: x.role, text: x.text, attachments: (x.attachments || []).map((a) => a.ref).filter(Boolean) })), model: modelForRequest() }
     });
     typing.remove();
     if (ui !== U) return;
@@ -1619,13 +1636,16 @@ async function planDirect() {
   const recasting = Boolean(source) && recastMode();
   const restyling = Boolean(source) && videoMode() === 'restyle';
   const continuing = Boolean(source) && videoMode() === 'continue';
+  const reusing = ready.filter((c) => c.reuse);
+  if (reusing.length && source) return toast('A reused scene goes in a new video made from pictures. Remove the video to use it.');
+  if (new Set(reusing.map((c) => c.aspect)).size > 1) return toast('These scenes have different shapes (' + [...new Set(reusing.map((c) => c.aspect))].join(', ') + '). Use scenes of one shape together.');
   if (restyling && !S.style && raw.length < 3) { ui.input.focus(); return toast('Pick a style or type the look you want (anime, claymation, 90s camcorder…).'); }
   if (continuing && raw.length < 3) { ui.input.focus(); return toast('Say what happens next in the message box.'); }
-  if (!pictures.length && !restyling && !continuing) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
+  if (!pictures.length && !restyling && !continuing && !reusing.length) return toast(recasting ? 'Add a photo of each new person, left to right as they appear.' : source ? 'Add at least one picture to put in the video.' : 'Add at least one picture to plan a video.');
   if (recasting && pictures.length > ((S.data.recast && S.data.recast.maxPeople) || 4)) return toast('A recast takes at most ' + plural((S.data.recast && S.data.recast.maxPeople) || 4, 'new person', 'new people') + '.');
   if (recasting && !S.recastOk.has(source)) { focusConsent(); return toast('Tick the recast consent for this video first.'); }
   if (recasting && S.data.recast.pictures === false && raw.length < 10) { ui.input.focus(); return toast('Describe the new character in the message box: this server’s recast model cannot see photos.'); }
-  const m = { role: 'user', shown: raw, text: raw || 'Plan a video from what I attached.', attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };
+  const m = { role: 'user', shown: raw, text: raw || (reusing.length ? 'Make a new video with this scene.' : 'Plan a video from what I attached.'), attachments: ready.map((c) => ({ ref: c.ref, name: c.name, kind: c.kind, url: c.url })) };
   const savedChips = S.chips.slice();
   S.thread.push(m); appendMessage(m);
   S.chips = []; ui.input.value = ''; autosize(); renderChips(); refreshMedia();
@@ -1653,6 +1673,22 @@ async function planDirect() {
       const text = restyling
         ? 'I’ll redo your ' + secsNew + ' s video ' + (S.style ? 'in ' + ((styles().find((x) => x.id === S.style) || {}).name || 'that style') : 'in that look') + ', keeping its moves, people and sound. Approve when it looks right.'
         : 'I’ll play your video, then ' + secsNew + ' s more picking up from its last frame' + (song ? ', all over your song' : ', keeping its own sound') + '. Approve when it looks right.';
+      const reply = { role: 'assistant', text, quote: quoted.job };
+      S.thread.push(reply); mergeJob(quoted.job); appendMessage(reply); refresh();
+      return;
+    }
+    if (reusing.length) {
+      // The picked scenes open the video as they are (free); pictures, if any, are planned after them on the song.
+      const aspect = reusing[0].aspect;
+      const fresh = pictures.length ? (await api('/v1/slop/plan', { method: 'POST', body: { pictures, song, seconds: S.length, aspect, vibe: raw.slice(0, 300), pace: S.pace, title, ...(S.style ? { style: S.style } : {}) } })).plan : null;
+      const plan = fresh
+        ? { ...fresh, scenes: [...reusing.map((c) => ({ reuse: c.reuse })), ...fresh.scenes] }
+        : { title, aspect, song: song || null, scenes: reusing.map((c) => ({ reuse: c.reuse })) };
+      const quoted = await api('/v1/slop/quotes', { method: 'POST', body: { model: modelForRequest(), plan } });
+      typing.remove();
+      if (ui !== U) return;
+      const made = fresh ? fresh.scenes.length : 0;
+      const text = (reusing.length > 1 ? 'Your ' + reusing.length + ' scenes open the video as they are' : 'Your scene opens the video as it is') + ', free' + (made ? ', then ' + plural(made, 'new scene') + ' from your pictures' : '') + (song ? ', over your song' : '') + '. Approve when it looks right.';
       const reply = { role: 'assistant', text, quote: quoted.job };
       S.thread.push(reply); mergeJob(quoted.job); appendMessage(reply); refresh();
       return;
@@ -1704,10 +1740,11 @@ function quoteCard(job) {
   const head = el('div', { class: 'q-head' }, el('strong', null, job.title || 'Untitled video'), el('span', { class: 'tag' }, job.aspect || ''));
   const strip = el('ol', { class: 'scenes', 'aria-label': 'Scenes' }, ...(job.scenes || []).map((s, i) =>
     el('li', { class: 'scene' },
-      s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
+      s.reusedClip && safeUrl(s.reusedClip) ? setSrc(el('video', { muted: true, playsinline: true, preload: 'metadata', 'aria-label': 'Scene ' + (i + 1) + ', reused' }), s.reusedClip)
+        : s.imageUrl && safeUrl(s.imageUrl) ? setSrc(el('img', { alt: 'Scene ' + (i + 1), loading: 'lazy' }), s.imageUrl) : el('div', { class: 'ph' }),
       el('p', { title: s.prompt }, s.prompt),
       s.line ? el('span', { class: 'ln', title: 'Sung here: ' + s.line }, '♪ ' + s.line) : null,
-      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.credits ? ' · ' + s.credits + ' cr' : '') + (s.model && s.model.name ? ' · ' + s.model.name : '')))));
+      el('span', null, s.seconds + ' s' + (job.recast ? ' recast · ' + job.recast.people.map((p) => p.name).join(', ') + ' · ' + job.recast.resolution + (job.recast.lipFix ? ' · lip-fix' : '') : '') + (s.with && s.with.length ? ' · ' + s.with.join(', ') : '') + (s.lipSync ? ' · ' + (s.singer ? s.singer + ' sings' : 'sings') : '') + (s.reuse ? ' · reused, free' : s.credits ? ' · ' + s.credits + ' cr' : '') + (s.model && s.model.name ? ' · ' + s.model.name : '')))));
   // Timed scenes play shorter than the clips generated for them (credit is for seconds generated).
   const plays = Math.round((job.scenes || []).reduce((t, x) => t + (x.cut || x.seconds || 0), 0) * 10) / 10;
   const length = plays && plays < secs(job) - 0.05 ? plays + ' s video (' + secs(job) + ' s generated)' : secs(job) + ' s total';
@@ -3071,7 +3108,9 @@ function sceneEditor(job0, leave) {
       form.append(el('label', { class: 'check', for: 'sp-sing' }, lipBox, 'Sings'),
         el('p', { class: 'sp-hint', id: 'sp-sing-hint' }, 'The person in the picture sings this part of the song; the change note is ignored when singing.'));
     }
-    form.append(el('div', { class: 'sp-act' }, redoBtn), noteHost);
+    // A finished scene can open a new video as it is, for free.
+    const reuseBtn = el('button', { class: 'btn', type: 'button', title: 'Free: this clip goes in your next video as it is', onclick: () => { useScene(job, i); if (lbCur) lbCur.close(true); } }, 'Use in a new video');
+    form.append(el('div', { class: 'sp-act' }, redoBtn, reuseBtn), noteHost);
     const root = el('section', { class: 'spanel', role: 'group', 'aria-labelledby': 'sp-h', tabindex: '-1' },
       el('div', { class: 'sp-h' }, el('h3', { id: 'sp-h' }, 'Scene ' + n), el('button', { class: 'btn', type: 'button', onclick: () => closePanel(true) }, 'Close scene')),
       // What is sung over this scene, so its prompt (or a change note) can act it out.
@@ -3129,6 +3168,7 @@ function sceneEditor(job0, leave) {
       const c = S.data.credits, need = s.redoCredits, rOk = rightsOk();
       const short = typeof need === 'number' && c.balance < need, working = s.busy || sending.has(i);
       redoBtn.disabled = working || short || !rOk || typeof need !== 'number';
+      reuseBtn.hidden = !(s.takes || []).some((t) => t.selected && t.status === 'succeeded');
       redoBtn.textContent = sending.has(i) ? 'Starting…' : s.busy ? 'Being redone…' : typeof need === 'number' ? 'Redo this scene · ' + fmt(need) + ' credits' : 'Redo this scene';
       const n0 = notes.get(i), nsig = JSON.stringify([short, c.balance, need, c.canBuy, n0, rOk]);
       if (nsig !== noteSig) {

@@ -600,8 +600,11 @@ export async function reelView(env: Env, key: Key, id: string, origin: string) {
     // Same-origin paths for the page (see mediaView).
     return media ? fileLink(env, "", media) : null;
   };
+  const reusedClips = (plan as SlopPlan & { reusedClips?: (string | null)[] }).reusedClips ?? [];
   const scenes = await Promise.all(plan.scenes.map(async (scene, i) => {
     const take = takes.filter((t) => t.scene === i).at(-1);
+    // A reused scene shows its clip on the quote, before it has a take here.
+    if (reusedClips[i]) return { ...scene, credits: shares[i], model: null, reusedClip: await linkOf(reusedClips[i]), take: take ? { take: take.take, status: take.status, error: take.error, declineKind: take.decline_kind ?? null, clip: await linkOf(take.clip_media) } : null };
     const runs = sceneModel(row.model_json, i) as { id: string; name?: string } | null;
     return { ...scene, credits: shares[i], model: runs ? { id: runs.id, name: runs.name ?? null } : null, take: take ? { take: take.take, status: take.status, error: take.error, declineKind: take.decline_kind ?? null, clip: await linkOf(take.clip_media) } : null };
   }));

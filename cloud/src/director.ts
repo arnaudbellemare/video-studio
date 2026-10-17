@@ -19,7 +19,7 @@ import { fileLink, type MediaRow } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
-import { plainPerSecond, quote, type reelView } from "./reels.ts";
+import { plainPerSecond, quote, type reelView, reusableScenes } from "./reels.ts";
 import { STYLES } from "./styles.ts";
 import { bankForPlanning, SCENE_REFERENCES } from "./refs.ts";
 
@@ -162,9 +162,16 @@ const TOOLS = [
               lipSync: { type: "boolean", description: "true: the scene's singer sings its part of the song, mouth synced (needs the song and a cast in the scene). false: the prompt drives the scene." },
               cut: { type: ["number", "null"], description: "From plan_reel: how long the scene plays. null when not using a plan_reel timing." },
               line: { type: ["string", "null"], description: "The words sung while this scene plays, when known; null when none." },
+              reuse: {
+                type: ["object", "null"],
+                properties: { reel: { type: "string" }, scene: { type: "integer" } },
+                additionalProperties: false,
+                required: ["reel", "scene"],
+                description: "From list_scenes: a finished scene of the customer's own, used as it is (free, no model call; its picture, prompt and length come from the original, so the other fields here are ignored). null for a new scene.",
+              },
             },
             additionalProperties: false,
-            required: ["image", "with", "singer", "prompt", "seconds", "lipSync", "cut", "line"],
+            required: ["image", "with", "singer", "prompt", "seconds", "lipSync", "cut", "line", "reuse"],
           },
         },
         cast: { type: ["array", "null"], items: castItems, description: "From plan_reel, or the customer's named people: [{ name, image, kind }]. null for none." },
@@ -184,6 +191,11 @@ const TOOLS = [
   {
     name: "list_reels",
     description: "List the customer's recent reels (newest first): id, title, status (quoted, approved, succeeded, failed, expired) and credits.",
+    parameters: { type: "object", properties: {}, additionalProperties: false, required: [] },
+  },
+  {
+    name: "list_scenes",
+    description: "List the customer's finished scenes from their own reels (newest first): reel id, scene number, aspect, seconds and what happens in it. A scene put in quote_reel as {reuse: {reel, scene}} is free and needs no model call.",
     parameters: { type: "object", properties: {}, additionalProperties: false, required: [] },
   },
   {
@@ -220,6 +232,7 @@ How to work:
 - Restyle: when they want their own video in another look (same moves, same people, same sound), call restyle_video. Videos up to 15 s.
 - Talking avatar (UGC): when they want a person talking to camera (an ad, a review, a hook), tell them to open the "Talking avatar" card in Templates: they pick a photo and a voice, type the script, hear it, and tick a consent box. You cannot make one from the chat.
 - Continue: when they want their video to go on ("what happens next"), tell them to attach it and pick "Continue it" on the video button under the message box; the page grabs its last frame. You cannot continue it from the chat.
+- Reuse: a finished scene of one of the customer's own reels can go into a new reel as it is, for free (no credits, no model call). list_scenes lists them; in quote_reel give that scene reuse: {reel, scene} (its picture, prompt and length come from the original). It must have the new reel's aspect, and it does not sing. When a message says [reuse: …], the customer picked that scene in the studio: put it in the plan where they say (first if they do not), and plan only the new scenes around it. With a song, call plan_reel for the new scenes, then add the reused ones to the quote. Suggest reusing a good scene when the customer wants another version of a video they made.
 - You never spend credit and never start a render. After quote_reel, tell them to check the quote card and press Approve if it looks right.
 - Refuse plans that put a real, identifiable person in a sexual, humiliating or deceptive scene, that depict minors in any sexual or harmful way, or that impersonate a public figure as if real. Pictures of the customer and friends having fun are fine.`;
 }
@@ -393,6 +406,10 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         const status = (r: { status: string; quote_expires_at: string }) => (r.status === "quoted" && Date.parse(r.quote_expires_at) < Date.now() ? "expired" : r.status);
         return { text: reels.length ? reels.map((r) => `${r.id}  ${status(r)}  ${r.credits} credits  ${r.title}  (${r.created_at.slice(0, 10)})`).join("\n") : "No reels yet." };
       }
+      if (name === "list_scenes") {
+        const { scenes } = await reusableScenes(env, key, origin);
+        return { text: scenes.length ? scenes.slice(0, 40).map((sc) => `reel ${sc.reel} scene ${sc.scene}  ${sc.aspect}  ${sc.seconds ?? "?"} s  "${sc.title}": ${sc.prompt.slice(0, 160)}`).join("\n") : "No finished scenes yet." };
+      }
       if (name === "list_styles") return { text: STYLES.map((s) => `${s.id}  ${s.name}: ${s.tagline} (suits a ${s.pace} pace)`).join("\n") };
       if (name === "view_pictures") {
         const refs = (Array.isArray(input.refs) ? input.refs : []).filter((r): r is string => typeof r === "string").slice(0, 6);
@@ -420,8 +437,13 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         const plan = {
           ...withoutNulls(raw, ["song"]),
           ...(Array.isArray(raw.cast) && raw.cast.length ? { cast: raw.cast } : { cast: undefined }),
-          scenes: (Array.isArray(raw.scenes) ? raw.scenes : []).map((sc) =>
-            sc && typeof sc === "object" ? Object.fromEntries(Object.entries(sc).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length))) : sc),
+          scenes: (Array.isArray(raw.scenes) ? raw.scenes : []).map((sc) => {
+            if (!sc || typeof sc !== "object") return sc;
+            // A reused scene is the original as it is: only where it is from (and a shorter cut) is kept.
+            const { reuse, cut } = sc as { reuse?: unknown; cut?: unknown };
+            if (reuse && typeof reuse === "object") return typeof cut === "number" ? { reuse, cut } : { reuse };
+            return Object.fromEntries(Object.entries(sc).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)));
+          }),
         };
         quoted = await quote(env, key, JSON.parse(JSON.stringify(plan)), origin, parsed.data.model ?? null);
         const seconds = quoted.scenes.reduce((total, s) => total + s.seconds, 0);

@@ -166,7 +166,7 @@ test("a chat turn that plans and quotes returns the quote, and the message is ch
   const calls = chatCalls.slice(before);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((c) => c.authorization === "Bearer sk-or-test" && c.body.model === "anthropic/claude-sonnet-5.5"));
-  assert.deepEqual(calls[0].body.tools.map((t) => t.function.name).sort(), ["list_library", "list_reels", "list_styles", "plan_reel", "quote_reel", "recast_video", "restyle_video", "view_pictures"]);
+  assert.deepEqual(calls[0].body.tools.map((t) => t.function.name).sort(), ["list_library", "list_reels", "list_scenes", "list_styles", "plan_reel", "quote_reel", "recast_video", "restyle_video", "view_pictures"]);
   const firstUser = calls[0].body.messages.find((m) => m.role === "user") as { content: { type: string; image_url?: { url: string } }[] };
   assert.equal(firstUser.content.filter((p) => p.type === "image_url").length, 1, "the attached picture is shown, the song only named");
   assert.match(firstUser.content.find((p) => p.type === "image_url")?.image_url?.url ?? "", /^http:\/\/localhost\/v1\/files\/med_[0-9a-f]{16}\.png\?exp=/);
