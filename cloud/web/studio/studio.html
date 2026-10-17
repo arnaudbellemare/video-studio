@@ -6,7 +6,10 @@
 <meta name="color-scheme" content="dark">
 <title>slop/acc</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231f3f86'/%3E%3Cpath d='M6 4l6 4-6 4z' fill='white'/%3E%3C/svg%3E">
+<script>/* Before the first paint: a saved key means the studio will open, so the page starts in that state (no flash of the signed-out page). */try{if(localStorage.getItem('slopacc.key'))document.documentElement.classList.add('has-key')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="image" href="/bg-poster.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@500;600&family=Geist+Pixel&family=Inter:wght@400;500;600&display=swap">
 <style>
 :root {
@@ -46,21 +49,22 @@ button:disabled { cursor: not-allowed; }
 .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 /* The full-page background: a pixel-dithered loop fixed behind everything, dimmed further down the page so the
    panels and text read over it. While it plays the hero is clear (no drawn sky, no navy fill). */
-.page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #05091a; }
+.page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #05091a url(/bg-poster.png) center / cover no-repeat; image-rendering: pixelated; }
 .page-bg video { width: 100%; height: 100%; object-fit: cover; display: block; image-rendering: pixelated; }
 .page-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(16, 17, 20, .1) 0, rgba(16, 17, 20, .45) 40vh, rgba(16, 17, 20, .72) 75vh, rgba(16, 17, 20, .8) 100%); }
 .page-bg::before { content: ''; position: absolute; inset: 0; z-index: 1; background: rgba(16, 17, 20, .74); opacity: var(--dim, 0); }
-body.video-bg { background: transparent; }
-body.video-bg .hero { background: transparent; }
-body.video-bg .hero canvas, body.video-bg .hero::after { display: none; }
+body:not(.no-video) { background: transparent; }
+body:not(.no-video) .hero { background: transparent; }
+body:not(.no-video) .hero canvas, body:not(.no-video) .hero::after { display: none; }
 .hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: linear-gradient(to bottom, rgba(22, 23, 26, 0), var(--bg)); pointer-events: none; }
 /* The headline block: a small pixel label, the title in Geist set tight, one line of what it does. */
 .hero-copy { position: absolute; left: 16px; right: 16px; bottom: 40px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .hero h1 { margin: 0; font-family: 'Geist', var(--font); font-weight: 600; font-size: clamp(36px, 6.2vw, 72px); line-height: 1; letter-spacing: -.04em; color: #fff; text-shadow: 0 2px 30px rgba(2, 4, 16, .6); text-wrap: balance; }
 .hero-eyebrow { margin: 0; font-family: 'Geist Pixel', ui-monospace, monospace; font-size: 12px; letter-spacing: .08em; color: #d5e2ff; padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; background: rgba(5, 9, 26, .55); }
 .hero-sub { margin: 0; max-width: 540px; font-size: clamp(14px, 1.5vw, 17px); line-height: 1.5; color: rgba(232, 236, 245, .86); text-shadow: 0 1px 14px rgba(2, 4, 16, .7); text-wrap: balance; }
-body.signed-in .hero-eyebrow, body.signed-in .hero-sub { display: none; }
-body:not(.signed-in) .hero { height: clamp(380px, 54vh, 540px); }
+html.has-key .hero-eyebrow, html.has-key .hero-sub { display: none; }
+html.has-key .t-out, html:not(.has-key) .t-in { display: none; }
+html:not(.has-key) .hero { height: clamp(380px, 54vh, 540px); }
 .topbar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; }
 .topbar .right { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .glass { display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 18, 24, .62); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 10px; color: var(--text); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: 12px; white-space: nowrap; }
@@ -339,7 +343,7 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 560px) {
   .email { display: none; }
   .hero { height: 280px; }
-  body:not(.signed-in) .hero { height: 360px; }
+  html:not(.has-key) .hero { height: 360px; }
   .hero-copy { bottom: 26px; gap: 10px; }
   .bubble { max-width: 96%; }
   .big { font-size: 24px; }
@@ -527,9 +531,9 @@ textarea.input:disabled { opacity: .5; cursor: not-allowed; }
 .about-faq summary::after { content: '+'; font-family: var(--pixel); color: var(--muted); font-size: 18px; line-height: 1; }
 .about-faq details[open] summary::after { content: '−'; }
 .about-faq details p { margin: 0 0 14px; font-size: 14px; color: #b7bac2; }
-body.signed-in .about { display: none; }
+html.has-key .about { display: none; }
 /* The sign-in box draws after the script loads: its room is held so the About text below does not jump. */
-body:not(.signed-in) #view { min-height: 440px; }
+html:not(.has-key) #view { min-height: 440px; }
 </style>
 <script type="module" src="/studio-cloud.js"></script>
 </head>
@@ -540,7 +544,7 @@ body:not(.signed-in) #view { min-height: 440px; }
   <header class="topbar" id="topbar"></header>
   <div class="hero-copy">
     <p class="hero-eyebrow">ai video studio · memes, ugc, ads</p>
-    <h1 id="heroTitle">What should we make?</h1>
+    <h1 id="heroTitle"><span class="t-out">Make slop video that slaps.</span><span class="t-in">What should we make?</span></h1>
     <p class="hero-sub">Pick a template, add your character or product, see the exact price before you pay. Every scene made by Hailuo, Kling, Veo and more.</p>
   </div>
 </div>
@@ -692,9 +696,8 @@ function onUnauthorized() {
  */
 function startHero() {
   const box = $('#pageBg'), v = $('#bgVideo');
-  if (!box || !v) return startSky();
-  document.body.classList.add('video-bg');
-  const fallBack = () => { box.remove(); document.body.classList.remove('video-bg'); startSky(); };
+  if (!box || !v) { document.body.classList.add('no-video'); return startSky(); }
+  const fallBack = () => { box.remove(); document.body.classList.add('no-video'); startSky(); };
   v.addEventListener('error', fallBack, { once: true });
   v.querySelector('source')?.addEventListener('error', fallBack, { once: true });
   // Past the hero the page darkens over the video, so text below always reads (the hero itself stays bright).
@@ -891,6 +894,7 @@ function goCredits() {
 /* ----------------------------------------------------------------- sign in */
 function showSignIn(msg) {
   document.body.classList.remove('signed-in');
+  document.documentElement.classList.remove('has-key');
   ui = null;
   $('#heroTitle').textContent = 'Make slop video that slaps.';
   renderTopbar(false);
@@ -1016,6 +1020,7 @@ function signOut(msg, silent) {
 /* ---------------------------------------------------------------- app shell */
 function enterApp(preloaded) {
   document.body.classList.add('signed-in');
+  document.documentElement.classList.add('has-key');
   S.thread = []; S.chips = []; S.loaded = false;
   buildApp();
   if (preloaded) { applyData(preloaded); schedule(); } else refresh();
