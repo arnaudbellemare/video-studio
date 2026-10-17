@@ -10,7 +10,7 @@ import { completeUpload, listMedia, removeStaleUploads, serveFile, startUpload, 
 import { videoModel } from "./openrouter.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
 import { latestQa } from "./qa.ts";
-import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, startScene, sweepReels } from "./reels.ts";
+import { approve, finish, listReels, plainPerSecond, pollScene, quote, reelView, reusableScenes, startScene, sweepReels } from "./reels.ts";
 import { sceneCredits } from "./pricing.ts";
 import { ANALYSIS_BODY_BYTES, getAnalysis, saveAnalysis } from "./songs.ts";
 import { STYLES } from "./styles.ts";
@@ -206,6 +206,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return json(201, { reel: await quote(env, key, body.plan, origin, typeof body.model === "string" ? body.model : null) });
   }
   if (method === "GET" && url.pathname === "/v1/models") return json(200, await listModels(env));
+  // Finished scenes of the person's own reels, to put in a new plan as {reuse: {reel, scene}} (free).
+  if (method === "GET" && url.pathname === "/v1/scenes") return json(200, await reusableScenes(env, key, origin));
   // Recasting: the person's consent per video (their own tick box), and a free quote.
   if (url.pathname === "/v1/recast/consent" && method === "GET") return json(200, await getRecastConsent(env, key, url.searchParams.get("video") ?? ""));
   if (url.pathname === "/v1/recast/consent" && method === "POST") return json(200, await giveRecastConsent(env, key, await readJson(request), ip));

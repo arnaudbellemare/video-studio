@@ -8,7 +8,7 @@ import { balance } from "./credits.ts";
 import { type Env, HttpError } from "./env.ts";
 import { importMedia, listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
-import { approve, pollScene, quote, reelView, sceneImages, startScene } from "./reels.ts";
+import { approve, pollScene, quote, reelView, reusableScenes, sceneImages, startScene } from "./reels.ts";
 import { applyLookToImage } from "./image-looks.ts";
 import { avatarQuote } from "./avatar.ts";
 import { recastQuote, restyleQuote } from "./recast.ts";
@@ -107,7 +107,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "quote_reel", title: "Quote a reel",
-    description: "Prices a reel plan (title, aspect 9:16|16:9|1:1, optional song, cast [{name,image,kind}], scenes [{prompt, seconds, with?, image?}]) and saves it as a quote for 30 minutes. Spends nothing.",
+    description: "Prices a reel plan (title, aspect 9:16|16:9|1:1, optional song, cast [{name,image,kind}], scenes [{prompt, seconds, with?, image?}]) and saves it as a quote for 30 minutes. Spends nothing. A scene can instead be {reuse: {reel, scene}} (from list_scenes): a finished scene of the customer's own, used as it is, free and with no model call (same aspect only; it keeps its own length and does not sing).",
     inputSchema: obj({ plan: { type: "object", description: "The reel plan" }, model: str("Optional video model id from list_models") }, ["plan"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (env, key, args, origin) => ({ reel: await quote(env, key, args.plan, origin, typeof args.model === "string" ? args.model : null) }),
@@ -153,6 +153,12 @@ const TOOLS: Tool[] = [
     run: async (env, key, args, origin) => { await requireRights(env, key); return approve(env, key, reelId(args), args.credits, origin); },
   },
   {
+    name: "list_scenes", title: "Finished scenes to reuse",
+    description: "The customer's finished scenes from their own reels, newest first: reel id, scene number, aspect, seconds, what happens in it, and a link to the clip. Put {reuse: {reel, scene}} in a plan's scene (quote_reel) to use one again for free.",
+    inputSchema: obj(), annotations: { readOnlyHint: true },
+    run: async (env, key, _args, origin) => reusableScenes(env, key, origin),
+  },
+  {
     name: "make_scenes", title: "Make the scenes",
     description: "Starts every scene of an approved reel that has not started yet (already paid by the approval). Singing scenes need the studio page, which slices the song. Then call check_reel until every scene is done.",
     inputSchema: obj({ reel: str("Reel id (slp_…)") }, ["reel"]), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -162,6 +168,7 @@ const TOOLS: Tool[] = [
       const started: number[] = [];
       const skipped: { scene: number; reason: string }[] = [];
       for (let i = 0; i < plan.scenes.length; i += 1) {
+        if ((plan.scenes[i] as { reuse?: unknown }).reuse) { skipped.push({ scene: i + 1, reason: "reused: already made" }); continue; }
         if (plan.scenes[i].lipSync) { skipped.push({ scene: i + 1, reason: "sings: open slopacc.com to make it" }); continue; }
         try { await startScene(env, key, id, i, { images: sceneImages(plan, i) }, origin); started.push(i + 1); }
         catch (error) { if (error instanceof HttpError) skipped.push({ scene: i + 1, reason: error.message }); else throw error; }

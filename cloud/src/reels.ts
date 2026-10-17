@@ -2,7 +2,7 @@
 // browser starts each scene and asks about it until its clip is in R2. The browser cuts the reel from the
 // clips and the song and hands it back. Prompts are compiled with the same code as the Node studio.
 import { z } from "zod";
-import { castPrompt, MAX_SCENES, type SceneContext, type SlopPlan } from "../../server/prompt.ts";
+import { castPrompt, MAX_SCENES, type SceneContext, type SlopPlan, type SlopScene } from "../../server/prompt.ts";
 import { type Key, requireRights } from "./auth.ts";
 import { balance, refundStatement, spendStatement } from "./credits.ts";
 import { type Env, HttpError, newId, now } from "./env.ts";
@@ -46,6 +46,9 @@ const planSchema = z.object({
     lipSync: z.boolean().optional(),
     cut: z.number().min(1).max(10).optional(),
     line: z.string().trim().max(300).optional(),
+    /** A finished scene of one of the customer's own reels, used as it is: no model call, no credits. Its length
+     *  and shot come from that scene; the reel's song (if any) plays over it. */
+    reuse: z.object({ reel: z.string().regex(/^slp_[0-9a-z]{20}$/), scene: z.number().int().min(1).max(MAX_SCENES) }).strict().optional(),
   }).strict()).min(1).max(MAX_SCENES),
   cast: z.array(z.object({ name: castName, image: ref, kind: z.enum(REF_ROLES).optional() }).strict()).max(24).optional(),
   /** "Continue this clip": the person's own video plays first, then these scenes (the first opening on its last
@@ -67,10 +70,11 @@ export { plainPerSecond, sceneCredits } from "./pricing.ts";
 
 /** Checks a plan against the key's files and the model, and stores it as a quote. Charges nothing. */
 export async function quote(env: Env, key: Key, input: unknown, origin: string, modelId: string | null = null) {
-  const parsed = planSchema.safeParse(input);
+  const parsed = planSchema.safeParse(withReusePlaceholders(input));
   if (!parsed.success) throw new HttpError(400, "invalid_plan", parsed.error.issues.map((i) => `${i.path.join(".") || "plan"}: ${i.message}`).join("; "));
   const plan: SlopPlan = { ...parsed.data, song: parsed.data.song ?? null };
   const fail = (message: string): never => { throw new HttpError(400, "invalid_plan", message); };
+  const reused = await resolveReuse(env, key, plan, fail);
   if (plan.style && !styleById(plan.style)) fail(`style: ${plan.style} is not one of this studio's styles`);
   if (plan.song) await ownMedia(env, key, plan.song, "audio");
   const names = new Map<string, true>();
@@ -80,6 +84,7 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
     await ownMedia(env, key, member.image, "image");
   }
   for (const [i, scene] of plan.scenes.entries()) {
+    if (reused[i]) continue;
     const cast = scene.with ?? [];
     if (!scene.image && !cast.length) fail(`scenes.${i}: give the scene a picture, a cast (with), or both`);
     if (scene.image) await ownMedia(env, key, scene.image, "image");
@@ -116,15 +121,73 @@ export async function quote(env: Env, key: Key, input: unknown, origin: string, 
   const picked = modelId ? await resolveModel(env, modelId) : null;
   const models: VideoModel[] = [];
   for (const [i, scene] of plan.scenes.entries()) {
+    if (reused[i]) { models.push(null as unknown as VideoModel); continue; }
     const model = picked ?? (await routeScene(env, plan.aspect, scene));
     if (model.references === false) fitScene(plan, i, model, fail);
     models.push(model);
   }
-  const prices = plan.scenes.map((scene, i) => sceneCredits(env, scene, models[i]));
+  // A reused scene runs on no model; it is listed under the reel's (or the default, when every scene is reused).
+  const made = models.find(Boolean) ?? picked ?? (await videoModel(env));
+  for (const [i] of models.entries()) if (!models[i]) models[i] = made;
+  // A reused scene is already made: it costs nothing.
+  const prices = plan.scenes.map((scene, i) => (reused[i] ? 0 : sceneCredits(env, scene, models[i])));
   const main = picked ?? models.find((m) => m.references !== false) ?? models[0];
   const stored = (m: VideoModel) => ({ id: m.id, resolution: m.resolution, ...(m.references === false ? { references: false } : {}), ...(m.name ? { name: m.name } : {}) });
   const mixed = models.some((m) => m.id !== main.id);
   return storeQuote(env, key, plan, { ...stored(main), ...(mixed ? { scenes: models.map(stored) } : {}) }, prices, origin);
+}
+
+/**
+ * Each scene's reused clip (media id) or null: a reused scene must be a finished scene of one of the customer's own
+ * reels in the same shape. It takes that scene's length, prompt and shot; it does not sing (its lips follow the song
+ * it was made with, which may not be this reel's). The clips go in the plan (reusedClips) for approve().
+ */
+async function resolveReuse(env: Env, key: Key, plan: SlopPlan, fail: (message: string) => never): Promise<(string | null)[]> {
+  const clips: (string | null)[] = [];
+  for (const [i, scene] of plan.scenes.entries()) {
+    const reuse = (scene as SlopScene & { reuse?: { reel: string; scene: number } }).reuse;
+    if (!reuse) { clips.push(null); continue; }
+    const source = await env.DB.prepare(
+      `SELECT r.plan_json, t.clip_media FROM reels r JOIN takes t ON t.reel_id = r.id JOIN media m ON m.id = t.clip_media
+       WHERE r.id = ? AND r.key_id = ? AND t.scene = ? AND t.status = 'succeeded' AND m.status = 'ready' ORDER BY t.take DESC LIMIT 1`,
+    ).bind(reuse.reel, key.id, reuse.scene - 1).first<{ plan_json: string; clip_media: string }>();
+    if (!source) fail(`scenes.${i}.reuse: scene ${reuse.scene} of ${reuse.reel} is not a finished scene of yours`);
+    const from = JSON.parse((source as { plan_json: string }).plan_json) as SlopPlan;
+    if (from.aspect !== plan.aspect) fail(`scenes.${i}.reuse: that scene is ${from.aspect} and this reel is ${plan.aspect}`);
+    const original = from.scenes[reuse.scene - 1];
+    // Its pictures are already in the clip, so it names no cast and no picture here.
+    plan.scenes[i] = { prompt: original.prompt, seconds: original.seconds, cut: Math.min(scene.cut ?? original.cut ?? original.seconds, original.seconds), reuse } as SlopScene;
+    clips.push((source as { clip_media: string }).clip_media);
+  }
+  if (clips.some(Boolean)) (plan as SlopPlan & { reusedClips?: (string | null)[] }).reusedClips = clips;
+  return clips;
+}
+
+/** A reused scene needs no prompt or length of its own (both come from the original): stand-ins until resolveReuse. */
+function withReusePlaceholders(input: unknown): unknown {
+  const plan = input as { scenes?: unknown };
+  if (!plan || typeof plan !== "object" || !Array.isArray(plan.scenes)) return input;
+  return { ...plan, scenes: plan.scenes.map((scene) => (scene && typeof scene === "object" && "reuse" in scene ? { prompt: "reused scene", seconds: 5, ...(scene as object) } : scene)) };
+}
+
+/** The customer's finished scenes that a new reel can reuse (newest reels first): where each is, and its clip. */
+export async function reusableScenes(env: Env, key: Key, origin: string) {
+  const rows = (await env.DB.prepare(
+    `SELECT r.id, r.title, r.plan_json, r.created_at, t.scene, t.clip_media, m.ext FROM reels r
+     JOIN takes t ON t.reel_id = r.id AND t.status = 'succeeded' JOIN media m ON m.id = t.clip_media AND m.status = 'ready'
+     WHERE r.key_id = ? AND r.status IN ('approved', 'succeeded') ORDER BY r.created_at DESC, t.scene LIMIT 120`,
+  ).bind(key.id).all<{ id: string; title: string; plan_json: string; created_at: string; scene: number; clip_media: string; ext: string }>()).results;
+  const seen = new Set<string>();
+  const scenes = [];
+  for (const row of rows) {
+    const k = `${row.id}:${row.scene}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const plan = JSON.parse(row.plan_json) as SlopPlan;
+    const scene = plan.scenes[row.scene];
+    scenes.push({ reel: row.id, scene: row.scene + 1, title: row.title, aspect: plan.aspect, seconds: scene?.seconds ?? null, prompt: scene?.prompt ?? "", clip: await fileLink(env, origin, { id: row.clip_media, ext: row.ext }), reuse: { reel: row.id, scene: row.scene + 1 } });
+  }
+  return { scenes };
 }
 
 /** The model a scene runs on: its own when the router gave scenes different models, else the reel's. */
@@ -163,9 +226,19 @@ export async function approve(env: Env, key: Key, id: string, credits: unknown, 
   if (row.status !== "quoted") throw new HttpError(409, "not_quoted", `this reel is already ${row.status}`);
   if (credits !== row.credits) throw new HttpError(409, "quote_changed", `approve exactly the quoted ${row.credits} credits`, { credits: row.credits });
   if (!key.accountId) throw new HttpError(403, "no_account", "this key has no credit account");
+  // A reused scene's clip becomes its take in the same transaction, only if the approval went through and the
+  // clip is still one of the customer's ready files.
+  const plan = JSON.parse(row.plan_json) as SlopPlan & { reusedClips?: (string | null)[] };
+  const at = now();
+  const reusedTakes = (plan.reusedClips ?? []).flatMap((clip, scene) => clip ? [env.DB.prepare(
+    `INSERT OR IGNORE INTO takes (reel_id, scene, take, status, model, prompt, clip_media, credits, created_at, finished_at)
+     SELECT ?1, ?2, 1, 'succeeded', 'reuse', ?3, ?4, 0, ?5, ?5
+     WHERE EXISTS (SELECT 1 FROM reels WHERE id = ?1 AND status = 'approved') AND EXISTS (SELECT 1 FROM media WHERE id = ?4 AND key_id = ?6 AND status = 'ready')`,
+  ).bind(id, scene, plan.scenes[scene].prompt, clip, at, key.id)] : []);
   const [spent] = await env.DB.batch([
     spendStatement(env, key.accountId, row.credits, id),
-    env.DB.prepare("UPDATE reels SET status = 'approved', approved_at = ? WHERE id = ? AND status = 'quoted' AND EXISTS (SELECT 1 FROM credit_events WHERE reason = 'spend' AND ref = ?)").bind(now(), id, id),
+    env.DB.prepare("UPDATE reels SET status = 'approved', approved_at = ? WHERE id = ? AND status = 'quoted' AND EXISTS (SELECT 1 FROM credit_events WHERE reason = 'spend' AND ref = ?)").bind(at, id, id),
+    ...reusedTakes,
   ]);
   if (spent.meta.changes !== 1) {
     const have = await balance(env, key.accountId);
