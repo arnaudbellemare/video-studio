@@ -4,7 +4,7 @@
 // paid length bounds what can be sent, a failure refunds once, and the words can be corrected for free.
 import { z } from "zod";
 import type { Key } from "./auth.ts";
-import { balance, spendStatement } from "./credits.ts";
+import { balance } from "./credits.ts";
 import { type Env, HttpError, now } from "./env.ts";
 import { ownMedia } from "./media.ts";
 
@@ -35,7 +35,7 @@ async function row(env: Env, key: Key, mediaId: string): Promise<Row | null> {
 
 async function view(env: Env, r: Row | null, seconds: number | null) {
   if (!r) return { status: "none" as const, credits: seconds ? lyricsCredits(env, seconds) : null, words: null, language: null, chunks: null, done: 0 };
-  const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM lyrics_chunks WHERE media_id = ?").bind(r.media_id).first<{ n: number }>();
+  const done = await env.DB.prepare("SELECT COUNT(*) AS n FROM lyrics_chunks WHERE media_id = ? AND words_json <> 'null'").bind(r.media_id).first<{ n: number }>();
   return { status: r.status, credits: r.credits, words: r.words_json ? (JSON.parse(r.words_json) as LyricWord[]) : null, language: r.language, chunks: r.chunks, chunkSeconds: CHUNK_SECONDS, done: Number(done?.n ?? 0), error: r.error, edited: Boolean(r.edited_at) };
 }
 
@@ -68,7 +68,12 @@ export async function startLyrics(env: Env, key: Key, ref: string, input: unknow
   const at = now();
   const fresh = { media_id: media.id, created_at: at };
   const [spent] = await env.DB.batch([
-    spendStatement(env, key.accountId, price, refOf(fresh)),
+    // Spent only while no other start of this song's words is running or done, so a double click pays once.
+    env.DB.prepare(
+      `INSERT INTO credit_events (account_id, delta, reason, ref, created_at)
+       SELECT ?1, ?2, 'spend', ?3, ?4 WHERE (SELECT COALESCE(SUM(delta), 0) FROM credit_events WHERE account_id = ?1) >= ?5
+         AND NOT EXISTS (SELECT 1 FROM lyrics WHERE media_id = ?6 AND status <> 'failed')`,
+    ).bind(key.accountId, -price, refOf(fresh), at, price, media.id),
     env.DB.prepare("DELETE FROM lyrics_chunks WHERE media_id = ? AND EXISTS (SELECT 1 FROM credit_events WHERE reason = 'spend' AND ref = ?)").bind(media.id, refOf(fresh)),
     env.DB.prepare(`INSERT INTO lyrics (media_id, key_id, account_id, status, seconds, chunks, credits, model, created_at) SELECT ?, ?, ?, 'running', ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM credit_events WHERE reason = 'spend' AND ref = ?)
@@ -76,6 +81,8 @@ export async function startLyrics(env: Env, key: Key, ref: string, input: unknow
       .bind(media.id, key.id, key.accountId, parsed.data.seconds, Math.ceil(parsed.data.seconds / CHUNK_SECONDS), price, MODEL, at, refOf(fresh)),
   ]);
   if (spent.meta.changes !== 1) {
+    const started = await row(env, key, media.id);
+    if (started && started.status !== "failed") return view(env, started, null);
     const have = await balance(env, key.accountId);
     throw new HttpError(402, "insufficient_credits", `this needs ${price} credits and the balance is ${have}`, { balance: have, needed: price });
   }
@@ -140,17 +147,21 @@ export async function putPiece(env: Env, key: Key, ref: string, n: number, bytes
   const seconds = checkPiece(bytes);
   // The paid length bounds the audio: the last piece holds only what is left.
   if (seconds > Math.min(CHUNK_SECONDS, r.seconds - n * CHUNK_SECONDS) + SLACK_SECONDS) throw new HttpError(413, "piece_too_long", "this piece is longer than the song you paid for");
-  if (!(await env.DB.prepare("SELECT 1 FROM lyrics_chunks WHERE media_id = ? AND n = ?").bind(media.id, n).first())) {
+  // The piece is claimed before it is transcribed (words_json 'null' until the words arrive), so the same piece sent
+  // many times at once is transcribed, and paid for at the provider, once.
+  const claimed = await env.DB.prepare("INSERT OR IGNORE INTO lyrics_chunks (media_id, n, words_json, language, cost_usd, at) VALUES (?, ?, 'null', NULL, NULL, ?)").bind(media.id, n, now()).run();
+  if (claimed.meta.changes === 1) {
     let heard: Awaited<ReturnType<typeof transcribe>>;
     try {
       heard = await transcribe(env, bytes, n * CHUNK_SECONDS);
     } catch (error) {
+      await env.DB.prepare("DELETE FROM lyrics_chunks WHERE media_id = ? AND n = ? AND words_json = 'null'").bind(media.id, n).run();
       await failLyrics(env, r, error instanceof Error ? error.message : String(error));
       throw error;
     }
-    await env.DB.prepare("INSERT OR IGNORE INTO lyrics_chunks (media_id, n, words_json, language, cost_usd, at) VALUES (?, ?, ?, ?, ?, ?)").bind(media.id, n, JSON.stringify(heard.words), heard.language, heard.cost, now()).run();
+    await env.DB.prepare("UPDATE lyrics_chunks SET words_json = ?, language = ?, cost_usd = ?, at = ? WHERE media_id = ? AND n = ?").bind(JSON.stringify(heard.words), heard.language, heard.cost, now(), media.id, n).run();
   }
-  const pieces = (await env.DB.prepare("SELECT words_json, language, cost_usd FROM lyrics_chunks WHERE media_id = ? ORDER BY n").bind(media.id).all<{ words_json: string; language: string | null; cost_usd: number | null }>()).results;
+  const pieces = (await env.DB.prepare("SELECT words_json, language, cost_usd FROM lyrics_chunks WHERE media_id = ? AND words_json <> 'null' ORDER BY n").bind(media.id).all<{ words_json: string; language: string | null; cost_usd: number | null }>()).results;
   if (pieces.length === r.chunks) {
     const words = pieces.flatMap((p) => JSON.parse(p.words_json) as LyricWord[]);
     const costs = pieces.map((p) => p.cost_usd).filter((c): c is number => c !== null);

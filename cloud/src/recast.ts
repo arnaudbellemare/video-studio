@@ -76,7 +76,7 @@ export async function videoSeconds(env: Env, media: Pick<MediaRow, "id" | "key_i
  * The new person in words, read from their photo by the chat model: looks, hair, clothes, no names. Null when the
  * chat finds a public figure (never recast) or gives nothing usable. Throws when the chat cannot be reached.
  */
-export async function describePhoto(env: Env, photo: Pick<MediaRow, "id" | "ext">, origin: string): Promise<string | null> {
+async function askDescribe(env: Env, photo: Pick<MediaRow, "id" | "ext">, origin: string): Promise<string | null> {
   if (!env.OPENROUTER_API_KEY) throw new HttpError(503, "chat_unavailable", "describing a photo is not configured on this server");
   const response = await fetch(new URL(`${env.OPENROUTER_BASE}/api/v1/chat/completions`), {
     method: "POST",
@@ -102,7 +102,7 @@ export async function describePhoto(env: Env, photo: Pick<MediaRow, "id" | "ext"
  * Whether a typed description names or unmistakably points at a real person (a celebrity, politician or anyone by
  * name), asked of the same chat model as the photo check. Fails closed: an unreachable chat refuses the recast.
  */
-export async function namesRealPerson(env: Env, text: string): Promise<boolean> {
+async function askNamesReal(env: Env, text: string): Promise<boolean> {
   if (!env.OPENROUTER_API_KEY) throw new HttpError(503, "chat_unavailable", "checking a description is not configured on this server");
   const response = await fetch(new URL(`${env.OPENROUTER_BASE}/api/v1/chat/completions`), {
     method: "POST",
@@ -120,6 +120,37 @@ export async function namesRealPerson(env: Env, text: string): Promise<boolean> 
   const body = (await response.json().catch(() => null)) as { choices?: { message?: { content?: string | null } }[] } | null;
   if (!response.ok || !body) throw new HttpError(502, "provider_error", `checking the description failed (${response.status})`);
   return (body.choices?.[0]?.message?.content ?? "").toUpperCase().includes(PUBLIC_FIGURE);
+}
+
+/** Paid checks a key can ask for in a day. */
+export const CHECKS_PER_DAY = 60;
+
+/**
+ * A paid model check, metered: counted against the key's day before the model is called, in one statement, so
+ * refused or repeated quotes cannot run up the studio's bill. (Answers are recorded, not reused: a check is asked
+ * afresh each time.)
+ */
+async function metered(env: Env, key: Key, kind: string, subject: string, ask: () => Promise<string>): Promise<string> {
+  const id = `chk_${crypto.randomUUID()}`;
+  const claimed = await env.DB.prepare(
+    `INSERT INTO model_checks (id, key_id, kind, subject, result, created_at)
+     SELECT ?1, ?2, ?3, ?4, NULL, ?5 WHERE (SELECT COUNT(*) FROM model_checks WHERE key_id = ?2 AND kind IN ('describe', 'names') AND created_at > ?6) < ?7`,
+  ).bind(id, key.id, kind, subject, now(), new Date(Date.now() - 86_400_000).toISOString(), CHECKS_PER_DAY).run();
+  if (claimed.meta.changes !== 1) throw new HttpError(429, "too_many_checks", `at most ${CHECKS_PER_DAY} new photo or description checks a day; try again tomorrow`);
+  const result = await ask();
+  await env.DB.prepare("UPDATE model_checks SET result = ? WHERE id = ?").bind(result, id).run();
+  return result;
+}
+
+/** describePhoto's answer for this photo (metered): its description, or null for a public figure or nothing usable. */
+export async function describePhoto(env: Env, key: Key, photo: Pick<MediaRow, "id" | "ext">, origin: string): Promise<string | null> {
+  const result = await metered(env, key, "describe", photo.id, async () => (await askDescribe(env, photo, origin)) ?? "");
+  return result || null;
+}
+
+/** namesRealPerson's answer for these words (metered). */
+export async function namesRealPerson(env: Env, key: Key, text: string): Promise<boolean> {
+  return (await metered(env, key, "names", await sha256Hex(text), async () => ((await askNamesReal(env, text)) ? "1" : "0"))) === "1";
 }
 
 /** The edit prompt: the local studio's wording (pipeline/openrouter-video.ts). */
@@ -186,13 +217,13 @@ export async function recastQuote(env: Env, key: Key, input: unknown, origin: st
     // A photo is always checked, even with a description beside it.
     const picture = await ownMedia(env, key, photo, "image");
     people = [{ name: "NEW", image: photo }];
-    const described = await describePhoto(env, picture, origin);
+    const described = await describePhoto(env, key, picture, origin);
     if (!described) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
     who = typed ?? described;
   }
   if (!who) throw new HttpError(400, "invalid_request", "say who goes in: a photo of them or a description");
   // Typed words get the same rule as photos: never a real, named or recognisable person.
-  if (typed && (await namesRealPerson(env, typed))) throw new HttpError(400, "description_refused", "that description cannot be used: describe how they look, not who they are (no real or famous people)");
+  if (typed && (await namesRealPerson(env, key, typed))) throw new HttpError(400, "description_refused", "that description cannot be used: describe how they look, not who they are (no real or famous people)");
   const prompt = recastPrompt(who);
   const plan: SlopPlan = {
     title: title ?? "Recast", aspect: aspect ?? "9:16", song: null,

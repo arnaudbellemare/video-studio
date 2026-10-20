@@ -22,12 +22,12 @@ const month = () => new Date().toISOString().slice(0, 7);
  * Reserves `n` R2 operations of a class for this month, or refuses when that would pass the cap: the key's own
  * (when `keyId` is given) and the whole store's.
  */
-export async function reserveOps(env: Env, opClass: OpClass, n = 1, keyId: string | null = null): Promise<void> {
+export async function reserveOps(env: Env, opClass: OpClass, n = 1, keyId: string | null = null, cap: number = KEY_OPS_CAP[opClass]): Promise<void> {
   if (keyId) {
     const own = await env.DB.prepare(
       `INSERT INTO r2_key_usage (month, key_id, class, ops) SELECT ?1, ?2, ?3, ?4 WHERE ?4 <= ?5
        ON CONFLICT (month, key_id, class) DO UPDATE SET ops = ops + excluded.ops WHERE ops + excluded.ops <= ?5`,
-    ).bind(month(), keyId, opClass, n, KEY_OPS_CAP[opClass]).run();
+    ).bind(month(), keyId, opClass, n, cap).run();
     if (own.meta.changes !== 1) throw new HttpError(429, "file_limit", "your account has reached this month's file limit; it resets on the 1st");
   }
   const result = await env.DB.prepare(
@@ -45,6 +45,9 @@ export async function reserveOps(env: Env, opClass: OpClass, n = 1, keyId: strin
 export const fits = (bytes: number, key: number) =>
   `(SELECT COALESCE(SUM(bytes), 0) FROM media) + ?${bytes} <= ${STORAGE_CAP_BYTES}
    AND (SELECT COALESCE(SUM(bytes), 0) FROM media WHERE key_id = ?${key}) + ?${bytes} <= ${keyCap(key)}`;
+
+/** The same condition for the whole store's cap only (for files the store has already paid a provider for). */
+export const fitsStore = (bytes: number) => `(SELECT COALESCE(SUM(bytes), 0) FROM media) + ?${bytes} <= ${STORAGE_CAP_BYTES}`;
 
 /** A key's storage share, in SQL: the larger one once its account has a paid purchase. */
 const keyCap = (key: number) =>

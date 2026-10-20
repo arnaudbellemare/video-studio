@@ -5,7 +5,7 @@ import { billingReady, packList, purchases, startCheckout, stripeWebhook } from 
 import { usage } from "./budget.ts";
 import { activity, balance, grant, recentEvents } from "./credits.ts";
 import { CHAT_BODY_BYTES, chat, chatAvailability, directorConfig, settleStaleChats } from "./director.ts";
-import { type Env, errorResponse, HttpError, json, readJson } from "./env.ts";
+import { type Env, errorResponse, HttpError, json, readBytes, readJson } from "./env.ts";
 import { completeUpload, listMedia, removeStaleUploads, serveFile, startUpload, uploadPart } from "./media.ts";
 import { videoModel } from "./openrouter.ts";
 import { DURATIONS, planReel } from "./reelplan.ts";
@@ -130,7 +130,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/admin/spend") return json(200, await reconcile(env));
   if (method === "GET" && /^\/v1\/admin\/reels\/slp_[0-9a-z]{20}\/spend$/.test(url.pathname)) return json(200, await reelSpend(env, parts[3]));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
-  if (method === "PUT" && parts[1] === "admin" && parts[2] === "templates" && parts[4] === "preview" && parts.length === 5) return json(200, await setPreview(env, parts[3], String(((await readJson(request)) as { reel?: unknown }).reel ?? "")));
+  if (method === "PUT" && parts[1] === "admin" && parts[2] === "templates" && parts[4] === "preview" && parts.length === 5) return json(200, await setPreview(env, parts[3], (({ reel }) => (typeof reel === "string" ? reel : ""))(await readJson(request))));
   // The operator signs an email in directly (the owner's own account while sign-in mail is not set up).
   if (method === "POST" && url.pathname === "/v1/admin/keys") return json(201, await issueKey(env, ((await readJson(request)) as { email?: unknown }).email));
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
@@ -140,9 +140,10 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (typeof body.ref !== "string" || !body.ref.trim()) throw new HttpError(400, "invalid_ref", "give the grant a ref (a retry with the same ref adds nothing)");
     const account = typeof body.account === "string"
       ? await env.DB.prepare("SELECT id FROM accounts WHERE id = ?").bind(body.account).first<{ id: string }>()
-      : await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(String(body.email ?? "").trim().toLowerCase()).first<{ id: string }>();
+      : await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind((typeof body.email === "string" ? body.email : "").trim().toLowerCase()).first<{ id: string }>();
     if (!account) throw new HttpError(404, "not_found", "no such account");
-    const added = await grant(env, account.id, Number(body.credits), `grant:${body.ref.trim()}`);
+    if (typeof body.credits !== "number") throw new HttpError(400, "invalid_credits", "credits must be a positive whole number");
+    const added = await grant(env, account.id, body.credits, `grant:${body.ref.trim()}`);
     return json(200, { added, balance: await balance(env, account.id) });
   }
 
@@ -194,7 +195,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (method === "PUT" && parts[4] === "pieces" && /^\d{1,2}$/.test(parts[5] ?? "") && parts.length === 6) {
       const cap = (CHUNK_SECONDS + 1) * 32_000 + 1024;
       if (Number(request.headers.get("content-length") ?? 0) > cap) throw new HttpError(413, "piece_too_long", `a piece is at most ${CHUNK_SECONDS} s`);
-      const bytes = new Uint8Array(await request.arrayBuffer());
+      const bytes = await readBytes(request.body, cap).catch(() => { throw new HttpError(413, "piece_too_long", `a piece is at most ${CHUNK_SECONDS} s`); });
       if (bytes.length > cap) throw new HttpError(413, "piece_too_long", `a piece is at most ${CHUNK_SECONDS} s`);
       return json(200, await putPiece(env, key, parts[2], Number(parts[5]), bytes));
     }

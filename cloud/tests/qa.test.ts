@@ -16,6 +16,8 @@ before(async () => {
     const job = /^\/api\/v1\/videos\/(gen-\d+)(\/content)?$/.exec(url.pathname);
     if (job?.[2]) return new Response(mp4(3000), { headers: { "content-type": "video/mp4", "content-length": String(mp4(3000).length) } });
     if (job) return Response.json({ id: job[1], status: "completed", usage: { cost: 0.65 } });
+    // The public-figure check on a singing scene's face (a plain description: nobody famous).
+    if (url.pathname === "/api/v1/chat/completions") { await request.text(); return Response.json({ choices: [{ message: { content: "a person with short dark hair in a denim jacket." } }] }); }
     return new Response("unexpected", { status: 500 });
   });
 });

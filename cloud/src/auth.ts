@@ -1,6 +1,6 @@
 // Accounts, API keys (stored hashed), sign-in by emailed code, and the rights statement, on D1.
 import { RIGHTS_TEXT, RIGHTS_VERSION } from "../../server/statements.ts";
-import { type Env, HttpError, newId, now, sha256Hex } from "./env.ts";
+import { type Env, HttpError, networkOf, newId, now, sha256Hex } from "./env.ts";
 import { grant } from "./credits.ts";
 import { sendMail } from "./mail.ts";
 import { checkTurnstile } from "./turnstile.ts";
@@ -49,10 +49,23 @@ const codeHash = (env: Env, email: string, code: string) => sha256Hex(`${env.SIG
 export async function requestCode(env: Env, input: { email?: unknown; turnstile?: unknown }, ip: string): Promise<{ sent: true; minutes: number }> {
   const email = normalEmail(input?.email);
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-  const recent = await env.DB.prepare("SELECT SUM(ip = ?1) AS by_ip, SUM(email = ?2) AS by_email FROM code_requests WHERE at > ?3").bind(ip, email, hourAgo).first<{ by_ip: number | null; by_email: number | null }>();
-  if ((recent?.by_ip ?? 0) >= SIGNUPS_PER_IP_PER_HOUR || (recent?.by_email ?? 0) >= CODES_PER_EMAIL_PER_HOUR) throw new HttpError(429, "too_many_codes", "too many sign-in codes asked for; try again in an hour");
-  await env.DB.prepare("INSERT INTO code_requests (ip, email, at) VALUES (?, ?, ?)").bind(ip, email, now()).run();
-  await checkTurnstile(env, input?.turnstile, ip);
+  const network = networkOf(ip);
+  // A failed bot check counts against the network that sent it, never against the email it names, so nobody can
+  // lock someone else's inbox out of sign-in with bad requests.
+  const tries = await env.DB.prepare("SELECT COUNT(*) AS n FROM code_requests WHERE ip = ? AND at > ?").bind(network, hourAgo).first<{ n: number }>();
+  if ((tries?.n ?? 0) >= SIGNUPS_PER_IP_PER_HOUR) throw new HttpError(429, "too_many_codes", "too many sign-in codes asked for; try again in an hour");
+  try {
+    await checkTurnstile(env, input?.turnstile, ip);
+  } catch (error) {
+    await env.DB.prepare("INSERT INTO code_requests (ip, email, at) VALUES (?, '', ?)").bind(network, now()).run();
+    throw error;
+  }
+  // Counted and limited in one statement, so codes asked for all at once cannot pass the limits.
+  const counted = await env.DB.prepare(
+    `INSERT INTO code_requests (ip, email, at) SELECT ?1, ?2, ?3
+     WHERE (SELECT COUNT(*) FROM code_requests WHERE ip = ?1 AND at > ?4) < ?5 AND (SELECT COUNT(*) FROM code_requests WHERE email = ?2 AND at > ?4) < ?6`,
+  ).bind(network, email, now(), hourAgo, SIGNUPS_PER_IP_PER_HOUR, CODES_PER_EMAIL_PER_HOUR).run();
+  if (counted.meta.changes !== 1) throw new HttpError(429, "too_many_codes", "too many sign-in codes asked for; try again in an hour");
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
   await env.DB.prepare("INSERT INTO login_codes (email, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = excluded.created_at")
     .bind(email, await codeHash(env, email, code), new Date(Date.now() + CODE_MINUTES * 60_000).toISOString(), now()).run();
@@ -112,7 +125,7 @@ async function welcome(env: Env, accountId: string, email: string, ip: string, c
   const claimed = await env.DB.prepare(
     `INSERT OR IGNORE INTO welcome_grants (inbox, account_id, ip, created_at)
      SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM welcome_grants WHERE ip = ?3 AND created_at > ?5) < ?6`,
-  ).bind(inboxOf(email), accountId, ip, now(), since, WELCOME_PER_IP_PER_DAY).run();
+  ).bind(inboxOf(email), accountId, networkOf(ip), now(), since, WELCOME_PER_IP_PER_DAY).run();
   if (claimed.meta.changes === 1) await grant(env, accountId, credits, `signup:${accountId}`);
 }
 

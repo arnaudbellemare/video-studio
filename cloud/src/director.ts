@@ -27,6 +27,8 @@ const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5";
 const MEDIA_REF = /^media:(med_[0-9a-f]{16})$/;
 const MAX_TURNS = 40;
 const MAX_TOOL_ROUNDS = 6;
+/** Pictures view_pictures may add to one message, across all its rounds. */
+const MAX_TOOL_IMAGES = 8;
 /** One call to the model; the whole message (every round) gets TURN_MS, inside the page's two minutes. */
 const CALL_MS = 45_000;
 const TURN_MS = 100_000;
@@ -461,6 +463,9 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
     };
 
     const deadline = Date.now() + TURN_MS;
+    // What the last model call cost: each round re-sends everything, so the next one costs at least as much.
+    let lastRound = 0;
+    let shownImages = 0;
     for (let round = 0; round < MAX_TOOL_ROUNDS && reply === null; round += 1) {
       const left = deadline - Date.now();
       if (left < 5_000) {
@@ -468,14 +473,23 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         reply = quoted ? READY : "That took me too long to work out. Could you try again?";
         break;
       }
+      // The hold is the most a message can charge, so the model is not called again once another round would cost
+      // the studio more than the hold covers (or when what it costs is not known).
+      if (round > 0 && (!spend.known || creditsForUsd(env, spend.usd + lastRound) > config.maxCredits)) {
+        outcome = "budget";
+        reply = quoted ? READY : "That was a lot to work through in one message. Could you split it up or say it more simply?";
+        break;
+      }
       const response = await complete(env, config.model, messages, Math.min(CALL_MS, left));
       spend.input += response.usage.input;
       spend.output += response.usage.output;
       // OpenRouter reports what the reply cost; otherwise it is priced from DIRECTOR_USD_PER_MTOK, else unknown
       // (and the message is charged its whole hold).
+      const before = spend.usd;
       if (response.usage.cost !== null) spend.usd += response.usage.cost;
       else if (config.usdPerMTok) spend.usd += (response.usage.input * config.usdPerMTok.input + response.usage.output * config.usdPerMTok.output) / 1e6;
       else if (response.usage.input + response.usage.output > 0) spend.known = false;
+      lastRound = spend.usd - before;
       // Recorded as it accrues, so a message cut off mid-way is still settled at what it cost.
       await env.DB.prepare("UPDATE chat_turns SET input_tokens = ?, output_tokens = ?, cost_usd = ?, cost_known = ? WHERE id = ? AND outcome = 'running'")
         .bind(spend.input, spend.output, spend.usd, spend.known ? 1 : 0, id).run();
@@ -507,7 +521,12 @@ export async function chat(env: Env, key: Key, body: unknown, origin: string): P
         }
         messages.push({ role: "tool", tool_call_id: call.id, content });
       }
-      if (images.length) messages.push({ role: "user", content: [{ type: "text", text: "Images returned by the tools above, in order:" }, ...images] });
+      // Pictures the tools return are re-sent every round after: at most MAX_TOOL_IMAGES in one message.
+      const room = Math.max(0, MAX_TOOL_IMAGES - shownImages);
+      const dropped = Math.max(0, images.length - room);
+      if (dropped) images.splice(room);
+      shownImages += images.length;
+      if (images.length || dropped) messages.push({ role: "user", content: [{ type: "text", text: `Images returned by the tools above, in order:${dropped ? ` (the last ${dropped} not shown: one message can look at ${MAX_TOOL_IMAGES} at most)` : ""}` }, ...images] });
     }
     if (reply === null) {
       outcome = "tool_rounds_exhausted";

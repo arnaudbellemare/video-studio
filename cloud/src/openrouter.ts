@@ -48,18 +48,48 @@ async function failure(response: Response, what: string): Promise<HttpError> {
   return new HttpError(502, "provider_error", body?.error?.message ?? `OpenRouter answered ${response.status} to ${what}`, { status: response.status });
 }
 
+/**
+ * A request to OpenRouter with the key, following redirects by hand: the key goes along only while the next hop is
+ * still OpenRouter itself; a hop to a storage host is fetched without it.
+ */
+async function withKey(env: Env, url: string | URL, init: RequestInit, ms: number): Promise<Response> {
+  const home = new URL(env.OPENROUTER_BASE).origin;
+  let target = new URL(url);
+  for (let hop = 0; hop < 4; hop += 1) {
+    const mine = target.origin === home;
+    const headers = new Headers(init.headers);
+    if (mine) for (const [k, v] of Object.entries(auth(env))) headers.set(k, v);
+    else headers.delete("authorization");
+    const response = await fetch(target, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(ms) });
+    const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
+    if (!next) return response;
+    target = new URL(next, target);
+    // A redirect turns a POST into a GET of the new place; nothing is sent twice.
+    if (init.method && init.method !== "GET") return response;
+  }
+  throw new HttpError(502, "provider_error", "OpenRouter redirected too many times");
+}
+
+/** A provider answer as JSON, or a clear 502 (an HTML gateway page or an empty body is not a job). */
+async function jobFrom(response: Response, what: string, need: "id" | "status"): Promise<VideoJob> {
+  const job = (await response.json().catch(() => null)) as VideoJob | null;
+  const field = job && typeof job === "object" ? (job as Record<string, unknown>)[need] : null;
+  if (typeof field !== "string" || !field) throw new HttpError(502, "provider_error", `OpenRouter's answer to ${what} was not a video job`);
+  return job as VideoJob;
+}
+
 export async function submitVideo(env: Env, body: Record<string, unknown>): Promise<VideoJob> {
-  const response = await fetch(`${env.OPENROUTER_BASE}/api/v1/videos`, { method: "POST", headers: { ...auth(env), "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS.submit) });
+  const response = await withKey(env, `${env.OPENROUTER_BASE}/api/v1/videos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, TIMEOUT_MS.submit);
   if (!response.ok) throw await failure(response, "the submit");
-  return (await response.json()) as VideoJob;
+  return jobFrom(response, "the submit", "id");
 }
 
 export async function checkVideo(env: Env, job: { id: string; poll_url: string | null }): Promise<VideoJob> {
   const url = new URL(job.poll_url ?? `/api/v1/videos/${job.id}`, env.OPENROUTER_BASE);
   if (url.origin !== new URL(env.OPENROUTER_BASE).origin) throw new HttpError(502, "provider_error", "the job's status link is not on OpenRouter");
-  const response = await fetch(url, { headers: auth(env), signal: AbortSignal.timeout(TIMEOUT_MS.check) });
+  const response = await withKey(env, url, {}, TIMEOUT_MS.check);
   if (!response.ok) throw await failure(response, "a status check");
-  return (await response.json()) as VideoJob;
+  return jobFrom(response, "a status check", "status");
 }
 
 /** The finished clip's bytes (the stored copy expires, so it is copied into R2 straight away). */
@@ -73,7 +103,7 @@ export async function downloadVideo(env: Env, job: VideoJob): Promise<Response> 
     if (direct?.ok && direct.body) return direct;
   }
   const target = link && own(link) ? link : `${env.OPENROUTER_BASE}/api/v1/videos/${job.id}/content?index=0`;
-  const response = await fetch(target, { headers: auth(env), signal: AbortSignal.timeout(TIMEOUT_MS.download) });
+  const response = await withKey(env, target, {}, TIMEOUT_MS.download);
   if (!response.ok || !response.body) throw await failure(response, "the download");
   return response;
 }

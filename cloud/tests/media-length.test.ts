@@ -15,10 +15,12 @@ const box = (name: string, ...kids: (number[] | Uint8Array)[]) => {
 const header = (scale: number, duration: number, pad: number) => [0, 0, 0, 0, ...be32(0), ...be32(0), ...be32(scale), ...be32(duration), ...new Array(pad).fill(0)];
 const stts = (entries: [number, number][]) => box("stts", [0, 0, 0, 0, ...be32(entries.length), ...entries.flatMap(([c, d]) => [...be32(c), ...be32(d)])]);
 const elst = (durations: number[]) => box("elst", [0, 0, 0, 0, ...be32(durations.length), ...durations.flatMap((d) => [...be32(d), ...be32(0), 0, 1, 0, 0])]);
-function movie(o: { mvhd: number; mdhd?: number; frames?: [number, number][]; edit?: number[]; fragment?: boolean }) {
+/** A sample size table: one size for all `count` samples. */
+const stsz = (count: number) => box("stsz", [0, 0, 0, 0, ...be32(1000), ...be32(count)]);
+function movie(o: { mvhd: number; mdhd?: number; frames?: [number, number][]; edit?: number[]; fragment?: boolean; samples?: number }) {
   const trak = box("trak",
     ...(o.edit ? [box("edts", elst(o.edit))] : []),
-    box("mdia", box("mdhd", header(1000, (o.mdhd ?? o.mvhd) * 1000, 4)), box("minf", box("stbl", stts(o.frames ?? [[o.mvhd * 25, 40]])))));
+    box("mdia", box("mdhd", header(1000, (o.mdhd ?? o.mvhd) * 1000, 4)), box("minf", box("stbl", stts(o.frames ?? [[o.mvhd * 25, 40]]), ...(o.samples !== undefined ? [stsz(o.samples)] : [])))));
   const parts = [box("ftyp", enc.encode("isom\0\0\x02\0isommp41")), box("mdat", new Uint8Array(4000).fill(9)), box("moov", box("mvhd", header(1000, o.mvhd * 1000, 80)), trak), ...(o.fragment ? [box("moof", new Uint8Array(16)), box("mdat", new Uint8Array(64))] : [])];
   const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
@@ -30,6 +32,12 @@ const seconds = async (bytes: Uint8Array) => mp4Seconds(reader(bytes), bytes.len
 
 test("an honest file is its length", async () => {
   assert.equal(await seconds(movie({ mvhd: 8 })), 8);
+});
+
+test("a timing table that stops short of the track's samples is not trusted", async () => {
+  assert.equal(await seconds(movie({ mvhd: 8, samples: 200 })), 8, "200 frames, all timed");
+  assert.equal(await seconds(movie({ mvhd: 1, mdhd: 1, frames: [[25, 40]], samples: 375 })), null, "25 timed frames of 375: it plays 15 s");
+  assert.equal(await seconds(movie({ mvhd: 1, mdhd: 1, frames: [[25, 40]], edit: Array(1025).fill(1) })), null, "an edit list too long to read whole");
 });
 
 test("a movie header that says 1 s cannot hide a longer track", async () => {

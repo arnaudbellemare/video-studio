@@ -1,6 +1,6 @@
 // apply_look over MCP: a look on one of the customer's pictures, decoded and encoded on the server with the
 // vendored WebAssembly codecs, saved as a new JPEG (the original kept); refused for unknown looks, GIFs, pictures
-// over 12 megapixels, others' pictures, and past 50 a day.
+// over 4 megapixels, others' pictures, and past 50 a day.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -48,7 +48,7 @@ test("each look turns a WebP, PNG or JPEG picture into a new JPEG of the same si
   assert.equal(createHash("sha256").update(original).digest("hex"), createHash("sha256").update(fs.readFileSync("tests/fixtures/look.png")).digest("hex"), "the original is untouched");
 });
 
-test("refused: an unknown look, a picture over 12 megapixels, someone else's picture, and past 50 a day", async () => {
+test("refused: an unknown look, a picture over 4 megapixels, someone else's picture, and past 50 a day", async () => {
   const key = await person();
   const pic = (await w.upload(key, "bars.png", fs.readFileSync("tests/fixtures/look.png"))).body.ref as string;
   assert.match((await tool(key, "apply_look", { media: pic, look: "sepia" })).error ?? "", /^invalid_look/);
@@ -60,7 +60,8 @@ test("refused: an unknown look, a picture over 12 megapixels, someone else's pic
   assert.match((await tool(await person(), "apply_look", { media: pic, look: "crt" })).error ?? "", /^invalid_media/, "not someone else's picture");
   const keyId = (await w.db.prepare("SELECT key_id FROM media WHERE id = ?").bind(pic.replace("media:", "")).first<{ key_id: string }>())?.key_id;
   const at = new Date().toISOString();
-  await w.db.batch(Array.from({ length: 50 }, (_, i) => w.db.prepare("INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) VALUES (?, ?, 'image', 'jpg', ?, 10, 'upload', 'ready', ?)").bind(`med_${(i + 1).toString(16).padStart(16, "0")}`, keyId, `look-crt-${i}.jpg`, at)));
+  // The day's looks so far (the one refused as too large above is one of them).
+  await w.db.batch(Array.from({ length: 49 }, (_, i) => w.db.prepare("INSERT INTO model_checks (id, key_id, kind, subject, result, created_at) VALUES (?, ?, 'look', 'x', 'crt', ?)").bind(`chk_seed_${i}`, keyId, at)));
   assert.match((await tool(key, "apply_look", { media: pic, look: "crt" })).error ?? "", /^too_many_looks/);
 });
 

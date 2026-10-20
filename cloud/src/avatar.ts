@@ -81,7 +81,7 @@ export async function avatarQuote(env: Env, key: Key, input: unknown, origin: st
   // On Hailuo the plan is a talking ("spoken") reel, and quote() checks its photo (consent, no public figure).
   if (avatarEngine(env) === "hailuo") return quote(env, key, hailuoPlan(seconds, { photo, voice, motion: motion?.trim() || null, title: title ?? null, aspect: aspect ?? null }), origin, null);
   // The same chat check as recasting: it refuses a recognisable public figure.
-  if (!(await describePhoto(env, picture, origin))) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
+  if (!(await describePhoto(env, key, picture, origin))) throw new HttpError(400, "photo_refused", "that photo cannot be used: no public figures, celebrities or politicians, and it has to show someone clearly");
   const billed = Math.max(1, Math.round(seconds));
   const plan = {
     title: title ?? "Talking video", aspect: aspect ?? "9:16", song: null,

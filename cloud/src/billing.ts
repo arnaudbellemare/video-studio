@@ -4,7 +4,7 @@
 // once, out of order and sometimes concurrently.
 import type { Key } from "./auth.ts";
 import { balance } from "./credits.ts";
-import { type Env, HttpError, now } from "./env.ts";
+import { type Env, HttpError, now, readText } from "./env.ts";
 
 /** Packs on sale, priced in US cents. One credit is CENTS_PER_CREDIT cents. */
 export const PACKS = [
@@ -51,6 +51,9 @@ async function stripe(env: Env, method: "GET" | "POST", path: string, form?: Rec
   return body;
 }
 
+/** Payment pages one account can open in an hour. */
+export const CHECKOUTS_PER_HOUR = 10;
+
 /** Opens a Stripe Checkout page for one pack and records the pending purchase it will pay out. */
 export async function startCheckout(env: Env, key: Key, input: unknown, origin: string) {
   if (!billingReady(env)) throw new HttpError(503, "payments_unavailable", "buying credits is not open yet");
@@ -58,6 +61,9 @@ export async function startCheckout(env: Env, key: Key, input: unknown, origin: 
   const pack = PACKS.find((p) => p.id === (input as { pack?: unknown })?.pack);
   if (!pack) throw new HttpError(400, "invalid_pack", `choose one of: ${PACKS.map((p) => p.id).join(", ")}`);
   const credits = packCredits(env, pack.cents, pack.id);
+  // Each payment page is a Stripe API call and a pending row; a person opens a few, a script opens thousands.
+  const opened = await env.DB.prepare("SELECT COUNT(*) AS n FROM purchases WHERE account_id = ? AND created_at > ?").bind(key.accountId, new Date(Date.now() - 3600_000).toISOString()).first<{ n: number }>();
+  if ((opened?.n ?? 0) >= CHECKOUTS_PER_HOUR) throw new HttpError(429, "too_many_checkouts", "too many payment pages opened in the last hour; finish or close one, or try again later");
   const account = await env.DB.prepare("SELECT email FROM accounts WHERE id = ?").bind(key.accountId).first<{ email: string }>();
   const session = await stripe(env, "POST", "/v1/checkout/sessions", {
     ...checkoutExtras(env, pack.id, key.accountId),
@@ -153,7 +159,8 @@ async function recoverPurchase(env: Env, session: Record<string, any>): Promise<
 
 /** Pays out a paid checkout once: the purchase turns paid and its credits land in one transaction. */
 async function payOut(env: Env, session: Record<string, any>): Promise<void> {
-  if (session.payment_status !== "paid") return;
+  // Only a real Checkout session (its id a string) is paid out; anything else is acknowledged and changes nothing.
+  if (session.payment_status !== "paid" || typeof session.id !== "string" || !session.id) return;
   await recoverPurchase(env, session);
   await env.DB.batch([
     env.DB.prepare("UPDATE purchases SET status = 'paid', payment_intent = ?, paid_at = ? WHERE session_id = ? AND status = 'pending'").bind(typeof session.payment_intent === "string" ? session.payment_intent : null, now(), session.id),
@@ -196,13 +203,43 @@ async function clawBack(env: Env, paymentIntent: string, refundedShare: number, 
   ]);
 }
 
+/**
+ * A dispute decided for the studio: the clawbacks of this purchase are brought back down to its refunded share
+ * (read from the charge), as one positive clawback under the dispute's id, so a replay gives nothing more and a
+ * later refund still takes its share. A dispute won before its payout arrived simply drops the waiting clawback.
+ */
+async function reinstate(env: Env, chargeId: string, disputeId: string): Promise<void> {
+  const charge = await stripe(env, "GET", `/v1/charges/${encodeURIComponent(chargeId)}`);
+  const intent = typeof charge.payment_intent === "string" ? charge.payment_intent : null;
+  if (!intent) return;
+  const refunded = Number(charge.amount) > 0 ? Math.min(1, Math.max(0, Number(charge.amount_refunded ?? 0) / Number(charge.amount))) : 0;
+  const purchase = await env.DB.prepare("SELECT session_id, account_id, credits FROM purchases WHERE payment_intent = ? AND status = 'paid'").bind(intent).first<{ session_id: string; account_id: string; credits: number }>();
+  if (!purchase) {
+    await env.DB.prepare("DELETE FROM pending_clawbacks WHERE payment_intent = ? AND why = 'dispute'").bind(intent).run();
+    return;
+  }
+  const target = Math.min(purchase.credits, Math.ceil(purchase.credits * refunded));
+  const prefix = `stripe:${purchase.session_id}:`;
+  const already = "COALESCE((SELECT -SUM(delta) FROM credit_events WHERE reason = 'clawback' AND substr(ref, 1, length(?5)) = ?5), 0)";
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at)
+       SELECT ?1, ${already} - ?2, 'clawback', ?3, ?4 WHERE ${already} > ?2`,
+    ).bind(purchase.account_id, target, `${prefix}won:${disputeId}`, now(), prefix),
+    env.DB.prepare(`UPDATE purchases SET clawed_credits = COALESCE((SELECT -SUM(delta) FROM credit_events WHERE reason = 'clawback' AND substr(ref, 1, length(?1)) = ?1), 0) WHERE session_id = ?2`).bind(prefix, purchase.session_id),
+  ]);
+}
+
 /** Stripe's webhook: verified, then each event applied idempotently. Unknown events are acknowledged. */
 export async function stripeWebhook(env: Env, request: Request): Promise<{ received: true }> {
   if (!env.STRIPE_WEBHOOK_SECRET) throw new HttpError(503, "payments_unavailable", "payments are not set up");
-  const body = await request.text();
+  // Stripe's events are a few kilobytes; the body is bounded before it is read (it is read before it is verified).
+  const body = await readText(request, 1024 * 1024);
   if (!(await verifyStripeSignature(env.STRIPE_WEBHOOK_SECRET, request.headers.get("stripe-signature") ?? "", body))) throw new HttpError(400, "bad_signature", "invalid Stripe signature");
-  const event = JSON.parse(body) as { id: string; type: string; data: { object: Record<string, any> } };
-  const object = event.data?.object ?? {};
+  let event: { id: string; type: string; data: { object: Record<string, any> } };
+  try { event = JSON.parse(body); } catch { throw new HttpError(400, "invalid_json", "the event must be JSON"); }
+  if (!event || typeof event !== "object" || typeof event.type !== "string") throw new HttpError(400, "invalid_event", "not a Stripe event");
+  const object = event.data?.object && typeof event.data.object === "object" ? event.data.object : {};
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded":
@@ -210,6 +247,10 @@ export async function stripeWebhook(env: Env, request: Request): Promise<{ recei
       break;
     case "charge.refunded":
       if (typeof object.payment_intent === "string" && object.amount > 0) await clawBack(env, object.payment_intent, object.amount_refunded / object.amount, "refund");
+      break;
+    case "charge.dispute.closed":
+      // Won: the payment stands, so what the dispute took back comes back (all but any share refunded).
+      if (object.status === "won" && typeof object.charge === "string") await reinstate(env, object.charge, typeof object.id === "string" ? object.id : object.charge);
       break;
     case "charge.dispute.created": {
       // A dispute holds the whole payment: take back everything until it is settled.

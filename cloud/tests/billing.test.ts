@@ -19,7 +19,7 @@ before(async () => {
       return Response.json({ id, url: `https://checkout.stripe.test/${id}`, payment_status: "unpaid" });
     }
     const charge = /^\/v1\/charges\/(ch_\w+)$/.exec(url.pathname);
-    if (charge) return Response.json({ id: charge[1], payment_intent: `pi_for_${charge[1]}` });
+    if (charge) return Response.json({ id: charge[1], payment_intent: `pi_for_${charge[1]}`, amount: 1000, amount_refunded: refundedCents });
     return new Response("unexpected", { status: 500 });
   });
 });
@@ -27,6 +27,8 @@ after(async () => { await w.mf.dispose(); });
 
 const sign = (body: string, t = Math.floor(Date.now() / 1000), secret = "whsec_test") => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
 let events = 0;
+/** What the fake charge lookup says was refunded, in cents of its 1000. */
+let refundedCents = 0;
 const deliver = (type: string, object: Record<string, unknown>, signature?: (body: string) => string) => {
   const body = JSON.stringify({ id: `evt_${++events}`, type, data: { object } });
   return w.call("POST", "/v1/billing/webhook", null, undefined, body, { "content-type": "application/json", "stripe-signature": (signature ?? sign)(body) });
@@ -99,6 +101,22 @@ test("a partial refund takes back its share, and a dispute the rest", async () =
   assert.equal(await balance(key), 800);
   await deliver("charge.dispute.created", { charge: "ch_disputed" });
   assert.equal(await balance(key), 0);
+});
+
+test("a dispute decided for the studio gives back what it took, once, and a refund still takes its share", async () => {
+  const { key, session } = await checkout();
+  await deliver("checkout.session.completed", { id: session, payment_status: "paid", payment_intent: "pi_for_ch_won" });
+  await deliver("charge.dispute.created", { charge: "ch_won" });
+  assert.equal(await balance(key), 0);
+  await deliver("charge.dispute.closed", { id: "dp_lost", charge: "ch_won", status: "lost" });
+  assert.equal(await balance(key), 0, "a lost dispute gives nothing back");
+  await deliver("charge.dispute.closed", { id: "dp_won", charge: "ch_won", status: "won" });
+  await deliver("charge.dispute.closed", { id: "dp_won", charge: "ch_won", status: "won" });
+  assert.equal(await balance(key), 1000, "back once, however often Stripe sends it");
+  refundedCents = 300;
+  await deliver("charge.refunded", { payment_intent: "pi_for_ch_won", amount: 1000, amount_refunded: 300 });
+  assert.equal(await balance(key), 700);
+  refundedCents = 0;
 });
 
 test("buying is closed until Stripe is set up", async () => {

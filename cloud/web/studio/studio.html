@@ -77,6 +77,8 @@ main { padding: 0 16px 96px; }
 
 /* composer */
 .composer { position: relative; max-width: 720px; margin: -4px auto 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 44px rgba(0, 0, 0, .4); }
+.keep-open { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.composer:focus-within { border-color: rgba(76, 141, 255, .55); }
 .composer.drag { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(76, 141, 255, .25), 0 12px 44px rgba(0, 0, 0, .4); }
 .drop-hint { position: absolute; inset: 0; z-index: 4; display: none; align-items: center; justify-content: center; background: rgba(27, 28, 31, .88); border-radius: 12px; color: var(--blue); font-weight: 500; pointer-events: none; }
 .composer.drag .drop-hint { display: flex; }
@@ -620,7 +622,9 @@ function ago(iso) {
 }
 function safeUrl(u) {
   if (typeof u !== 'string') return '';
-  return /^(https?:|blob:|data:image\/|\/(?!\/))/i.test(u) ? u : '';
+  // Same-origin paths (never "//" or "/\", which browsers read as another host), web and blob links, and inline
+  // pictures of the plain raster kinds (an inline SVG can carry script).
+  return /^(https?:|blob:|data:image\/(png|jpe?g|webp|gif);|\/(?![\/\\]))/i.test(u) ? u : '';
 }
 function setSrc(node, u) { const s = safeUrl(u); if (s) node.setAttribute('src', s); return node; }
 const plural = (n, w, many) => n + ' ' + (n === 1 ? w : many || w + 's');
@@ -667,7 +671,7 @@ async function api(path, opts) {
   // On slopacc.com every call goes through window.cloud (web/studio/cloud.ts): the Worker's API plus the work
   // the local studio did on its server (song analysis, running scenes, the final cut) done in this browser.
   if (o.key) S.key = o.key;
-  try { return await window.cloud.call(path, o.method || 'GET', o.body); }
+  try { return await window.cloud.call(path, o.method || 'GET', o.body, o.signal); }
   catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(e.status || 0, e.code || 'network', e.message || 'Could not reach the server. Check your connection.', e.details);
     if (err.status === 401 && !o.key) onUnauthorized();
@@ -986,13 +990,14 @@ function startGoogle(e) {
   location.assign('/v1/auth/google/start?n=' + token);
 }
 function googleButton() {
-  return el('a', { class: 'btn google', href: '/v1/auth/google/start', role: 'button', onclick: startGoogle },
-    el('svg', { viewBox: '0 0 18 18', width: '18', height: '18', 'aria-hidden': 'true' },
-      ...[['#4285F4', 'M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z'],
+  // An SVG must be made in its own namespace (document.createElement('svg') makes an empty, invisible element).
+  const logo = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of [['viewBox', '0 0 18 18'], ['width', '18'], ['height', '18'], ['aria-hidden', 'true']]) logo.setAttribute(k, v);
+  logo.append(...[['#4285F4', 'M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z'],
         ['#34A853', 'M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z'],
         ['#FBBC05', 'M3.97 10.72A5.41 5.41 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z'],
-        ['#EA4335', 'M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z']].map(([fill, d]) => { const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('fill', fill); path.setAttribute('d', d); return path; })),
-    'Continue with Google');
+        ['#EA4335', 'M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.59A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z']].map(([fill, d]) => { const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('fill', fill); path.setAttribute('d', d); return path; }));
+  return el('a', { class: 'btn google', href: '/v1/auth/google/start', onclick: startGoogle }, logo, 'Continue with Google');
 }
 function mountTurnstile(host, sitekey, onToken) {
   const render = () => window.turnstile.render(host, { sitekey, action: 'signin', theme: 'dark', callback: onToken, 'expired-callback': () => onToken(null), 'error-callback': () => onToken(null) });
@@ -1806,14 +1811,17 @@ async function approve(job) {
   try {
     const r = await api('/v1/slop/' + encodeURIComponent(job.id) + '/approve', { method: 'POST', body: { credits: job.credits } });
     if (r && r.job) mergeJob(r.job, r.balance);
-    toast('Approved. Your video is on its way.', 'ok');
+    toast('Approved. Your video is on its way: keep this tab open until it is ready.', 'ok');
     setTab('making');
   } catch (e) {
     if (e.code === 'insufficient_credits') {
       const d = e.details || {};
       S.notes.set(job.id, { kind: 'short', balance: d.balance, needed: d.needed != null ? d.needed : job.credits });
+/** The finished video is cut and encoded in this browser, so a browser that cannot encode video must not pay first. */
+const canMakeVideo = () => typeof window.VideoEncoder === 'function' && typeof window.OffscreenCanvas === 'function';
     } else if (e.code === 'rights_required') {
       onRightsRequired();
+  if (!canMakeVideo()) return toast('This browser cannot put the video together. Open slopacc in Chrome, Edge or Safari to make it; nothing was charged.', 'err');
       toast(RIGHTS_HINT, 'err');
     } else if (e.status !== 401) {
       S.notes.set(job.id, { kind: 'err', text: e.message });
@@ -1852,7 +1860,11 @@ async function buy(pack, btn) {
   if (btn) btn.disabled = true;
   try {
     const r = await api('/v1/credits/checkout', { method: 'POST', body: { pack } });
-    if (r && typeof r.url === 'string' && /^https:\/\//i.test(r.url)) { location.href = r.url; return; }
+    if (r && typeof r.url === 'string' && /^https:\/\//i.test(r.url)) {
+      // Back from Stripe can restore this page from the browser's cache: the button works again then.
+      if (btn) window.addEventListener('pageshow', () => { btn.disabled = false; }, { once: true });
+      location.href = r.url; return;
+    }
     throw new ApiError(0, 'bad_checkout', 'Checkout did not return a valid link.');
   } catch (e) { if (btn) btn.disabled = false; if (e.status !== 401) toast(e.message, 'err'); }
 }
@@ -1889,7 +1901,7 @@ function renderMaking() {
   const sig = JSON.stringify(act, stripUrls);
   if (ui.makingSig !== sig) {
     ui.makingSig = sig;
-    ui.makingPane.replaceChildren(...(act.length ? act.map(jobRow) : [emptyP('Nothing is rendering. Approve a quote and it shows up here.')]));
+    ui.makingPane.replaceChildren(...(act.length ? [el('p', { class: 'keep-open', role: 'note' }, 'Keep this tab open until your video is ready: its scenes are started and the final cut is made here.'), ...act.map(jobRow)] : [emptyP('Nothing is rendering. Approve a quote and it shows up here.')]));
   }
 }
 
@@ -1903,6 +1915,7 @@ function chart(activity) {
     b.style.height = (a.spent ? Math.max(8, a.spent / max * 100) : 0) + '%';
     wrap.append(el('div', { class: 'bar-col', title: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ': spent ' + fmt(a.spent) + ', added ' + fmt(a.added) },
       el('div', { class: 'bar-area' }, a.added > 0 ? el('span', { class: 'added' }) : null, b),
+  S.making = act.length > 0;
       el('span', { class: 'dow' }, isNaN(d) ? '' : 'SMTWTFS'[d.getDay()])));
   });
   return wrap;
@@ -2968,6 +2981,8 @@ function openLightbox(job0, opener) {
   document.body.append(lb);
   lbCur = { close: closeLb, sync };
   close.focus();
+    // A sheet opened over the lightbox (Looks) handles its own keys.
+    if (document.activeElement && document.activeElement !== document.body && !lb.contains(document.activeElement)) return;
 }
 
 /* -------------------------------------------------------------- scene editor */
@@ -2996,7 +3011,7 @@ function sceneEditor(job0, leave) {
   const state = el('span', { class: 'st', role: 'status' });
   const host = el('div');
   const root = el('section', { class: 'sed', 'aria-label': 'Scene editor' },
-    el('div', { class: 'sed-h' }, 'Scenes', el('span', null, 'Pick one to see its takes or redo it.'), state), strip, host);
+    el('div', { class: 'sed-h' }, 'Scenes', el('span', null, S.data && S.data.sceneRedo ? 'Pick one to see its takes or redo it.' : 'Pick one to see it or use it in a new video.'), state), strip, host);
 
   function makeTile(i) {
     const pic = el('div', { class: 'pic' });
@@ -3096,12 +3111,14 @@ function sceneEditor(job0, leave) {
     ta.addEventListener('input', () => { d.change = ta.value; count.textContent = ta.value.length + '/400'; });
     const redoBtn = el('button', { class: 'btn primary', type: 'button', onclick: () => redo() });
     const noteHost = el('div', { class: 'sp-notes' });
-    const form = el('div', { class: 'sp-form' },
+    // Redoing a scene is offered only where the server can do it (slopacc.com cannot yet): no button that only fails.
+    const canRedo = Boolean(S.data && S.data.sceneRedo);
+    const form = el('div', { class: 'sp-form' }, ...(canRedo ? [
       el('label', { class: 'sp-l', for: 'sp-change' }, 'What should change?'),
       ta,
-      el('div', { class: 'sp-row' }, el('p', { class: 'sp-hint', id: 'sp-hint' }, "Only this take changes; the scene's prompt stays as written."), count));
+      el('div', { class: 'sp-row' }, el('p', { class: 'sp-hint', id: 'sp-hint' }, "Only this take changes; the scene's prompt stays as written."), count)] : []));
     let lipBox = null;
-    if (job.song) {
+    if (job.song && canRedo) {
       lipBox = el('input', { type: 'checkbox', id: 'sp-sing', 'aria-describedby': 'sp-sing-hint' });
       lipBox.checked = effLip();
       lipBox.addEventListener('change', () => { d.lip = lipBox.checked; });
@@ -3110,7 +3127,7 @@ function sceneEditor(job0, leave) {
     }
     // A finished scene can open a new video as it is, for free.
     const reuseBtn = el('button', { class: 'btn', type: 'button', title: 'Free: this clip goes in your next video as it is', onclick: () => { useScene(job, i); if (lbCur) lbCur.close(true); } }, 'Use in a new video');
-    form.append(el('div', { class: 'sp-act' }, redoBtn, reuseBtn), noteHost);
+    form.append(el('div', { class: 'sp-act' }, canRedo ? redoBtn : null, reuseBtn), noteHost);
     const root = el('section', { class: 'spanel', role: 'group', 'aria-labelledby': 'sp-h', tabindex: '-1' },
       el('div', { class: 'sp-h' }, el('h3', { id: 'sp-h' }, 'Scene ' + n), el('button', { class: 'btn', type: 'button', onclick: () => closePanel(true) }, 'Close scene')),
       // What is sung over this scene, so its prompt (or a change note) can act it out.
@@ -3175,7 +3192,7 @@ function sceneEditor(job0, leave) {
         noteSig = nsig;
         const kids = [];
         if (!rOk) kids.push(el('div', { class: 'note', role: 'status' }, RIGHTS_HINT + '.', el('button', { class: 'btn', type: 'button', onclick: leave }, 'Review it')));
-        if (short) kids.push(noteNode({ kind: 'short', balance: c.balance, needed: need }));
+        if (short && canRedo) kids.push(noteNode({ kind: 'short', balance: c.balance, needed: need }));
         else if (n0) kids.push(n0.kind === 'info' ? el('div', { class: 'note', role: 'status' }, n0.text) : noteNode(n0));
         noteHost.replaceChildren(...kids);
       }
@@ -3279,10 +3296,12 @@ function boot() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.key && S.loaded) refresh(); });
   const why = { google_not_asked: 'That sign-in link was not started from this tab, so it was ignored. Sign in here.', google_use_email: 'For this email address, sign in with the emailed code below.', google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
   if (S.key && signinError === 'google_not_asked') toast(why.google_not_asked, 'err');
-  if (S.key) enterApp(); else showSignIn(signinError ? (why[signinError] || 'Google sign-in did not work; try again or use your email.') : undefined);
+  if (S.key) enterApp(); else showSignIn(signinError ? ((Object.hasOwn(why, signinError) && why[signinError]) || 'Google sign-in did not work; try again or use your email.') : undefined);
 }
 if (window.cloud) boot(); else window.addEventListener('cloud-ready', boot, { once: true });
 })();
 </script>
 </body>
 </html>
+  // Leaving while a video is being made stops it until the page is opened again: the browser asks first.
+  window.addEventListener('beforeunload', (e) => { if (S.making) { e.preventDefault(); e.returnValue = ''; } });

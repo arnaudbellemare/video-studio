@@ -3,7 +3,7 @@
 // so a starter is used exactly like a picture they uploaded.
 import { type Key, requireRights } from "./auth.ts";
 import { type Env, HttpError } from "./env.ts";
-import { type MediaRow, mediaView, storeMedia } from "./media.ts";
+import { deleteMedia, type MediaRow, mediaView, storeMedia } from "./media.ts";
 import { addRef, type RefRole } from "./refs.ts";
 
 type Starter = { id: string; name: string; role: RefRole; about: string };
@@ -40,6 +40,12 @@ export async function starterMedia(env: Env, key: Key, id: unknown, origin: stri
   if (!file.ok) throw new HttpError(502, "starter_missing", "that starter's picture could not be read");
   const bytes = await file.arrayBuffer();
   const mediaId = await storeMedia(env, key.id, bytes, "webp", "image", name, "upload", bytes.byteLength);
+  // Asked for several times at once, each copy is made; the earliest is kept and the others go.
+  const first = await env.DB.prepare("SELECT * FROM media WHERE key_id = ? AND name = ? AND status = 'ready' ORDER BY created_at, id LIMIT 1").bind(key.id, name).first<MediaRow>();
+  if (first && first.id !== mediaId) {
+    await deleteMedia(env, mediaId);
+    return { media: await mediaView(env, origin, first), copied: false };
+  }
   const row = await env.DB.prepare("SELECT * FROM media WHERE id = ?").bind(mediaId).first<MediaRow>();
   return { media: await mediaView(env, origin, row as MediaRow), copied: true };
 }

@@ -27,9 +27,12 @@ export function refundStatement(env: Env, accountId: string, credits: number, re
   ).bind(accountId, credits, ref, now(), take.reelId, take.scene, take.take);
 }
 
+/** The most one grant or purchase adds (far above the biggest pack): a typo or a giant number never mints a fortune. */
+export const MAX_GRANT = 100_000;
+
 /** Credit added by the operator or a purchase, once per reference. */
 export async function grant(env: Env, accountId: string, credits: number, ref: string, reason: "grant" | "purchase" = "grant"): Promise<boolean> {
-  if (!Number.isInteger(credits) || credits <= 0) throw new HttpError(400, "invalid_credits", "credits must be a positive whole number");
+  if (!Number.isInteger(credits) || credits <= 0 || credits > MAX_GRANT) throw new HttpError(400, "invalid_credits", `credits must be a whole number from 1 to ${MAX_GRANT}`);
   const result = await env.DB.prepare("INSERT OR IGNORE INTO credit_events (account_id, delta, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)").bind(accountId, credits, reason, ref, now()).run();
   return result.meta.changes === 1;
 }

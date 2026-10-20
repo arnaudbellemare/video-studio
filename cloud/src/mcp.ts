@@ -5,7 +5,7 @@
 // together in the studio page (the browser assembles it), so here clips are made and their links handed back.
 import { authenticate, type Key, requireRights } from "./auth.ts";
 import { balance } from "./credits.ts";
-import { type Env, HttpError } from "./env.ts";
+import { type Env, HttpError, readText } from "./env.ts";
 import { importMedia, listMedia } from "./media.ts";
 import { listModels } from "./models.ts";
 import { approve, pollScene, quote, reelView, reusableScenes, sceneImages, startScene } from "./reels.ts";
@@ -22,6 +22,8 @@ const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const ALLOWED_ORIGINS = ["https://slopacc.com", "https://www.slopacc.com"];
 /** Room for an inline file (12 MB, base64) in upload_media; everything else is small. */
 const MAX_BODY = 17_000_000;
+/** A string argument, or "" for anything else (String() on a client's object can throw or run its toString). */
+const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 type Tool = {
   name: string;
@@ -35,7 +37,7 @@ type Tool = {
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description: string) => ({ type: "string", description });
 const reelId = (args: Record<string, unknown>) => {
-  const id = String(args.reel ?? "");
+  const id = asText(args.reel);
   if (!/^slp_[0-9a-z]{20}$/.test(id)) throw new HttpError(400, "invalid_request", "reel: give a reel id like slp_…");
   return id;
 };
@@ -88,7 +90,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "apply_look", title: "Apply a look to a picture",
-    description: "Makes a new picture from one of the customer's pictures with a finishing look: pixel-sort (bright areas melt into sorted streaks), crt (curved old-TV screen, scanlines), rgb-split (red and blue pulled apart), or deep-fried (crushed, oversaturated meme). Saved as a new JPEG in their library (the original stays); returns its media ref to use like any picture. Free (no AI model); PNG, JPEG or WebP up to 12 megapixels, 50 a day.",
+    description: "Makes a new picture from one of the customer's pictures with a finishing look: pixel-sort (bright areas melt into sorted streaks), crt (curved old-TV screen, scanlines), rgb-split (red and blue pulled apart), or deep-fried (crushed, oversaturated meme). Saved as a new JPEG in their library (the original stays); returns its media ref to use like any picture. Free (no AI model); PNG, JPEG or WebP up to 4 megapixels, 50 a day.",
     inputSchema: obj({ media: str("The picture's media ref (media:…)"), look: { type: "string", enum: ["pixel-sort", "crt", "rgb-split", "deep-fried"], description: "Which look" } }, ["media", "look"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: async (env, key, args, origin) => { await requireRights(env, key); return applyLookToImage(env, key, args, origin); },
@@ -103,7 +105,7 @@ const TOOLS: Tool[] = [
     description: "Turns a template and the customer's own media into a quote with its exact price. Spends nothing. inputs maps the template's input ids (character, product, outfit, song) to media refs.",
     inputSchema: obj({ template: str("Template id from list_templates"), inputs: { type: "object", additionalProperties: { type: "string" }, description: "Input id → media ref (media:…)" }, model: str("Optional video model id from list_models; the default when left out") }, ["template", "inputs"]),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    run: async (env, key, args, origin) => tryTemplate(env, key, String(args.template ?? ""), { inputs: args.inputs ?? {}, ...(args.model ? { model: args.model } : {}) }, origin),
+    run: async (env, key, args, origin) => tryTemplate(env, key, asText(args.template), { inputs: args.inputs ?? {}, ...(args.model ? { model: args.model } : {}) }, origin),
   },
   {
     name: "quote_reel", title: "Quote a reel",
@@ -213,16 +215,17 @@ export async function mcpRoute(env: Env, request: Request, origin: string): Prom
     throw error;
   });
   if (!key) return send(401, rpcError(null, -32001, "send Authorization: Bearer <your slopacc key> (copy it from slopacc.com, Connect an AI app)"), { "www-authenticate": 'Bearer realm="slopacc"' });
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return send(413, rpcError(null, -32600, "request too large"));
+  let text: string;
+  try { text = await readText(request, MAX_BODY); } catch { return send(413, rpcError(null, -32600, "request too large")); }
   let msg: Rpc;
-  try { msg = JSON.parse(await request.text()) as Rpc; } catch { return send(400, rpcError(null, -32700, "parse error")); }
+  try { msg = JSON.parse(text) as Rpc; } catch { return send(400, rpcError(null, -32700, "parse error")); }
   if (Array.isArray(msg) || !msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return send(400, rpcError(null, -32600, "send one JSON-RPC 2.0 message"));
   // Notifications and responses get no answer.
   if (msg.id === undefined || msg.id === null) return send(202, null);
   const params = (msg.params && typeof msg.params === "object" ? msg.params : {}) as Record<string, unknown>;
 
   if (msg.method === "initialize") {
-    const asked = String(params.protocolVersion ?? "");
+    const asked = asText(params.protocolVersion);
     return send(200, reply(msg.id, {
       protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
       capabilities: { tools: { listChanged: false } },
@@ -236,7 +239,7 @@ export async function mcpRoute(env: Env, request: Request, origin: string): Prom
   }
   if (msg.method === "tools/call") {
     const tool = TOOLS.find((t) => t.name === params.name);
-    if (!tool) return send(200, rpcError(msg.id, -32602, `unknown tool ${String(params.name)}`));
+    if (!tool) return send(200, rpcError(msg.id, -32602, `unknown tool ${asText(params.name).slice(0, 80)}`));
     const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, unknown>;
     try {
       const result = absolute(await tool.run(env, key, args, origin), origin);

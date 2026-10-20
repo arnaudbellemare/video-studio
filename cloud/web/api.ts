@@ -32,7 +32,7 @@ export function storeKey(key: string | null) {
   }
 }
 
-export async function api<T = any>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
+export async function api<T = any>(method: string, path: string, body?: unknown, raw?: BodyInit, signal?: AbortSignal): Promise<T> {
   const key = storedKey();
   let response: Response;
   try {
@@ -40,8 +40,10 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       method,
       headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
+      signal,
     });
   } catch {
+    if (signal?.aborted) throw new ApiError(0, "timeout", "That took too long; try again.");
     throw new ApiError(0, "network", "Could not reach slopacc. Check your connection.");
   }
   const text = await response.text();

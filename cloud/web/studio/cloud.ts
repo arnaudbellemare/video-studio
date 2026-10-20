@@ -13,6 +13,9 @@ type WorkerReel = Reel;
 type Drive = { stage: string; progress: number; error?: string };
 
 const POLL_MS = 5000;
+/** Tries of one reel that may stop with an error before it waits for a reload. */
+const MAX_STOPS = 3;
+const stops = new Map<string, number>();
 const media = new Map<string, Media>();
 const drives = new Map<string, Drive>();
 const running = new Set<string>();
@@ -124,6 +127,9 @@ const sliceStarts = (reel: WorkerReel) => {
  */
 async function drive(reelId: string): Promise<void> {
   if (running.has(reelId)) return;
+  // A reel that stopped with an error is not retried on every refresh for ever: after a few tries it waits for a
+  // reload (its error stays on the card; the Worker's sweep refunds what never got made).
+  if ((stops.get(reelId) ?? 0) >= MAX_STOPS) return;
   running.add(reelId);
   const set = (d: Drive) => { drives.set(reelId, d); onChange(); };
   try {
@@ -162,13 +168,17 @@ async function drive(reelId: string): Promise<void> {
     }
     if (reel.status !== "approved" || reel.video) return;
     const failed = reel.scenes.map((s, i) => (s.take?.status === "failed" ? i + 1 : 0)).filter(Boolean);
-    if (failed.length) {
-      set({ stage: "Some scenes failed", progress: 0.85, error: `Scene ${failed.join(", ")} could not be made and ${failed.length > 1 ? "were" : "was"} refunded. Redoing a scene comes soon.` });
+    if (failed.length === reel.scenes.length) {
+      set({ stage: "No scenes could be made", progress: 0.85, error: `None of the scenes could be made; ${failed.length > 1 ? "they were" : "it was"} refunded.` });
       return;
     }
+    // A failed scene was refunded; the video is still cut, its time holding the frame next to it, so the song and
+    // any singing after it stay in time.
     await cut(reel, (share, stage) => set({ stage, progress: 0.85 + share * 0.15 }));
     drives.delete(reelId);
+    stops.delete(reelId);
   } catch (e) {
+    stops.set(reelId, (stops.get(reelId) ?? 0) + 1);
     set({ stage: "Stopped", progress: drives.get(reelId)?.progress ?? 0, error: e instanceof Error ? e.message : String(e) });
   } finally {
     running.delete(reelId);
@@ -193,8 +203,19 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
   const sung: { scene: number; offset: number | null; cutAt: number | null }[] = [];
   const clips = [];
   if (lead) clips.push({ id: "source", name: "Your video", url: (mediaUrl(lead.ref) ?? reel.continuesUrl) as string, duration: lead.seconds, trimIn: 0, trimOut: lead.seconds } as Project["clips"][number]);
+  const made = (s: WorkerReel["scenes"][number] | undefined) => s?.take?.status === "succeeded" && Boolean(s.take.clip);
   for (const [i, s] of reel.scenes.entries()) {
     const length = Math.min(s.seconds, s.cut ?? s.seconds);
+    if (!made(s)) {
+      // Refunded: the scene before holds its last frame for this scene's time (the first scene holds the next one's
+      // first frame), so everything after keeps its place on the song.
+      const before = reel.scenes.slice(0, i).reverse().find(made);
+      const after = reel.scenes.slice(i + 1).find(made);
+      const near = (before ?? after) as WorkerReel["scenes"][number];
+      const at = before ? Math.max(0, Math.min(near.seconds, near.cut ?? near.seconds) - 0.05) : 0;
+      clips.push({ id: `s${i}`, name: `Scene ${i + 1} (held)`, url: near.take?.clip as string, duration: Math.max(near.seconds, at + length), trimIn: at, trimOut: at + length, holdFrom: 0 } as Project["clips"][number]);
+      continue;
+    }
     const clip = { id: `s${i}`, name: `Scene ${i + 1}`, url: s.take?.clip as string, duration: s.seconds, trimIn: 0, trimOut: length } as Project["clips"][number];
     if (s.lipSync && decoded) {
       progress(0, `Checking the singing in scene ${i + 1}`);
@@ -226,7 +247,7 @@ async function cut(reel: WorkerReel, progress: (share: number, stage: string) =>
 const unsupported = (what: string) => new ApiError(501, "coming_soon", `${what} comes soon on slopacc.`);
 
 /** The page's API calls, answered here. Throws ApiError like the page's own helper. */
-async function call(path: string, method: string, body: any): Promise<any> {
+async function call(path: string, method: string, body: any, signal?: AbortSignal): Promise<any> {
   const url = new URL(path, location.origin);
   const p = url.pathname;
   if (method === "GET" && p === "/v1/studio") {
@@ -275,7 +296,7 @@ async function call(path: string, method: string, body: any): Promise<any> {
     return { job: toJob(r.reel), balance: r.balance };
   }
   if (method === "POST" && p === "/v1/chat") {
-    const r = await workerApi<{ reply: string; quote: WorkerReel | null; credits: number }>("POST", "/v1/chat", body);
+    const r = await workerApi<{ reply: string; quote: WorkerReel | null; credits: number }>("POST", "/v1/chat", body, undefined, signal);
     return { ...r, quote: r.quote && "quoteExpiresAt" in r.quote && Array.isArray(r.quote.scenes) && !("takes" in (r.quote.scenes[0] ?? {})) ? toJob(r.quote) : r.quote };
   }
   if (method === "POST" && p === "/v1/credits/checkout") return workerApi("POST", "/v1/billing/checkout", body);

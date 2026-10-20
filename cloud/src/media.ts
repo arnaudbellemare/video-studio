@@ -2,8 +2,8 @@
 // 200 MB video still fits), each file's kind is read from its first bytes, and the page and the video models
 // read files through signed, expiring links that end in the file's extension (MiniMax checks it).
 import type { Key } from "./auth.ts";
-import { fits, reserveOps, storageRefusal } from "./budget.ts";
-import { type Env, HttpError, newId, now } from "./env.ts";
+import { fits, fitsStore, reserveOps, storageRefusal } from "./budget.ts";
+import { type Env, HttpError, networkOf, newId, now, readBytes } from "./env.ts";
 
 export const PART_BYTES = 10 * 1024 * 1024;
 const MAX_BYTES = { image: 25 * 1024 * 1024, audio: 25 * 1024 * 1024, video: 200 * 1024 * 1024 } as const;
@@ -13,6 +13,8 @@ const OPEN_UPLOADS = 3;
 const STALE_UPLOAD_HOURS = 24;
 /** Bytes reserved for a model's clip before its size is known (Hailuo clips are a few MB). */
 const CLIP_RESERVE = 100 * 1024 * 1024;
+/** Reads of template previews one network can make in a month (each play is a read or a few). */
+const PREVIEW_OPS_PER_NETWORK = 20_000;
 /** ISO media brands accepted as video (anything else with an ftyp box is refused). */
 const VIDEO_BRANDS = new Set(["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "qt  ", "3gp4", "3gp5", "3gp6", "dash", "MSNV", "mmp4"]);
 
@@ -61,15 +63,19 @@ export async function serveFile(env: Env, request: Request, name: string): Promi
   const url = new URL(request.url);
   const exp = Number(url.searchParams.get("exp"));
   const sig = url.searchParams.get("sig") ?? "";
-  if (!(exp > Date.now() / 1000) || sig !== (await hmac(env.SIGNING_SECRET, `${name}|${exp}`))) throw new HttpError(403, "bad_signature", "link expired or invalid");
+  const want = new TextEncoder().encode(await hmac(env.SIGNING_SECRET, `${name}|${exp}`));
+  const given = new TextEncoder().encode(sig);
+  if (!(exp > Date.now() / 1000) || given.length !== want.length || !crypto.subtle.timingSafeEqual(given, want)) throw new HttpError(403, "bad_signature", "link expired or invalid");
   const match = /^(med_[0-9a-f]{16})\.([a-z0-9]{2,4})$/.exec(name);
   const row = match ? await env.DB.prepare("SELECT ext, status, key_id, EXISTS (SELECT 1 FROM template_previews p WHERE p.media_id = media.id) AS preview FROM media WHERE id = ?").bind(match[1]).first<{ ext: string; status: string; key_id: string; preview: number }>() : null;
   if (!match || !row || row.status !== "ready" || row.ext !== match[2]) throw new HttpError(404, "not_found", "no such file");
   const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
   const [from, to] = range ? [Number(range[1]), range[2] ? Number(range[2]) : null] : [0, null];
   if (range && to !== null && to < from) return new Response(null, { status: 416 });
-  // Counted against the file's owner, except a template's preview, which every visitor plays.
-  await reserveOps(env, "B", 1, row.preview ? null : row.key_id);
+  // Counted against the file's owner; a template's preview, which every visitor plays, against the visitor's network
+  // (its own smaller share), so no one can play a preview in a loop until the store's month is used up.
+  if (row.preview) await reserveOps(env, "B", 1, `net:${networkOf(request.headers.get("cf-connecting-ip") ?? "unknown")}`, PREVIEW_OPS_PER_NETWORK);
+  else await reserveOps(env, "B", 1, row.key_id);
   const object = await env.MEDIA.get(objectKey(match[1]), range ? { range: to !== null ? { offset: from, length: to - from + 1 } : { offset: from } } : undefined).catch((error: unknown) => {
     // R2 refuses a range that starts past the end of the object.
     if (range) return "unsatisfiable" as const;
@@ -100,9 +106,16 @@ export async function startUpload(env: Env, key: Key, body: unknown) {
   const id = newId("med");
   // The row reserves the bytes (only if they fit) before anything is written to R2. The kind is set from the
   // bytes when the upload completes; "video" here only reserves the largest limit.
-  const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, 'video', 'bin', ?3, ?4, 'upload', 'uploading', ?5 WHERE ${fits(4, 2)}`)
-    .bind(id, key.id, name, bytes, now()).run();
-  if (reserved.meta.changes !== 1) throw await storageRefusal(env, key.id, bytes);
+  // The open-uploads limit is counted in the same statement, so uploads started all at once cannot pass it.
+  const reserved = await env.DB.prepare(
+    `INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, 'video', 'bin', ?3, ?4, 'upload', 'uploading', ?5
+     WHERE ${fits(4, 2)} AND (SELECT COUNT(*) FROM media WHERE key_id = ?2 AND status = 'uploading' AND source = 'upload') < ?6`,
+  ).bind(id, key.id, name, bytes, now(), OPEN_UPLOADS).run();
+  if (reserved.meta.changes !== 1) {
+    const still = await env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE key_id = ? AND status = 'uploading' AND source = 'upload'").bind(key.id).first<{ n: number }>();
+    if ((still?.n ?? 0) >= OPEN_UPLOADS) throw new HttpError(429, "too_many_uploads", `finish your other uploads first (at most ${OPEN_UPLOADS} at once)`);
+    throw await storageRefusal(env, key.id, bytes);
+  }
   try {
     await reserveOps(env, "A", 1, key.id);
     const upload = await env.MEDIA.createMultipartUpload(objectKey(id));
@@ -131,7 +144,7 @@ export async function uploadPart(env: Env, key: Key, id: string, partNumber: num
   // Each part is written once: sending it again would only spend operations (a failed send is not recorded).
   if (await env.DB.prepare("SELECT 1 FROM upload_parts WHERE media_id = ? AND part = ?").bind(id, partNumber).first()) throw new HttpError(409, "part_received", `part ${partNumber} is already uploaded`);
   await reserveOps(env, "A", 1, key.id);
-  const data = await request.arrayBuffer();
+  const data = await readBytes(request.body, expected);
   if (data.byteLength !== expected) throw new HttpError(400, "invalid_part", `part ${partNumber} must be ${expected} bytes, got ${data.byteLength}`);
   const part = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).uploadPart(partNumber, data);
   await env.DB.prepare("INSERT OR IGNORE INTO upload_parts (media_id, part) VALUES (?, ?)").bind(id, partNumber).run();
@@ -141,10 +154,19 @@ export async function uploadPart(env: Env, key: Key, id: string, partNumber: num
 /** Finishes an upload, checks what the bytes are, and refuses (and deletes) anything that is not an accepted kind or is too big for its kind. */
 export async function completeUpload(env: Env, key: Key, id: string, body: unknown, origin: string) {
   const row = await uploading(env, key, id);
-  const parts = (body as { parts?: { partNumber: number; etag: string }[] })?.parts;
-  if (!Array.isArray(parts) || parts.length !== Math.ceil(row.bytes / PART_BYTES)) throw new HttpError(400, "invalid_parts", "send every part's { partNumber, etag }");
+  const parts = (body as { parts?: unknown })?.parts;
+  const count = Math.ceil(row.bytes / PART_BYTES);
+  // Exactly parts 1 to n, once each, each with the etag its upload answered.
+  const valid = Array.isArray(parts) && parts.length === count && parts.every((p, i) => p && typeof p === "object" && (p as { partNumber?: unknown }).partNumber === i + 1 && typeof (p as { etag?: unknown }).etag === "string" && ((p as { etag: string }).etag.length > 0) && (p as { etag: string }).etag.length <= 200);
+  if (!valid) throw new HttpError(400, "invalid_parts", `send every part's { partNumber, etag }, parts 1 to ${count} in order`);
   await reserveOps(env, "A", 1, key.id);
-  const object = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).complete(parts);
+  let object: R2Object;
+  try {
+    object = await env.MEDIA.resumeMultipartUpload(objectKey(id), row.upload_id as string).complete((parts as { partNumber: number; etag: string }[]).map(({ partNumber, etag }) => ({ partNumber, etag })));
+  } catch {
+    // A wrong etag or a part that never arrived: R2 refuses, and the upload can be finished again with the right ones.
+    throw new HttpError(400, "invalid_parts", "those parts do not match what was uploaded; send each part's etag as its upload answered");
+  }
   await env.DB.prepare("DELETE FROM upload_parts WHERE media_id = ?").bind(id).run();
   await reserveOps(env, "B", 1, key.id);
   const head = await env.MEDIA.get(objectKey(id), { range: { offset: 0, length: 16 } });
@@ -166,11 +188,14 @@ export async function completeUpload(env: Env, key: Key, id: string, body: unkno
 export async function storeMedia(env: Env, keyId: string, body: ReadableStream | ArrayBuffer, ext: string, kind: MediaKind, name: string, source: "take" | "reel" | "upload", declaredBytes?: number): Promise<string> {
   const id = newId("med");
   const reserve = declaredBytes && declaredBytes > 0 ? declaredBytes : CLIP_RESERVE;
-  const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'uploading', ?8 WHERE ${fits(6, 2)}`)
+  // A take is what a provider has already made and been paid for: it counts against the whole store's limits only,
+  // never the key's own share, so a full library can never turn a delivered clip into a refund.
+  const paidFor = source === "take";
+  const reserved = await env.DB.prepare(`INSERT INTO media (id, key_id, kind, ext, name, bytes, source, status, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'uploading', ?8 WHERE ${paidFor ? fitsStore(6) : fits(6, 2)}`)
     .bind(id, keyId, kind, ext, name, reserve, source, now()).run();
-  if (reserved.meta.changes !== 1) throw await storageRefusal(env, keyId, reserve);
+  if (reserved.meta.changes !== 1) throw paidFor ? new HttpError(503, "monthly_limit", "slopacc's file storage is full right now; try again later") : await storageRefusal(env, keyId, reserve);
   try {
-    await reserveOps(env, "A", 1, keyId);
+    await reserveOps(env, "A", 1, paidFor ? null : keyId);
     const object = await env.MEDIA.put(objectKey(id), body, { httpMetadata: { contentType: TYPES[ext] } });
     await env.DB.prepare("UPDATE media SET bytes = ?, status = 'ready' WHERE id = ?").bind(object.size, id).run();
   } catch (error) {
@@ -289,7 +314,7 @@ export async function importMedia(env: Env, key: Key, input: { name?: unknown; d
     if (!response || !response.ok || !response.body) throw new HttpError(400, "fetch_failed", "that link could not be downloaded");
     const declared = Number(response.headers.get("content-length") ?? 0);
     if (declared > MAX_BYTES.video) throw new HttpError(413, "too_large", "that file is too large");
-    bytes = new Uint8Array(await response.arrayBuffer());
+    bytes = await readBytes(response.body, MAX_BYTES.video, response.headers.get("content-length"));
   } else {
     throw new HttpError(400, "invalid_request", "send the file as data (base64) or a url");
   }

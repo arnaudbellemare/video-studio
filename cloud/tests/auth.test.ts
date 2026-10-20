@@ -57,6 +57,9 @@ test("the bot check and the limits come before any mail", async () => {
   const answers = [];
   for (let i = 0; i < 6; i += 1) answers.push((await askCode(`e${i}@example.com`, "10.1.2.1", i === 0 ? "forged" : "turnstile-ok")).status);
   assert.deepEqual(answers, [400, 202, 202, 202, 202, 429]);
+  // Bad bot checks naming someone's email never use up that email's codes.
+  for (const ip of ["10.1.3.1", "10.1.3.2", "10.1.3.3", "10.1.3.4"]) assert.equal((await askCode("fi@example.com", ip, "forged")).status, 400);
+  assert.equal((await askCode("fi@example.com", "10.1.3.5")).status, 202, "the owner can still sign in");
 });
 
 test("asking for a code says the same thing whether or not the email has an account", async () => {

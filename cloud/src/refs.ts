@@ -6,7 +6,7 @@
 // Are.na's image hosts (each redirect checked the same way), at most 15 MB, and must be real image bytes.
 import { z } from "zod";
 import type { Key } from "./auth.ts";
-import { type Env, HttpError, newId, now } from "./env.ts";
+import { type Env, HttpError, newId, now, readBytes } from "./env.ts";
 import { fileLink, ownMedia, sniff, storeMedia } from "./media.ts";
 import { listStarters } from "./starters.ts";
 
@@ -44,11 +44,15 @@ async function freeName(env: Env, key: Key, wanted: string): Promise<string> {
 }
 
 async function insertRef(env: Env, key: Key, mediaId: string, name: string, role: RefRole, origin: string) {
-  const count = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(MAX(position), -1) AS last FROM refs WHERE key_id = ?").bind(key.id).first<{ n: number; last: number }>();
-  if (Number(count?.n ?? 0) >= MAX_REFS) throw new HttpError(409, "refs_full", `your reference bank holds at most ${MAX_REFS} pictures`);
   const id = newId("ref");
-  await env.DB.prepare("INSERT INTO refs (id, key_id, media_id, name, role, position, lead, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)")
-    .bind(id, key.id, mediaId, name, role, Number(count?.last ?? -1) + 1, origin, now()).run();
+  // The bank's limit and the next position are read in the insert itself, so references added all at once cannot
+  // pass the limit.
+  const added = await env.DB.prepare(
+    `INSERT INTO refs (id, key_id, media_id, name, role, position, lead, origin, created_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(position), -1) + 1 FROM refs WHERE key_id = ?2), 0, ?6, ?7
+     WHERE (SELECT COUNT(*) FROM refs WHERE key_id = ?2) < ?8`,
+  ).bind(id, key.id, mediaId, name, role, origin, now(), MAX_REFS).run();
+  if (added.meta.changes !== 1) throw new HttpError(409, "refs_full", `your reference bank holds at most ${MAX_REFS} pictures`);
   return id;
 }
 
@@ -168,8 +172,8 @@ async function arenaImage(src: string): Promise<Uint8Array | null> {
       continue;
     }
     if (!response.ok || !/^image\//.test(response.headers.get("content-type") ?? "") || Number(response.headers.get("content-length") ?? 0) > MAX_IMAGE_BYTES) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.length && bytes.length <= MAX_IMAGE_BYTES ? bytes : null;
+    const bytes = await readBytes(response.body, MAX_IMAGE_BYTES).catch(() => null);
+    return bytes && bytes.length ? bytes : null;
   }
   return null;
 }

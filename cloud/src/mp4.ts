@@ -59,9 +59,16 @@ async function trackSeconds(read: ReadRange, trak: Box, movieScale: number): Pro
     if (entries > MAX_STTS_ENTRIES) return null;
     const table = entries ? await read(stts.body + 8, entries * 8) : new Uint8Array(0);
     if (!table || table.length < entries * 8) return null;
-    let ticks = 0;
-    for (let i = 0; i < entries; i += 1) ticks += u32(table, i * 8) * u32(table, i * 8 + 4);
+    let ticks = 0, samples = 0;
+    for (let i = 0; i < entries; i += 1) { samples += u32(table, i * 8); ticks += u32(table, i * 8) * u32(table, i * 8 + 4); }
     longest = Math.max(longest, ticks / media.timescale);
+    // The timing must cover every sample the track holds: a decoder plays samples past a short timing table on the
+    // last duration, so a table that stops early would make the file read shorter than it plays.
+    const sizes = (await child(read, stbl as Box, "stsz")) ?? (await child(read, stbl as Box, "stz2"));
+    if (sizes) {
+      const count = await read(sizes.body, 12);
+      if (!count || count.length < 12 || u32(count, 8) !== samples) return null;
+    }
   }
   const edts = await child(read, trak, "edts");
   const elst = edts && (await child(read, edts, "elst"));
@@ -69,7 +76,8 @@ async function trackSeconds(read: ReadRange, trak: Box, movieScale: number): Pro
     const head = await read(elst.body, 8);
     if (!head || head.length < 8) return null;
     const v1 = head[0] === 1;
-    const entries = Math.min(u32(head, 4), 1024);
+    const entries = u32(head, 4);
+    if (entries > 1024) return null;
     const table = entries ? await read(elst.body + 8, entries * (v1 ? 20 : 12)) : new Uint8Array(0);
     if (!table || table.length < entries * (v1 ? 20 : 12)) return null;
     let ticks = 0;

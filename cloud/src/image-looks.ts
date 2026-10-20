@@ -1,7 +1,7 @@
 // A Look (web/looks-core.ts: pixel sort, CRT, RGB split, deep-fried) applied to one of the person's pictures on
 // the server, for AI apps through the MCP tool apply_look. The picture is decoded and the result encoded with
 // jSquash's WebAssembly codecs (src/wasm), and saved as a new picture in their library; the original stays. Free:
-// no model is called. Bounded so one call stays inside a Worker's memory and time: at most 12 megapixels, and 50
+// no model is called. Bounded so one call stays inside a Worker's memory and time: at most 4 megapixels, and 50
 // looks a day per person.
 import decodeJpeg, { init as initJpegDecode } from "@jsquash/jpeg/decode";
 import encodeJpeg, { init as initJpegEncode } from "@jsquash/jpeg/encode";
@@ -18,7 +18,8 @@ import JPEG_ENCODE from "./wasm/mozjpeg_enc.wasm";
 import PNG_CODEC from "./wasm/squoosh_png_bg.wasm";
 import WEBP_DECODE from "./wasm/webp_dec.wasm";
 
-export const MAX_LOOK_PIXELS = 12_000_000;
+/** A Worker has 128 MB: the decoded picture, its codec's heap and one working copy must fit, so 4 megapixels. */
+export const MAX_LOOK_PIXELS = 4_000_000;
 export const LOOKS_PER_DAY = 50;
 
 type Raw = { data: Uint8ClampedArray; width: number; height: number };
@@ -32,14 +33,17 @@ async function decode(bytes: ArrayBuffer, ext: string): Promise<Raw> {
   return { data: new Uint8ClampedArray(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength), width: raw.width, height: raw.height };
 }
 
-/** The look on a decoded picture (full size; a Worker has no canvas to scale with, and one picture is quick). */
+/**
+ * The look on a decoded picture (full size; a Worker has no canvas to scale with, and one picture is quick). Works in
+ * the decoded pixels where it can, with at most one more copy, so memory stays near two pictures' worth.
+ */
 export function lookPixels(look: LookId, image: Raw): Uint8ClampedArray {
   const { data, width, height } = image;
-  if (look === "pixel-sort") { const copy = new Uint8ClampedArray(data); pixelSort(copy, width, height); return copy; }
+  if (look === "pixel-sort") { pixelSort(data, width, height); return data; }
   const out = new Uint8ClampedArray(data.length);
   if (look === "crt") crt(data, out, width, height);
   else if (look === "rgb-split") rgbSplit(data, out, width, height);
-  else { const fried = new Uint8ClampedArray(data.length); fry(data, fried, width, height); crunch(fried, out, width, height); }
+  else { fry(data, out, width, height); crunch(out, data, width, height); return data; }
   return out;
 }
 
@@ -47,11 +51,14 @@ export function lookPixels(look: LookId, image: Raw): Uint8ClampedArray {
 export async function applyLookToImage(env: Env, key: Key, input: { media?: unknown; look?: unknown }, origin: string) {
   const look = LOOKS.find((l) => l.id === input.look)?.id;
   if (!look) throw new HttpError(400, "invalid_look", `look must be one of: ${LOOKS.map((l) => l.id).join(", ")}`);
-  const picture = await ownMedia(env, key, String(input.media ?? ""), "image");
+  const picture = await ownMedia(env, key, typeof input.media === "string" ? input.media : "", "image");
   if (picture.ext === "gif") throw new HttpError(415, "unsupported_media", "looks work on PNG, JPEG and WebP pictures, not GIFs");
-  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE key_id = ? AND name LIKE 'look-%' AND created_at > ?")
-    .bind(key.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number }>();
-  if ((today?.n ?? 0) >= LOOKS_PER_DAY) throw new HttpError(429, "too_many_looks", `at most ${LOOKS_PER_DAY} looks a day`);
+  // Counted before the work, in one statement, so looks asked for all at once cannot pass the day's limit.
+  const counted = await env.DB.prepare(
+    `INSERT INTO model_checks (id, key_id, kind, subject, result, created_at)
+     SELECT ?1, ?2, 'look', ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM model_checks WHERE key_id = ?2 AND kind = 'look' AND created_at > ?6) < ?7`,
+  ).bind(`chk_${crypto.randomUUID()}`, key.id, picture.id, look, new Date().toISOString(), new Date(Date.now() - 86_400_000).toISOString(), LOOKS_PER_DAY).run();
+  if (counted.meta.changes !== 1) throw new HttpError(429, "too_many_looks", `at most ${LOOKS_PER_DAY} looks a day`);
   await reserveOps(env, "B", 1, key.id);
   const object = await env.MEDIA.get(`media/${picture.id}`);
   if (!object) throw new HttpError(404, "not_found", "that picture's file is gone");

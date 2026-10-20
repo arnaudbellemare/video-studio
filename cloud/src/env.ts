@@ -110,13 +110,60 @@ export async function sha256Hex(text: string): Promise<string> {
 /** Request bodies the API reads as JSON are small; anything bigger is refused before it is read. */
 const JSON_BYTES = 64 * 1024;
 
-export async function readJson(request: Request, limit = JSON_BYTES): Promise<unknown> {
-  if (Number(request.headers.get("content-length") ?? 0) > limit) throw new HttpError(413, "too_large", "the body is too large");
-  const text = await request.text();
-  if (text.length > limit) throw new HttpError(413, "too_large", "the body is too large");
+/**
+ * A body read in full, refused as soon as it passes `limit` bytes: a declared Content-Length over the limit is
+ * refused before anything is read, and a body sent without one (chunked) is counted as it streams, so it can never
+ * be buffered past the limit.
+ */
+export async function readBytes(body: ReadableStream<Uint8Array> | null, limit: number, declared?: string | null): Promise<Uint8Array> {
+  if (Number(declared ?? 0) > limit) throw new HttpError(413, "too_large", "the body is too large");
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new HttpError(413, "too_large", "the body is too large");
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.byteLength; }
+  return out;
+}
+
+/** A request's body as text, at most `limit` bytes (see readBytes). */
+export async function readText(request: Request, limit: number): Promise<string> {
+  return new TextDecoder().decode(await readBytes(request.body, limit, request.headers.get("content-length")));
+}
+
+/** A JSON object body (anything else, null, a number or an array included, is a 400), at most `limit` bytes. */
+export async function readJson(request: Request, limit = JSON_BYTES): Promise<Record<string, unknown>> {
+  const text = await readText(request, limit);
+  let value: unknown;
   try {
-    return JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
     throw new HttpError(400, "invalid_json", "the body must be JSON");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "invalid_json", "the body must be a JSON object");
+  return value as Record<string, unknown>;
+}
+
+/**
+ * The network an address belongs to, for limits per address: an IPv4 address as it is, an IPv6 address by its /64
+ * (one home or phone gets a whole /64, so counting each address in it would count nothing).
+ */
+export function networkOf(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
