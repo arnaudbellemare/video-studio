@@ -1809,8 +1809,11 @@ function noteNode(n) {
 }
 function syncQuotes() { for (const e of Array.from(syncs)) syncEnt(e); }
 
+/** The finished video is cut and encoded in this browser, so a browser that cannot encode video must not pay first. */
+const canMakeVideo = () => typeof window.VideoEncoder === 'function' && typeof window.OffscreenCanvas === 'function';
 async function approve(job) {
   if (S.approving.has(job.id) || !rightsOk()) return;
+  if (!canMakeVideo()) return toast('This browser cannot put the video together. Open slopacc in Chrome, Edge or Safari to make it; nothing was charged.', 'err');
   S.approving.add(job.id); S.notes.delete(job.id); syncQuotes();
   try {
     const r = await api('/v1/slop/' + encodeURIComponent(job.id) + '/approve', { method: 'POST', body: { credits: job.credits } });
@@ -1821,9 +1824,6 @@ async function approve(job) {
     if (e.code === 'insufficient_credits') {
       const d = e.details || {};
       S.notes.set(job.id, { kind: 'short', balance: d.balance, needed: d.needed != null ? d.needed : job.credits });
-/** The finished video is cut and encoded in this browser, so a browser that cannot encode video must not pay first. */
-const canMakeVideo = () => typeof window.VideoEncoder === 'function' && typeof window.OffscreenCanvas === 'function';
-  if (!canMakeVideo()) return toast('This browser cannot put the video together. Open slopacc in Chrome, Edge or Safari to make it; nothing was charged.', 'err');
     } else if (e.code === 'rights_required') {
       onRightsRequired();
       toast(RIGHTS_HINT, 'err');
@@ -1907,6 +1907,7 @@ function renderMaking() {
     ui.makingSig = sig;
     ui.makingPane.replaceChildren(...(act.length ? [el('p', { class: 'keep-open', role: 'note' }, 'Keep this tab open until your video is ready: its scenes are started and the final cut is made here.'), ...act.map(jobRow)] : [emptyP('Nothing is rendering. Approve a quote and it shows up here.')]));
   }
+  S.making = act.length > 0;
 }
 
 function chart(activity) {
@@ -1919,7 +1920,6 @@ function chart(activity) {
     b.style.height = (a.spent ? Math.max(8, a.spent / max * 100) : 0) + '%';
     wrap.append(el('div', { class: 'bar-col', title: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ': spent ' + fmt(a.spent) + ', added ' + fmt(a.added) },
       el('div', { class: 'bar-area' }, a.added > 0 ? el('span', { class: 'added' }) : null, b),
-  S.making = act.length > 0;
       el('span', { class: 'dow' }, isNaN(d) ? '' : 'SMTWTFS'[d.getDay()])));
   });
   return wrap;
@@ -2973,6 +2973,8 @@ function openLightbox(job0, opener) {
     if (!quiet && prev && prev.focus) prev.focus();
   }
   function onKey(e) {
+    // A sheet opened over the lightbox (Looks) handles its own keys.
+    if (document.activeElement && document.activeElement !== document.body && !lb.contains(document.activeElement)) return;
     if (e.key === 'Escape') return closeLb();
     if (e.key !== 'Tab') return;
     const f = focusables(lb);
@@ -2985,8 +2987,6 @@ function openLightbox(job0, opener) {
   document.body.append(lb);
   lbCur = { close: closeLb, sync };
   close.focus();
-    // A sheet opened over the lightbox (Looks) handles its own keys.
-    if (document.activeElement && document.activeElement !== document.body && !lb.contains(document.activeElement)) return;
 }
 
 /* -------------------------------------------------------------- scene editor */
@@ -3297,6 +3297,8 @@ function boot() {
     }
   }
   window.addEventListener('focus', () => { if (S.key && S.loaded) refresh(); });
+  // Leaving while a video is being made stops it until the page is opened again: the browser asks first.
+  window.addEventListener('beforeunload', (e) => { if (S.making) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.key && S.loaded) refresh(); });
   const why = { google_not_asked: 'That sign-in link was not started from this tab, so it was ignored. Sign in here.', google_use_email: 'For this email address, sign in with the emailed code below.', google_cancelled: 'Google sign-in was cancelled.', google_expired: 'That Google sign-in took too long; try again.', google_unverified_email: 'Your Google email is not verified.', google_unavailable: 'Google sign-in is not available yet.', signups_closed: 'slopacc opens soon.' };
   if (S.key && signinError === 'google_not_asked') toast(why.google_not_asked, 'err');
@@ -3307,5 +3309,3 @@ if (window.cloud) boot(); else window.addEventListener('cloud-ready', boot, { on
 </script>
 </body>
 </html>
-  // Leaving while a video is being made stops it until the page is opened again: the browser asks first.
-  window.addEventListener('beforeunload', (e) => { if (S.making) { e.preventDefault(); e.returnValue = ''; } });
