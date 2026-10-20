@@ -77,6 +77,7 @@ main { padding: 0 16px 96px; }
 
 /* composer */
 .composer { position: relative; max-width: 720px; margin: -4px auto 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 44px rgba(0, 0, 0, .4); }
+.welcome-hint { margin: 8px 0 0; font-size: 12px; text-align: center; }
 .keep-open { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 .composer:focus-within { border-color: rgba(76, 141, 255, .55); }
 .composer.drag { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(76, 141, 255, .25), 0 12px 44px rgba(0, 0, 0, .4); }
@@ -974,7 +975,10 @@ function showSignIn(msg) {
   fetch('/v1/public').then((r) => r.json()).then((c) => {
     config = c;
     if (!c.signupsOpen) panel.replaceChildren(el('p', { class: 'muted' }, 'slopacc opens soon. Sign-in is not open yet.'));
-    else panel.replaceChildren(...(c.google ? [googleButton(), el('p', { class: 'or muted' }, 'or with your email')] : []), emailForm());
+    else panel.replaceChildren(...(c.google ? [googleButton(),
+      // The free credits come with Google only (a Google account cannot be made by the hundred to farm them).
+      c.welcome && c.welcome.credits > 0 ? el('p', { class: 'muted welcome-hint' }, c.welcome.credits + ' free credits to try it when you continue with Google.') : null,
+      el('p', { class: 'or muted' }, 'or with your email')] : []), emailForm());
   }).catch(() => panel.replaceChildren(emailForm()));
 }
 /**
@@ -1819,9 +1823,9 @@ async function approve(job) {
       S.notes.set(job.id, { kind: 'short', balance: d.balance, needed: d.needed != null ? d.needed : job.credits });
 /** The finished video is cut and encoded in this browser, so a browser that cannot encode video must not pay first. */
 const canMakeVideo = () => typeof window.VideoEncoder === 'function' && typeof window.OffscreenCanvas === 'function';
+  if (!canMakeVideo()) return toast('This browser cannot put the video together. Open slopacc in Chrome, Edge or Safari to make it; nothing was charged.', 'err');
     } else if (e.code === 'rights_required') {
       onRightsRequired();
-  if (!canMakeVideo()) return toast('This browser cannot put the video together. Open slopacc in Chrome, Edge or Safari to make it; nothing was charged.', 'err');
       toast(RIGHTS_HINT, 'err');
     } else if (e.status !== 401) {
       S.notes.set(job.id, { kind: 'err', text: e.message });

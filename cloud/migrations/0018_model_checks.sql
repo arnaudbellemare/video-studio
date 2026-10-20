@@ -11,3 +11,6 @@ CREATE TABLE model_checks (
 );
 CREATE INDEX model_checks_by_key ON model_checks (key_id, created_at);
 CREATE INDEX model_checks_by_subject ON model_checks (kind, subject);
+
+-- Welcome credits are capped for the whole studio a day: the cap counts the last day's grants.
+CREATE INDEX welcome_grants_by_day ON welcome_grants (created_at);

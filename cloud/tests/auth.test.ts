@@ -96,10 +96,14 @@ test("paths outside the API are plain 404s, not sign-in errors", async () => {
   }
 });
 
-test("the operator can sign an email in directly, and nobody else can", async () => {
-  const minted = await w.operator("POST", "/v1/admin/keys", { email: "Owner@Example.com" });
-  assert.deepEqual([minted.status, minted.body.account.email, minted.body.created], [201, "owner@example.com", true]);
-  assert.equal((await w.call("GET", "/v1/studio", minted.body.apiKey)).status, 200);
-  assert.equal((await w.operator("POST", "/v1/admin/keys", { email: "owner@example.com" })).body.created, false, "same account, new key");
-  assert.equal((await w.call("POST", "/v1/admin/keys", minted.body.apiKey, { email: "x@example.com" })).status, 401);
+test("not even the operator key can mint a key for an email", async () => {
+  const key = await w.signIn("owner@example.com");
+  const before = await w.db.prepare("SELECT COUNT(*) AS n FROM api_keys").first<{ n: number }>();
+  const minted = await w.operator("POST", "/v1/admin/keys", { email: "owner@example.com" });
+  assert.notEqual(minted.status, 201);
+  assert.equal(minted.body?.apiKey, undefined, "no key in the answer");
+  assert.equal((await w.operator("POST", "/v1/admin/keys", { email: "someone-new@example.com" })).body?.apiKey, undefined);
+  assert.deepEqual(await w.db.prepare("SELECT COUNT(*) AS n FROM api_keys").first<{ n: number }>(), before, "no key was made");
+  assert.equal((await w.db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE email = 'someone-new@example.com'").first<{ n: number }>())?.n, 0, "no account was made");
+  assert.equal((await w.call("POST", "/v1/admin/keys", key, { email: "x@example.com" })).status, 401);
 });

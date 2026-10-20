@@ -1,6 +1,6 @@
 // slopacc.com's Worker: the thin API behind the studio page. The page and its assets are static files; every
 // /v1 route lands here. Nothing here runs longer than a request: the browser drives the slow parts.
-import { acceptRights, authenticate, issueKey, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
+import { acceptRights, authenticate, type Key, requestCode, requireRights, rightsStatement, verifyCode } from "./auth.ts";
 import { billingReady, packList, purchases, startCheckout, stripeWebhook } from "./billing.ts";
 import { usage } from "./budget.ts";
 import { activity, balance, grant, recentEvents } from "./credits.ts";
@@ -110,7 +110,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && url.pathname === "/v1/health") return json(200, { ok: true, service: "slopacc" });
   // What the page needs before anyone signs in.
   if (method === "GET" && url.pathname === "/v1/public") {
-    return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, google: googleReady(env), billing: { available: billingReady(env), packs: packList(env) } });
+    return json(200, { signupsOpen: env.SIGNUPS_OPEN === "true", turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null, google: googleReady(env), welcome: { credits: googleReady(env) ? Math.max(0, Math.floor(Number(env.SIGNUP_CREDITS) || 0)) : 0, with: "google" }, billing: { available: billingReady(env), packs: packList(env) } });
   }
   // "Continue with Google": off to Google, and back with the person signed in (the key in the URL fragment).
   if (method === "GET" && url.pathname === "/v1/auth/google/start") return googleStart(env, origin, url.searchParams.get("n"));
@@ -131,8 +131,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "GET" && /^\/v1\/admin\/reels\/slp_[0-9a-z]{20}\/spend$/.test(url.pathname)) return json(200, await reelSpend(env, parts[3]));
   if (method === "POST" && url.pathname === "/v1/admin/sweep") return json(200, await sweep(env));
   if (method === "PUT" && parts[1] === "admin" && parts[2] === "templates" && parts[4] === "preview" && parts.length === 5) return json(200, await setPreview(env, parts[3], (({ reel }) => (typeof reel === "string" ? reel : ""))(await readJson(request))));
-  // The operator signs an email in directly (the owner's own account while sign-in mail is not set up).
-  if (method === "POST" && url.pathname === "/v1/admin/keys") return json(201, await issueKey(env, ((await readJson(request)) as { email?: unknown }).email));
+  // No route mints a key for an email: a key is issued only to whoever proves the inbox (emailed code or Google),
+  // so even a leaked operator key cannot take over an account.
   if (method === "POST" && url.pathname === "/v1/admin/grant") {
     // Accounts exist only for proven emails, so a grant by email reaches the inbox's owner. The reference is
     // required: a retried grant with the same reference adds nothing.

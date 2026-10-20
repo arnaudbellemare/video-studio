@@ -13,11 +13,11 @@ before(async () => {
 });
 after(async () => { await on.mf.dispose(); await off.mf.dispose(); });
 
-test("a new account gets the welcome credits once, never again on a later sign-in", async () => {
+test("an emailed-code sign-up gets no welcome credits (they come with Google: tests/welcome.test.ts)", async () => {
   const first = await on.signIn("new@example.com");
-  assert.equal((await on.call("GET", "/v1/billing", first)).body.balance, 100);
+  assert.equal((await on.call("GET", "/v1/billing", first)).body.balance, 0);
   const again = await on.signIn("new@example.com");
-  assert.equal((await on.call("GET", "/v1/billing", again)).body.balance, 100, "same account, no second grant");
+  assert.equal((await on.call("GET", "/v1/billing", again)).body.balance, 0, "nor on a later sign-in");
   const plain = await off.signIn("new@example.com");
   assert.equal((await off.call("GET", "/v1/billing", plain)).body.balance, 0, "off by default");
 });

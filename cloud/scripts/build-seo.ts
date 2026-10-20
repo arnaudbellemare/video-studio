@@ -48,7 +48,7 @@ const DESCRIPTION = "slop/acc is an AI video studio for memes, UGC and short mar
 
 const FAQ: [string, string][] = [
   ["What is slop/acc?", "An AI video studio in the browser for meme videos, UGC-style ads and short marketing clips. You start from one of its templates or describe an idea to its director, add a photo of your character or product (and a song if you want it cut to the beat), and it makes every scene with an AI video model and cuts them into one video."],
-  ["How much does a video cost?", `You pay with credits: 1 credit is 1 cent. Packs are ${packs.map((p) => `$${p.dollars} for ${fmt(p.credits)} credits`).join(", ")}. Most videos cost between about 10 and 45 credits a second depending on the model, and you always see the exact price of a video before you approve it; nothing is charged for a quote.${welcome ? ` New accounts get ${welcome} free credits to try it.` : ""}`],
+  ["How much does a video cost?", `You pay with credits: 1 credit is 1 cent. Packs are ${packs.map((p) => `$${p.dollars} for ${fmt(p.credits)} credits`).join(", ")}. Most videos cost between about 10 and 45 credits a second depending on the model, and you always see the exact price of a video before you approve it; nothing is charged for a quote.${welcome ? ` Sign in with Google and you get ${welcome} free credits to try it.` : ""}`],
   ["Which AI video models does it use?", "It picks a model for each scene automatically, or you choose one: Hailuo, Kling, Veo, Runway, Wan and Grok Imagine, through OpenRouter."],
   ["Can I put my own face or product in a video?", "Yes: your character, product or outfit goes in as a reference picture. Talking videos and face swaps of a real person need that person's consent, ticked for that photo, and public figures are refused."],
   ["What happens if a scene fails?", "A scene that fails or that the model refuses is refunded automatically, so you only pay for scenes that were made."],
@@ -118,7 +118,7 @@ function studioPage(): void {
 
 <h3>Pricing</h3>
 <ul class="about-packs">${packs.map((p) => `<li><span class="about-price">$${p.dollars}</span><span>${fmt(p.credits)} credits</span>${p.bonus ? `<em>+${p.bonus}% bonus</em>` : ""}</li>`).join("")}</ul>
-<p class="about-note">1 credit = 1 cent. Most videos cost about 10 to 45 credits a second, depending on the model.${welcome ? ` <strong>${welcome} free credits</strong> when you sign up.` : ""} No subscription.</p>
+<p class="about-note">1 credit = 1 cent. Most videos cost about 10 to 45 credits a second, depending on the model.${welcome ? ` <strong>${welcome} free credits</strong> when you sign in with Google.` : ""} No subscription.</p>
 
 <h3>Questions</h3>
 <div class="about-faq">${FAQ.map(([q, a], i) => `<details${i === 0 ? " open" : ""}><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
@@ -224,7 +224,7 @@ function guidePages(): void {
     const t = byId.get(g.template) as Template;
     const url = `${SITE}/guides/${g.slug}/`;
     const steps = [
-      ["Open the template", `Go to the <a href="/templates/${t.id}/">${esc(t.name)}</a> template and press Try it (sign in with Google or an emailed code; new accounts get ${welcome} free credits).`],
+      ["Open the template", `Go to the <a href="/templates/${t.id}/">${esc(t.name)}</a> template and press Try it (sign in with Google or an emailed code; signing in with Google gives you ${welcome} free credits).`],
       ["Add your picture", esc(g.photo)],
       ...(t.inputs.some((i) => i.id === "song") ? [["Add a song", t.inputs.find((i) => i.id === "song")?.required ? "Upload the track: the scenes are cut to its beat." : "Optional: upload a track and the scenes are cut to its beat."]] : []),
       ["Check the price and approve", `You see the exact price in credits before anything is charged; a ${seconds(t)}-second video like this one usually costs ${cost(t)}, depending on the model. A scene that fails is refunded.`],
@@ -292,7 +292,7 @@ slop/acc (${SITE}) makes short AI videos in the browser: meme and "slop" formats
 ## Pricing
 
 - Credits, 1 credit = 1 US cent, no subscription: ${packs.map((p) => `$${p.dollars} = ${fmt(p.credits)} credits`).join("; ")}.
-- Most videos cost about 10 to 45 credits a second depending on the model; the exact price is shown before anything is charged, and failed scenes are refunded.${welcome ? `\n- New accounts get ${welcome} free credits.` : ""}
+- Most videos cost about 10 to 45 credits a second depending on the model; the exact price is shown before anything is charged, and failed scenes are refunded.${welcome ? `\n- Signing in with Google gives ${welcome} free credits, once.` : ""}
 
 ## Features
 

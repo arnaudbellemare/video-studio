@@ -116,21 +116,31 @@ export function inboxOf(email: string): string {
   return `${local}@${domain}`;
 }
 
+/** Welcome credits the whole studio gives in a day, at most (WELCOME_PER_DAY): what farming could ever cost. */
+export const welcomePerDay = (env: Env) => {
+  const n = Number(env.WELCOME_PER_DAY);
+  return env.WELCOME_PER_DAY !== undefined && env.WELCOME_PER_DAY.trim() !== "" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 300;
+};
+
 /**
- * A new account's one-time credits: claimed by its inbox (once ever) and its address (a few a day) in one
- * statement, so neither aliases nor parallel sign-ups get more; the grant's ref keeps it once per account too.
+ * An account's one-time credits, given only on a Google sign-in (a Google account takes a phone and a bot check to
+ * make, so it cannot be made by the hundred the way inboxes on one's own domain or throwaway mail can). Claimed by
+ * its inbox (once ever), its network (a few a day) and the studio's day (WELCOME_PER_DAY) in one statement, so
+ * neither aliases nor parallel sign-ups get more; the grant's ref keeps it once per account too.
  */
 async function welcome(env: Env, accountId: string, email: string, ip: string, credits: number): Promise<void> {
   const since = new Date(Date.now() - 86400_000).toISOString();
   const claimed = await env.DB.prepare(
     `INSERT OR IGNORE INTO welcome_grants (inbox, account_id, ip, created_at)
-     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM welcome_grants WHERE ip = ?3 AND created_at > ?5) < ?6`,
-  ).bind(inboxOf(email), accountId, networkOf(ip), now(), since, WELCOME_PER_IP_PER_DAY).run();
+     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM welcome_grants WHERE ip = ?3 AND created_at > ?5) < ?6
+       AND (SELECT COUNT(*) FROM welcome_grants WHERE created_at > ?5) < ?7
+       AND NOT EXISTS (SELECT 1 FROM welcome_grants WHERE account_id = ?2)`,
+  ).bind(inboxOf(email), accountId, networkOf(ip), now(), since, WELCOME_PER_IP_PER_DAY, welcomePerDay(env)).run();
   if (claimed.meta.changes === 1) await grant(env, accountId, credits, `signup:${accountId}`);
 }
 
 /** A new key (shown once) for an email whose owner is proven, creating its account the first time. */
-export async function issueKey(env: Env, address: unknown, ip = "unknown"): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
+export async function issueKey(env: Env, address: unknown, ip = "unknown", via: "code" | "google" = "code"): Promise<{ apiKey: string; account: { id: string; email: string }; created: boolean }> {
   const email = normalEmail(address);
   const existing = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
   const accountId = existing?.id ?? newId("acct");
@@ -142,9 +152,10 @@ export async function issueKey(env: Env, address: unknown, ip = "unknown"): Prom
     env.DB.prepare("INSERT INTO api_keys (id, account_id, hash, created_at) VALUES (?, (SELECT id FROM accounts WHERE email = ?), ?, ?)").bind(keyId, email, await sha256Hex(apiKey), at),
   ]);
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE email = ?").bind(email).first<{ id: string }>();
-  // A new account's one-time credits to try the studio (SIGNUP_CREDITS, 0 by default); the ref makes it once only.
+  // The one-time credits to try the studio (SIGNUP_CREDITS, 0 by default) come with a Google sign-in only: a new
+  // account's, or an emailed-code account's first time with Google. Once per account and per inbox, ever.
   const credits = Math.floor(Number(env.SIGNUP_CREDITS) || 0);
-  if (!existing && account && credits > 0 && credits <= 1000) await welcome(env, account.id, email, ip, credits);
+  if (via === "google" && account && credits > 0 && credits <= 1000) await welcome(env, account.id, email, ip, credits);
   return { apiKey, account: { id: account?.id as string, email }, created: !existing };
 }
 

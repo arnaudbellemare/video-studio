@@ -60,6 +60,8 @@ export type Env = {
   PACK_BONUSES?: string;
   /** Credits a new account gets once, to try the studio (0 by default). */
   SIGNUP_CREDITS?: string;
+  /** Welcome credits the whole studio gives in a day (default 300). */
+  WELCOME_PER_DAY?: string;
   /** "Continue with Google": the OAuth client's public id (a var) and its secret (a Worker secret). */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

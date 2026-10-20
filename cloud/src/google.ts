@@ -111,7 +111,7 @@ export async function googleCallback(env: Env, request: Request, origin: string,
   // A first Google sign-in reaches an account by email only where Google owns that address; otherwise the
   // emailed code is the way in (it proves the inbox today).
   if (!linked && !googleOwnsEmail(claims)) return back(origin, "signin_error=google_use_email");
-  const issued = await issueKey(env, linked?.email ?? claims.email, ip);
+  const issued = await issueKey(env, linked?.email ?? claims.email, ip, "google");
   await env.DB.prepare("INSERT INTO identities (provider, subject, account_id, email, created_at, last_seen_at) VALUES ('google', ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET email = excluded.email, last_seen_at = excluded.last_seen_at")
     .bind(claims.sub, issued.account.id, claims.email.toLowerCase(), now(), now()).run();
   return back(origin, `signin=${issued.apiKey}&n=${flow.page}`);

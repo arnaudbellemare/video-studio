@@ -308,7 +308,7 @@ const findings = new Map<string, Finding>();
 /** Findings already understood, each with a deterministic test below. A sweep that only hits these does not fail. */
 const KNOWN: Record<string, string> = {
   "5XX | POST /v1/reels/:id/approve": "F1", "SIGNIN_RATE_LIMIT_RACE": "F2", "LYRICS_PIECE_AMPLIFICATION": "F3", "CAP_RACE": "F4",
-  "5XX | POST /v1/media/starter": "F5", "5XX | POST /v1/templates/preview": "F5", "5XX | PUT /v1/admin/templates": "F5", "5XX | POST /v1/admin/keys": "F5", "5XX | POST /v1/admin/grant": "F5", "5XX | POST /v1/rights": "F5", "5XX | POST /v1/refs/starter": "F5", "5XX | POST /v1/reels/quote": "F5",
+  "5XX | POST /v1/media/starter": "F5", "5XX | POST /v1/templates/preview": "F5", "5XX | PUT /v1/admin/templates": "F5", "5XX | POST /v1/admin/grant": "F5", "5XX | POST /v1/rights": "F5", "5XX | POST /v1/refs/starter": "F5", "5XX | POST /v1/reels/quote": "F5",
   "5XX | POST /v1/media/uploads/:id/complete": "F6", "5XX | POST /mcp": "F7", "ERROR_SHAPE | POST /mcp": "F7", "5XX | POST /v1/reels/:id/scenes/:id/": "F8", "5XX | POST /v1/media/:id/lyrics": "F9", "5XX | POST /v1/billing/webhook": "F10",
   "MONEY_COERCION | POST /v1/admin/grant": "F11", "MONEY | POST /v1/admin/grant": "F11", "LEDGER_NON_INTEGER": "F11", "BODY_LIMIT": "F12", "WELCOME_IPV6": "F13", "GRANT_REF_GLOBAL": "INFO", "CHECKOUT_NO_LIMIT": "F14", "5XX | POST /v1/reels/:id/scenes/:id/ok": "F15",
 };
@@ -396,7 +396,6 @@ const SPECS: Spec[] = [
   { m: "GET", p: "/v1/admin/reels/{reel}/spend", auth: "op" },
   { m: "POST", p: "/v1/admin/sweep", auth: "op", weight: 0.3 },
   { m: "PUT", p: "/v1/admin/templates/{tpl}/preview", auth: "op", b: (a) => ({ reel: a.approved }) },
-  { m: "POST", p: "/v1/admin/keys", auth: "op", b: () => ({ email: "newkey@fuzz.example.com" }), weight: 0.3 },
   { m: "POST", p: "/v1/admin/grant", auth: "op", b: (a) => ({ email: a.email, credits: 5, ref: `r${cases}` }) },
   { m: "GET", p: "/v1/studio", auth: "user" },
   { m: "GET", p: "/v1/rights", auth: "user" },
@@ -1433,7 +1432,7 @@ test("F4c [low] ten parallel requests for one starter store one copy", async () 
 
 test("F5 [low] a JSON body of null (or any non-object) is a 400, not a 500, on every route that reads a field from it", async () => {
   const a = people[0];
-  const routes: [string, string, string][] = [["POST", "/v1/rights", a.key], ["POST", "/v1/media/starter", a.key], ["POST", "/v1/refs/starter", a.key], ["POST", "/v1/templates/preview", a.key], ["POST", "/v1/reels/quote", a.key], ["POST", `/v1/reels/${a.quoted}/approve`, a.key], ["POST", "/v1/admin/keys", "op-test"], ["POST", "/v1/admin/grant", "op-test"], ["PUT", `/v1/admin/templates/${ctx.templates[0]}/preview`, "op-test"]];
+  const routes: [string, string, string][] = [["POST", "/v1/rights", a.key], ["POST", "/v1/media/starter", a.key], ["POST", "/v1/refs/starter", a.key], ["POST", "/v1/templates/preview", a.key], ["POST", "/v1/reels/quote", a.key], ["POST", `/v1/reels/${a.quoted}/approve`, a.key], ["POST", "/v1/admin/grant", "op-test"], ["PUT", `/v1/admin/templates/${ctx.templates[0]}/preview`, "op-test"]];
   const failed: string[] = [];
   for (const [method, route, key] of routes) for (const body of ["null", "5", '"x"', "true"]) {
     const res = await hit(method, route, { key, body });
