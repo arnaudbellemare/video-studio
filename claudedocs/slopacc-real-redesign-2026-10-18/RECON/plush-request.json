@@ -1,0 +1,21 @@
+{
+  "estimatedCost": 0.64,
+  "maxBudget": 1,
+  "body": {
+    "model": "minimax/hailuo-3-max",
+    "prompt": "Animate the exact miniature handmade felt plush adventurer in this image. It walks happily in place on the stone path with clear alternating padded footsteps, gently swinging its soft arms, a slight rhythmic head bob and a subtly bouncing green backpack. It gives a small curious head tilt toward the viewer and resumes its walk. Preserve the identical brown wool hood, cream face, two black bead eyes, stitched body, proportions and fuzzy felt texture. Whole body and feet remain visible in the same centered framing. Tiny felt evergreen trees sway gently and cotton-wool clouds drift in the golden sky. Warm afternoon sunlight, charming handcrafted stop-motion character, soft shadows, shallow depth of field. Locked frontal camera, consistent background and subject scale, one continuous shot, no cuts, no zoom, no extra characters, no text. Finish in the starting pose so the clip can loop smoothly.",
+    "duration": 8,
+    "resolution": "768p",
+    "aspect_ratio": "9:16",
+    "generate_audio": false,
+    "frame_images": [
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://slopacc.com/templates/tiny-world.webp"
+        },
+        "frame_type": "first_frame"
+      }
+    ]
+  }
+}

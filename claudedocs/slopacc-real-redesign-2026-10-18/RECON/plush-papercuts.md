@@ -1,0 +1,2 @@
+- 2026-10-18T10:41:30Z [manual] OpenRouter minimax/hailuo-3-max lists first_frame and last_frame support, but rejects a request containing both with HTTP 400. Use one keyframe; the listing does not imply simultaneous first+last support.
+  - Working directory: /Users/cno/hyper-stigmergic-morphogenesisII

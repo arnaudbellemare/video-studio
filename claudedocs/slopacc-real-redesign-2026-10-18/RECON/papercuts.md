@@ -1,0 +1,2 @@
+- 2026-10-18T10:10:16Z [manual] Wrangler init --from-dash delegates to create-cloudflare and scaffolds a new app; the installed downloadWorker helper explicitly rejects Workers with Assets. For a website-only release, use read-only Worker content/settings API capture instead.
+  - Working directory: /Users/cno/hyper-stigmergic-morphogenesisII

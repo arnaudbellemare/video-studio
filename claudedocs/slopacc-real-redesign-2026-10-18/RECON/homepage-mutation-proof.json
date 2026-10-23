@@ -1,0 +1,14 @@
+[
+  {
+    "mutation": "homepage not promoted",
+    "selectedTests": 1,
+    "failedTests": 1,
+    "result": "Regression detected"
+  },
+  {
+    "mutation": "callback forwarding removed",
+    "selectedTests": 1,
+    "failedTests": 1,
+    "result": "Regression detected"
+  }
+]

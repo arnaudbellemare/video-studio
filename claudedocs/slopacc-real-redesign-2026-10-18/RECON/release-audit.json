@@ -1,0 +1,10 @@
+{
+  "destination": "Existing slopacc Worker in its current Cloudflare account",
+  "backendModulesIdenticalToExistingCloudflareCopies": 6,
+  "backendBytesIdentical": true,
+  "configurationIdenticalToExistingCloudflareCopy": true,
+  "secretValuesInPayload": 0,
+  "credentialTransmission": "Existing Cloudflare credential used only for Cloudflare API authentication",
+  "websiteSource": "111 files fetched from public https://slopacc.com; only homepage button and 3 authored /real files changed",
+  "rollbackVersion": "dcf426e3-87d5-40d7-aaa5-3f9a1bb5ea91"
+}
