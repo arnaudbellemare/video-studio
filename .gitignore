@@ -1,6 +1,8 @@
 node_modules/
 out/
 data/
+scratch/
+__pycache__/
 *.log
 .DS_Store
 native/studio-fframes/target/

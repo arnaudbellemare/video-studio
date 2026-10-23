@@ -66,3 +66,11 @@ npm dependencies, with their four `.wasm` files copied to `cloud/src/wasm/` (see
 Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0); copyright Google Inc. and the jSquash
 contributors. The codecs themselves wrap MozJPEG, libwebp and the Rust png crate, under their own licenses as
 distributed in those packages.
+
+## agent-plugins video-gen (MIT)
+
+The agent skill in `.agents/skills/video-gen/` is adapted from the `video-gen` skill in
+https://github.com/gofixpoint/agent-plugins (commit fc2d7c4). `isometric/iso.py`, `parts.py`, `anim.py` and
+`examples/agents_across_clouds.py` are copied unchanged except two docstring lines in `anim.py`; `SKILL.md`, `GUIDE.md` and
+`render.sh` are edited for this repo; `capture.ts` is ours. Its full MIT notice (Copyright (c) 2026 Fixpoint, Inc.)
+is kept in `.agents/skills/video-gen/LICENSE`.
