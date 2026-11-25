@@ -1,0 +1,183 @@
+{
+ "s01": {
+  "source": "campfire",
+  "url": "https://archive.org/download/WhattoDo1950/WhattoDo1950_512kb.mp4",
+  "source_time_s": 376.0,
+  "clip_in_s": 4.0
+ },
+ "s02": {
+  "source": "flywheel_a",
+  "url": "https://archive.org/download/1315_Master_Hands_M7250_00_49_25_00/1315_Master_Hands_M7250_00_49_25_00.mp4",
+  "source_time_s": 307.0,
+  "clip_in_s": 3.0
+ },
+ "s03": {
+  "source": "sdo",
+  "url": "http://images-assets.nasa.gov/video/GSFC_20140130_SDO_m11463_Eclipse-Flare/GSFC_20140130_SDO_m11463_Eclipse-Flare~small.mp4",
+  "source_time_s": 0.5,
+  "clip_in_s": 0.5
+ },
+ "s04": {
+  "source": "weld_sparks",
+  "url": "https://archive.org/download/WeldingO1942/WeldingO1942_512kb.mp4",
+  "source_time_s": 197.5,
+  "clip_in_s": 1.5
+ },
+ "s05": {
+  "source": "turbofan",
+  "url": "http://images-assets.nasa.gov/video/GRC-2019-CM-0101/GRC-2019-CM-0101~mobile.mp4",
+  "source_time_s": 91.0,
+  "clip_in_s": 5.0,
+  "extra": "rotate=a=t*5:fillcolor=black"
+ },
+ "s06": {
+  "source": "eye_a",
+  "url": "https://archive.org/download/HowtheEy1941/HowtheEy1941_512kb.mp4",
+  "source_time_s": 581.0,
+  "clip_in_s": 7.0
+ },
+ "s07": {
+  "source": "sdo",
+  "url": "http://images-assets.nasa.gov/video/GSFC_20140130_SDO_m11463_Eclipse-Flare/GSFC_20140130_SDO_m11463_Eclipse-Flare~small.mp4",
+  "source_time_s": 17.5,
+  "clip_in_s": 17.5
+ },
+ "s08": {
+  "source": "earth_a",
+  "url": "http://images-assets.nasa.gov/video/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560~mobile.mp4",
+  "source_time_s": 982.5,
+  "clip_in_s": 0.5
+ },
+ "s09": {
+  "source": "skyline_b",
+  "url": "https://archive.org/download/0617_Vista_Stock_Shots_San_Francisco_Dusk_and_Night_19_22_15_00/0617_Vista_Stock_Shots_San_Francisco_Dusk_and_Night_19_22_15_00.mp4",
+  "source_time_s": 200.0,
+  "clip_in_s": 4.0
+ },
+ "s10": {
+  "source": "flywheel_a",
+  "url": "https://archive.org/download/1315_Master_Hands_M7250_00_49_25_00/1315_Master_Hands_M7250_00_49_25_00.mp4",
+  "source_time_s": 315.0,
+  "clip_in_s": 11.0
+ },
+ "s11": {
+  "source": "flywheel_b",
+  "url": "https://archive.org/download/1315_Master_Hands_M7250_00_49_25_00/1315_Master_Hands_M7250_00_49_25_00.mp4",
+  "source_time_s": 356.0,
+  "clip_in_s": 14.0
+ },
+ "s12": {
+  "source": "oly_highjump",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 290.0,
+  "clip_in_s": 8.0
+ },
+ "s13": {
+  "source": "oly_diving",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 576.0,
+  "clip_in_s": 18.0
+ },
+ "s14": {
+  "source": "oly_diving",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 568.5,
+  "clip_in_s": 10.5
+ },
+ "s15": {
+  "source": "oly_swim_row",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 603.0,
+  "clip_in_s": 1.0
+ },
+ "s16": {
+  "source": "oly_swim_row",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 623.5,
+  "clip_in_s": 21.5
+ },
+ "s17": {
+  "source": "oly_swim_row",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 617.0,
+  "clip_in_s": 15.0
+ },
+ "s18": {
+  "source": "oly_highjump",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 285.5,
+  "clip_in_s": 3.5
+ },
+ "s19": {
+  "source": "oly_diving",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 564.5,
+  "clip_in_s": 6.5
+ },
+ "s20": {
+  "source": "oly_swim_row",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 604.5,
+  "clip_in_s": 2.5
+ },
+ "s21": {
+  "source": "oly_discus",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 338.0,
+  "clip_in_s": 2.0
+ },
+ "s22": {
+  "source": "oly_diving",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 574.5,
+  "clip_in_s": 16.5
+ },
+ "s23": {
+  "source": "oly_discus",
+  "url": "https://archive.org/download/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00/0684_Highlights_of_the_1936_Olympics_Berlin_22_01_06_00.mp4",
+  "source_time_s": 342.0,
+  "clip_in_s": 6.0
+ },
+ "s24": {
+  "source": "astronauts",
+  "url": "http://images-assets.nasa.gov/video/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560~mobile.mp4",
+  "source_time_s": 487.0,
+  "clip_in_s": 27.0
+ },
+ "s25": {
+  "source": "saturn",
+  "url": "http://images-assets.nasa.gov/video/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound~medium.mp4",
+  "source_time_s": 69.5,
+  "clip_in_s": 3.5
+ },
+ "s26": {
+  "source": "saturn",
+  "url": "http://images-assets.nasa.gov/video/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound~medium.mp4",
+  "source_time_s": 80.5,
+  "clip_in_s": 14.5
+ },
+ "s27": {
+  "source": "weld_flash",
+  "url": "https://archive.org/download/WeldingO1942/WeldingO1942_512kb.mp4",
+  "source_time_s": 357.0,
+  "clip_in_s": 1.0
+ },
+ "s28": {
+  "source": "saturn",
+  "url": "http://images-assets.nasa.gov/video/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound~medium.mp4",
+  "source_time_s": 96.5,
+  "clip_in_s": 30.5
+ },
+ "s29": {
+  "source": "saturn",
+  "url": "http://images-assets.nasa.gov/video/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound~medium.mp4",
+  "source_time_s": 102.5,
+  "clip_in_s": 36.5
+ },
+ "s30": {
+  "source": "saturn",
+  "url": "http://images-assets.nasa.gov/video/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound/Ultimate%20Saturn%20V%20Launch%20w%20Enhanced%20Sound~medium.mp4",
+  "source_time_s": 120.0,
+  "clip_in_s": 54.0
+ }
+}

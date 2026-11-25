@@ -1,0 +1,372 @@
+{
+ "reference": {
+  "url": "https://www.gorg.ai/gorg/reel.mp4",
+  "note": "gorg.ai homepage demo, 'The reel'"
+ },
+ "fps": 30,
+ "width": 480,
+ "height": 360,
+ "duration": 11.0,
+ "styles": {
+  "caption": {
+   "font": "Helvetica-Oblique",
+   "size": 11.2,
+   "rgb": [
+    178,
+    150,
+    62
+   ],
+   "center_y": 338
+  }
+ },
+ "texts": [
+  {
+   "text": "Curiosity built",
+   "start_f": 53,
+   "end_f": 84,
+   "style": "caption"
+  },
+  {
+   "text": "everything we know.",
+   "start_f": 84,
+   "end_f": 118,
+   "style": "caption"
+  },
+  {
+   "text": "Every invention,",
+   "start_f": 149,
+   "end_f": 180,
+   "style": "caption"
+  },
+  {
+   "text": "every leap forward,",
+   "start_f": 186,
+   "end_f": 239,
+   "style": "caption"
+  },
+  {
+   "text": "every moment",
+   "start_f": 246,
+   "end_f": 262,
+   "style": "caption"
+  },
+  {
+   "text": "that changed the world.",
+   "start_f": 262,
+   "end_f": 302,
+   "style": "caption"
+  },
+  {
+   "text": "Started with someone",
+   "start_f": 303,
+   "end_f": 330,
+   "style": "caption"
+  }
+ ],
+ "slots": [
+  {
+   "id": "t0",
+   "start": 0.0,
+   "end": 0.1,
+   "kind": "white"
+  },
+  {
+   "id": "t1",
+   "start": 0.1,
+   "end": 0.267,
+   "kind": "wipe_in",
+   "into": "s01"
+  },
+  {
+   "id": "s01",
+   "start": 0.267,
+   "end": 1.6,
+   "kind": "shot",
+   "subject": "campfire at night, slow push in",
+   "group": 1
+  },
+  {
+   "id": "s02",
+   "start": 1.6,
+   "end": 1.8,
+   "kind": "shot",
+   "subject": "big mechanical wheel / reel turning, B&W",
+   "group": 2
+  },
+  {
+   "id": "s03",
+   "start": 1.8,
+   "end": 1.967,
+   "kind": "shot",
+   "subject": "clock or dial, warm colour",
+   "group": 2
+  },
+  {
+   "id": "s04",
+   "start": 1.967,
+   "end": 2.1,
+   "kind": "shot",
+   "subject": "dish / round machine, red",
+   "group": 2
+  },
+  {
+   "id": "s05",
+   "start": 2.1,
+   "end": 2.267,
+   "kind": "shot",
+   "subject": "jet / turbine fan face-on",
+   "group": 2
+  },
+  {
+   "id": "s06",
+   "start": 2.267,
+   "end": 2.833,
+   "kind": "shot",
+   "subject": "human eye close-up",
+   "group": 3
+  },
+  {
+   "id": "t2",
+   "start": 2.833,
+   "end": 2.933,
+   "kind": "white"
+  },
+  {
+   "id": "s07",
+   "start": 2.933,
+   "end": 3.467,
+   "kind": "shot",
+   "subject": "sun flare / eclipse over planet limb",
+   "group": 4
+  },
+  {
+   "id": "t3a",
+   "start": 3.467,
+   "end": 3.6,
+   "kind": "black"
+  },
+  {
+   "id": "t3b",
+   "start": 3.6,
+   "end": 3.767,
+   "kind": "white"
+  },
+  {
+   "id": "t3c",
+   "start": 3.767,
+   "end": 3.933,
+   "kind": "streak",
+   "into": "s08"
+  },
+  {
+   "id": "s08",
+   "start": 3.933,
+   "end": 4.933,
+   "kind": "shot",
+   "subject": "Earth crescent from orbit on black",
+   "group": 4
+  },
+  {
+   "id": "s09",
+   "start": 4.933,
+   "end": 5.1,
+   "kind": "shot",
+   "subject": "city skyline silhouette",
+   "group": 5
+  },
+  {
+   "id": "s10",
+   "start": 5.1,
+   "end": 5.467,
+   "kind": "shot",
+   "subject": "engine / gears close-up B&W",
+   "group": 2
+  },
+  {
+   "id": "s11",
+   "start": 5.467,
+   "end": 5.6,
+   "kind": "shot",
+   "subject": "machine part close-up",
+   "group": 2
+  },
+  {
+   "id": "s12",
+   "start": 5.6,
+   "end": 6.0,
+   "kind": "shot",
+   "subject": "long jump / runner on track",
+   "group": 6
+  },
+  {
+   "id": "s13",
+   "start": 6.0,
+   "end": 6.2,
+   "kind": "shot",
+   "subject": "horse jumping",
+   "group": 6
+  },
+  {
+   "id": "s14",
+   "start": 6.2,
+   "end": 6.333,
+   "kind": "shot",
+   "subject": "jump landing",
+   "group": 6
+  },
+  {
+   "id": "s15",
+   "start": 6.333,
+   "end": 6.533,
+   "kind": "shot",
+   "subject": "swimmers in lanes",
+   "group": 6
+  },
+  {
+   "id": "s16",
+   "start": 6.533,
+   "end": 6.767,
+   "kind": "shot",
+   "subject": "rowing",
+   "group": 6
+  },
+  {
+   "id": "s17",
+   "start": 6.767,
+   "end": 6.967,
+   "kind": "shot",
+   "subject": "rowing boat wide/aerial",
+   "group": 6
+  },
+  {
+   "id": "s18",
+   "start": 6.967,
+   "end": 7.133,
+   "kind": "shot",
+   "subject": "high jump",
+   "group": 6
+  },
+  {
+   "id": "s19",
+   "start": 7.133,
+   "end": 7.3,
+   "kind": "shot",
+   "subject": "pole vault",
+   "group": 6
+  },
+  {
+   "id": "s20",
+   "start": 7.3,
+   "end": 7.467,
+   "kind": "shot",
+   "subject": "swimmer close (butterfly)",
+   "group": 6
+  },
+  {
+   "id": "s21",
+   "start": 7.467,
+   "end": 7.6,
+   "kind": "shot",
+   "subject": "thrower close-up",
+   "group": 6
+  },
+  {
+   "id": "s22",
+   "start": 7.6,
+   "end": 7.7,
+   "kind": "shot",
+   "subject": "gymnast / diver mid-air",
+   "group": 6
+  },
+  {
+   "id": "s23",
+   "start": 7.7,
+   "end": 7.833,
+   "kind": "shot",
+   "subject": "shot put in stadium",
+   "group": 6
+  },
+  {
+   "id": "s24",
+   "start": 7.833,
+   "end": 7.967,
+   "kind": "shot",
+   "subject": "astronauts walking out",
+   "group": 7
+  },
+  {
+   "id": "s25",
+   "start": 7.967,
+   "end": 8.2,
+   "kind": "shot",
+   "subject": "rocket engine nozzles B&W",
+   "group": 7
+  },
+  {
+   "id": "t4",
+   "start": 8.2,
+   "end": 8.5,
+   "kind": "glitch",
+   "into": "s26"
+  },
+  {
+   "id": "s26",
+   "start": 8.5,
+   "end": 9.133,
+   "kind": "shot",
+   "subject": "launch pad ignition flames, colour",
+   "group": 7
+  },
+  {
+   "id": "t5",
+   "start": 9.133,
+   "end": 9.267,
+   "kind": "streak",
+   "into": "s27"
+  },
+  {
+   "id": "s27",
+   "start": 9.267,
+   "end": 9.5,
+   "kind": "shot",
+   "subject": "explosion / exhaust burst",
+   "group": 7
+  },
+  {
+   "id": "s28",
+   "start": 9.5,
+   "end": 9.933,
+   "kind": "shot",
+   "subject": "rocket body in flames",
+   "group": 7
+  },
+  {
+   "id": "t6",
+   "start": 9.933,
+   "end": 10.0,
+   "kind": "white"
+  },
+  {
+   "id": "s29",
+   "start": 10.0,
+   "end": 10.5,
+   "kind": "shot",
+   "subject": "rocket rising, from below / night",
+   "group": 7
+  },
+  {
+   "id": "t7",
+   "start": 10.5,
+   "end": 10.6,
+   "kind": "white"
+  },
+  {
+   "id": "s30",
+   "start": 10.6,
+   "end": 11.0,
+   "kind": "shot",
+   "subject": "liftoff flare",
+   "group": 7
+  }
+ ]
+}

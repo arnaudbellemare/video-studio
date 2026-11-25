@@ -1,0 +1,360 @@
+{
+ "reference": {
+  "url": "https://www.gorg.ai/gorg/ig-ref.mp4",
+  "note": "gorg.ai /code demo, money reel"
+ },
+ "fps": 30,
+ "width": 480,
+ "height": 360,
+ "duration": 8.0,
+ "styles": {
+  "word": {
+   "font": "Helvetica-Bold",
+   "size": 62,
+   "rgb": [
+    240,
+    241,
+    245
+   ],
+   "center_y": 179,
+   "kern": 1.3
+  },
+  "okay": {
+   "font": "Helvetica-Bold",
+   "size": 50,
+   "rgb": [
+    240,
+    96,
+    53
+   ],
+   "center_y": 187,
+   "kern": 0.4
+  },
+  "count0": {
+   "font": "Helvetica-Bold",
+   "size": 79,
+   "rgb": [
+    241,
+    241,
+    241
+   ],
+   "center_y": 174.5,
+   "kern": 1.2
+  },
+  "count": {
+   "font": "Helvetica-Bold",
+   "size": 79,
+   "rgb": [
+    117,
+    116,
+    118
+   ],
+   "center_y": 174.5,
+   "kern": 1.2
+  }
+ },
+ "texts": [
+  {
+   "text": "NEVER",
+   "start_f": 33,
+   "end_f": 48,
+   "style": "word"
+  },
+  {
+   "text": "FORGET",
+   "start_f": 48,
+   "end_f": 59,
+   "style": "word"
+  },
+  {
+   "text": "HOW",
+   "start_f": 59,
+   "end_f": 68,
+   "style": "word"
+  },
+  {
+   "text": "THEY",
+   "start_f": 68,
+   "end_f": 75,
+   "style": "word"
+  },
+  {
+   "text": "TREATED",
+   "start_f": 75,
+   "end_f": 88,
+   "style": "word"
+  },
+  {
+   "text": "YOU",
+   "start_f": 88,
+   "end_f": 99,
+   "style": "word"
+  },
+  {
+   "text": "WHEN",
+   "start_f": 99,
+   "end_f": 109,
+   "style": "word"
+  },
+  {
+   "text": "THEY",
+   "start_f": 109,
+   "end_f": 115,
+   "style": "word"
+  },
+  {
+   "text": "THOUGHT",
+   "start_f": 115,
+   "end_f": 124,
+   "style": "word"
+  },
+  {
+   "text": "YOU",
+   "start_f": 124,
+   "end_f": 131,
+   "style": "word"
+  },
+  {
+   "text": "DON'T",
+   "start_f": 131,
+   "end_f": 139,
+   "style": "word"
+  },
+  {
+   "text": "HAVE",
+   "start_f": 139,
+   "end_f": 145,
+   "style": "word"
+  },
+  {
+   "text": "MOTION",
+   "start_f": 145,
+   "end_f": 163,
+   "style": "word"
+  },
+  {
+   "text": "okay.",
+   "start_f": 183,
+   "end_f": 193,
+   "style": "okay",
+   "blend": "normal"
+  },
+  {
+   "text": "$ 0",
+   "start_f": 223,
+   "end_f": 225,
+   "style": "count0"
+  },
+  {
+   "text": "$ 5,750",
+   "start_f": 225,
+   "end_f": 226,
+   "style": "count"
+  },
+  {
+   "text": "$ 65,064",
+   "start_f": 226,
+   "end_f": 228,
+   "style": "count"
+  },
+  {
+   "text": "$ 114,886",
+   "start_f": 228,
+   "end_f": 229,
+   "style": "count"
+  },
+  {
+   "text": "$ 175,407",
+   "start_f": 229,
+   "end_f": 230,
+   "style": "count"
+  },
+  {
+   "text": "$ 244,570",
+   "start_f": 230,
+   "end_f": 231,
+   "style": "count"
+  },
+  {
+   "text": "$ 400,592",
+   "start_f": 231,
+   "end_f": 233,
+   "style": "count"
+  },
+  {
+   "text": "$ 483,336",
+   "start_f": 233,
+   "end_f": 234,
+   "style": "count"
+  },
+  {
+   "text": "$ 566,491",
+   "start_f": 234,
+   "end_f": 235,
+   "style": "count"
+  },
+  {
+   "text": "$ 647,999",
+   "start_f": 235,
+   "end_f": 236,
+   "style": "count"
+  },
+  {
+   "text": "$ 797,849",
+   "start_f": 236,
+   "end_f": 238,
+   "style": "count"
+  },
+  {
+   "text": "$ 862,074",
+   "start_f": 238,
+   "end_f": 239,
+   "style": "count"
+  },
+  {
+   "text": "$ 916,422",
+   "start_f": 239,
+   "end_f": 240,
+   "style": "count"
+  }
+ ],
+ "invert_frames": [
+  183,
+  185,
+  188,
+  190
+ ],
+ "slots": [
+  {
+   "id": "sh01",
+   "start": 0.0,
+   "end": 0.5,
+   "kind": "shot",
+   "subject": "man beside parked car at night, tail-lights"
+  },
+  {
+   "id": "sh02",
+   "start": 0.5,
+   "end": 0.7,
+   "kind": "shot",
+   "subject": "same, closer / brighter"
+  },
+  {
+   "id": "t1",
+   "start": 0.7,
+   "end": 0.8333,
+   "kind": "white"
+  },
+  {
+   "id": "sh03",
+   "start": 0.8333,
+   "end": 1.6,
+   "kind": "shot",
+   "subject": "balcony over city lights at night"
+  },
+  {
+   "id": "sh04",
+   "start": 1.6,
+   "end": 1.7667,
+   "kind": "shot",
+   "subject": "$50 bill close, sliding"
+  },
+  {
+   "id": "sh05",
+   "start": 1.7667,
+   "end": 1.9333,
+   "kind": "shot",
+   "subject": "$50 bill, other angle"
+  },
+  {
+   "id": "sh06",
+   "start": 1.9333,
+   "end": 2.2667,
+   "kind": "shot",
+   "subject": "$100 bill, turning"
+  },
+  {
+   "id": "sh07",
+   "start": 2.2667,
+   "end": 2.4667,
+   "kind": "shot",
+   "subject": "$100 bill close"
+  },
+  {
+   "id": "sh08",
+   "start": 2.4667,
+   "end": 2.6,
+   "kind": "shot",
+   "subject": "bill, grey wash"
+  },
+  {
+   "id": "sh09",
+   "start": 2.6,
+   "end": 2.8,
+   "kind": "shot",
+   "subject": "balcony/city again"
+  },
+  {
+   "id": "sh10",
+   "start": 2.8,
+   "end": 3.4333,
+   "kind": "shot",
+   "subject": "person at computer in the dark"
+  },
+  {
+   "id": "sh11",
+   "start": 3.4333,
+   "end": 4.1,
+   "kind": "shot",
+   "subject": "computer, second angle"
+  },
+  {
+   "id": "sh12",
+   "start": 4.1,
+   "end": 4.7,
+   "kind": "shot",
+   "subject": "man outside a building, daylight"
+  },
+  {
+   "id": "sh13",
+   "start": 4.7,
+   "end": 5.2,
+   "kind": "shot",
+   "subject": "red-lit room, computer"
+  },
+  {
+   "id": "sh14",
+   "start": 5.2,
+   "end": 5.7667,
+   "kind": "shot",
+   "subject": "hands typing close-up"
+  },
+  {
+   "id": "sh15",
+   "start": 5.7667,
+   "end": 6.4333,
+   "kind": "shot",
+   "subject": "two people walking, from behind, daylight"
+  },
+  {
+   "id": "sh16",
+   "start": 6.4333,
+   "end": 6.7667,
+   "kind": "shot",
+   "subject": "car driving at night"
+  },
+  {
+   "id": "sh17",
+   "start": 6.7667,
+   "end": 7.4333,
+   "kind": "shot",
+   "subject": "dark parked car, glints"
+  },
+  {
+   "id": "cnt",
+   "start": 7.4333,
+   "end": 8.0,
+   "kind": "black"
+  }
+ ]
+}
