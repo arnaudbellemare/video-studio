@@ -1,0 +1,161 @@
+{
+ "sh01": {
+  "source": "nightmare_a",
+  "url": "https://archive.org/download/0422_Nightmare_for_the_Bold_04_00_43_00/0422_Nightmare_for_the_Bold_04_00_43_00.mp4",
+  "source_time_s": 500.0,
+  "clip_in_s": 3.0
+ },
+ "sh02": {
+  "source": "nightmare_a",
+  "url": "https://archive.org/download/0422_Nightmare_for_the_Bold_04_00_43_00/0422_Nightmare_for_the_Bold_04_00_43_00.mp4",
+  "source_time_s": 513.5,
+  "clip_in_s": 16.5
+ },
+ "sh03": {
+  "source": "nyc_window",
+  "url": "https://archive.org/download/201112_New_York_City_Scenics/201112_New_York_City_Scenics_master.intros_H.264.ia.mp4",
+  "source_time_s": 232.0,
+  "clip_in_s": 8.0
+ },
+ "sh04": {
+  "still": true,
+  "mono": true,
+  "zoom": [
+   1.9,
+   2.1
+  ],
+  "center": [
+   0.42,
+   0.5
+  ],
+  "rotate": [
+   -6,
+   -3
+  ],
+  "local_name": "usd50_2006.jpg"
+ },
+ "sh05": {
+  "still": true,
+  "mono": true,
+  "zoom": [
+   2.4,
+   2.6
+  ],
+  "center": [
+   0.3,
+   0.45
+  ],
+  "rotate": [
+   4,
+   6
+  ],
+  "local_name": "usd50_1969C_hires.jpg"
+ },
+ "sh06": {
+  "still": true,
+  "mono": true,
+  "zoom": [
+   1.7,
+   1.95
+  ],
+  "center": [
+   0.55,
+   0.5
+  ],
+  "rotate": [
+   10,
+   0
+  ],
+  "local_name": "usd100_2013.jpg"
+ },
+ "sh07": {
+  "still": true,
+  "mono": true,
+  "zoom": [
+   2.6,
+   2.8
+  ],
+  "center": [
+   0.5,
+   0.45
+  ],
+  "rotate": [
+   -3,
+   -5
+  ],
+  "local_name": "usd100_2009.jpg"
+ },
+ "sh08": {
+  "still": true,
+  "mono": true,
+  "zoom": [
+   2.2,
+   2.3
+  ],
+  "center": [
+   0.75,
+   0.6
+  ],
+  "rotate": [
+   0,
+   2
+  ],
+  "extra": "eq=brightness=0.08:contrast=0.8",
+  "local_name": "usd100_2013.jpg"
+ },
+ "sh09": {
+  "source": "skyline_neon",
+  "url": "https://archive.org/download/0787_Skyline_New_York_01_00_56_00/0787_Skyline_New_York_01_00_56_00_3mb.mp4",
+  "source_time_s": 1401.2,
+  "clip_in_s": 9.2
+ },
+ "sh10": {
+  "source": "sage_a",
+  "url": "https://archive.org/download/0772_On_Guard_The_Story_of_SAGE_18_48_05_00/0772_On_Guard_The_Story_of_SAGE_18_48_05_00.mp4",
+  "source_time_s": 282.0,
+  "clip_in_s": 4.0
+ },
+ "sh11": {
+  "source": "sage_b",
+  "url": "https://archive.org/download/0772_On_Guard_The_Story_of_SAGE_18_48_05_00/0772_On_Guard_The_Story_of_SAGE_18_48_05_00.mp4",
+  "source_time_s": 317.8,
+  "clip_in_s": 25.8
+ },
+ "sh12": {
+  "source": "campfire",
+  "url": "https://archive.org/download/WhattoDo1950/WhattoDo1950_512kb.mp4",
+  "source_time_s": 387.0,
+  "clip_in_s": 15.0
+ },
+ "sh13": {
+  "source": "sage_b",
+  "url": "https://archive.org/download/0772_On_Guard_The_Story_of_SAGE_18_48_05_00/0772_On_Guard_The_Story_of_SAGE_18_48_05_00.mp4",
+  "source_time_s": 298.0,
+  "clip_in_s": 6.0,
+  "extra": "colorchannelmixer=rr=1.25:gg=0.55:bb=0.5"
+ },
+ "sh14": {
+  "source": "typing_b",
+  "url": "https://archive.org/download/0581_Vista_Stock_Shots_Office_Communications_and_Machines_06_12_06_00/0581_Vista_Stock_Shots_Office_Communications_and_Machines_06_12_06_00.mp4",
+  "source_time_s": 680.5,
+  "clip_in_s": 14.5
+ },
+ "sh15": {
+  "source": "astronauts",
+  "url": "http://images-assets.nasa.gov/video/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560/KSC-19690716-MH-NAS01-0001-Apollo_11_Historical_Footage_and_Broll-DVC_1560~mobile.mp4",
+  "source_time_s": 460.3,
+  "clip_in_s": 0.3
+ },
+ "sh16": {
+  "source": "knights",
+  "url": "https://archive.org/download/0025_Knights_on_the_Highway_M00430_01_43_22_00/0025_Knights_on_the_Highway_M00430_01_43_22_00.mp4",
+  "source_time_s": 367.0,
+  "clip_in_s": 1.0
+ },
+ "sh17": {
+  "source": "nightmare_b",
+  "url": "https://archive.org/download/0422_Nightmare_for_the_Bold_04_00_43_00/0422_Nightmare_for_the_Bold_04_00_43_00.mp4",
+  "source_time_s": 594.0,
+  "clip_in_s": 20.0
+ }
+}
